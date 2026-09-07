@@ -1,0 +1,48 @@
+package com.olivelover.vela.global.exception;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+
+@Getter
+@RequiredArgsConstructor
+public enum ErrorCode {
+
+    // 400
+    INVALID_INPUT(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
+    OVERPAYMENT(HttpStatus.BAD_REQUEST, "미수금을 초과하는 금액입니다."),
+
+    // 401
+    LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
+    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 토큰입니다."),
+    EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "만료된 토큰입니다."),
+    REFRESH_TOKEN_REUSED(HttpStatus.UNAUTHORIZED, "이미 사용된 토큰입니다. 다시 로그인해주세요."),
+
+    // 403
+    ACCESS_DENIED(HttpStatus.FORBIDDEN, "권한이 없습니다."),
+    FORBIDDEN_SHOP_ACCESS(HttpStatus.FORBIDDEN, "해당 매장에 접근할 수 없습니다."),
+
+    // 404
+    USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),
+    SHOP_NOT_FOUND(HttpStatus.NOT_FOUND, "매장을 찾을 수 없습니다."),
+    SERVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "시술을 찾을 수 없습니다."),
+    CUSTOMER_NOT_FOUND(HttpStatus.NOT_FOUND, "고객을 찾을 수 없습니다."),
+    BOOKING_NOT_FOUND(HttpStatus.NOT_FOUND, "예약을 찾을 수 없습니다."),
+
+    // 409
+    EMAIL_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
+    SLUG_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 주소입니다."),
+    CUSTOMER_PHONE_DUPLICATED(HttpStatus.CONFLICT, "이미 등록된 전화번호입니다."),
+    BOOKING_TIME_CONFLICT(HttpStatus.CONFLICT, "해당 시간대에 이미 예약이 있습니다."),
+    INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "변경할 수 없는 상태입니다."),
+
+    // 422
+    SHOP_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "영업시간이 아닙니다."),
+    CUSTOMER_BLACKLISTED(HttpStatus.UNPROCESSABLE_CONTENT, "예약할 수 없는 고객입니다."),
+
+    // 500
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다.");
+
+    private final HttpStatus status;
+    private final String message;
+}
