@@ -61,4 +61,13 @@ public class ShopUser extends BaseTimeEntity {
         this.isActive = false;
         this.leftAt = OffsetDateTime.now();
     }
+
+    public void activate() {
+        this.isActive = true;
+        this.leftAt = null;
+    }
+
+    public void changeRole(Role role) {
+        this.role = role;
+    }
 }

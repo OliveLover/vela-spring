@@ -6,6 +6,7 @@ import com.olivelover.vela.domain.shop.repository.ShopRepository;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.staff.dto.CreateStaffRequest;
 import com.olivelover.vela.domain.staff.dto.StaffResponse;
+import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.domain.user.repository.UserRepository;
@@ -16,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -60,8 +62,59 @@ public class StaffService {
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
+                user.getPhone(),
                 user.getRole(),
-                shopUser.isActive()
+                shopUser.isActive(),
+                shopUser.getCreatedAt()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<StaffResponse> listStaff(UUID shopId) {
+        return shopUserRepository.findByShopId(shopId).stream()
+                .map(su -> new StaffResponse(
+                        su.getId(),
+                        su.getUser().getId(),
+                        su.getUser().getName(),
+                        su.getUser().getEmail(),
+                        su.getUser().getPhone(),
+                        su.getRole(),
+                        su.isActive(),
+                        su.getCreatedAt()
+                ))
+                .toList();
+    }
+
+    public StaffResponse updateStaff(UUID shopId, UUID shopUserId, UpdateStaffRequest request) {
+        if (request.role() == Role.OWNER) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        ShopUser shopUser = shopUserRepository.findById(shopUserId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
+
+        if (!shopUser.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.STAFF_NOT_FOUND);
+        }
+
+        shopUser.changeRole(request.role());
+        shopUser.getUser().updatePhone(request.phone());
+
+        if (request.isActive() && !shopUser.isActive()) {
+            shopUser.activate();
+        } else if (!request.isActive() && shopUser.isActive()) {
+            shopUser.deactivate();
+        }
+
+        return new StaffResponse(
+                shopUser.getId(),
+                shopUser.getUser().getId(),
+                shopUser.getUser().getName(),
+                shopUser.getUser().getEmail(),
+                shopUser.getUser().getPhone(),
+                shopUser.getRole(),
+                shopUser.isActive(),
+                shopUser.getCreatedAt()
         );
     }
 }

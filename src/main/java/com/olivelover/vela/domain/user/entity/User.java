@@ -49,12 +49,7 @@ public class User extends BaseTimeEntity {
         this.isActive = true;
     }
 
-    public void updateProfile(String email, String phone) {
-        this.name = name;
+    public void updatePhone(String phone) {
         this.phone = phone;
-    }
-
-    public void deactivate() {
-        this.isActive = false;
     }
 }
