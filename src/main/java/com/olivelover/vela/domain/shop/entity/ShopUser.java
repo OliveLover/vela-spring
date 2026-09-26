@@ -44,6 +44,10 @@ public class ShopUser extends BaseTimeEntity {
     @Column(name = "left_at")
     private OffsetDateTime leftAt;
 
+    // is_active(퇴사/재입사 토글)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
+    @Column(name = "is_deleted", nullable = false)
+    private boolean isDeleted;
+
     @PrePersist
     void prePersist() {
         this.joinedAt = OffsetDateTime.now();
@@ -55,6 +59,7 @@ public class ShopUser extends BaseTimeEntity {
         this.user = user;
         this.role = role;
         this.isActive = true;
+        this.isDeleted = false;
     }
 
     public void deactivate() {
@@ -69,5 +74,10 @@ public class ShopUser extends BaseTimeEntity {
 
     public void changeRole(Role role) {
         this.role = role;
+    }
+
+    // 예약/매출 이력이 shop_user_id를 참조하므로 하드 삭제 대신 is_deleted 플래그 처리
+    public void delete() {
+        this.isDeleted = true;
     }
 }

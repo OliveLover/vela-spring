@@ -62,7 +62,7 @@ public class StaffService {
 
     @Transactional(readOnly = true)
     public List<StaffResponse> listStaff(UUID shopId) {
-        return shopUserRepository.findByShopId(shopId).stream()
+        return shopUserRepository.findByShopIdAndIsDeletedFalse(shopId).stream()
                 .map(StaffResponse::from)
                 .toList();
     }
@@ -72,12 +72,7 @@ public class StaffService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        ShopUser shopUser = shopUserRepository.findById(shopUserId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
-
-        if (!shopUser.getShop().getId().equals(shopId)) {
-            throw new BusinessException(ErrorCode.STAFF_NOT_FOUND);
-        }
+        ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
 
         shopUser.changeRole(request.role());
         shopUser.getUser().changeRole(request.role());
@@ -90,5 +85,26 @@ public class StaffService {
         }
 
         return StaffResponse.from(shopUser);
+    }
+
+    public void deleteStaff(UUID shopId, UUID shopUserId) {
+        ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
+
+        if (shopUser.isActive()) {
+            throw new BusinessException(ErrorCode.STAFF_STILL_ACTIVE);
+        }
+
+        shopUser.delete();
+    }
+
+    private ShopUser findOwnedShopUser(UUID shopId, UUID shopUserId) {
+        ShopUser shopUser = shopUserRepository.findById(shopUserId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
+
+        if (shopUser.isDeleted() || !shopUser.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.STAFF_NOT_FOUND);
+        }
+
+        return shopUser;
     }
 }

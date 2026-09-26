@@ -36,6 +36,8 @@ public enum ErrorCode {
     CUSTOMER_PHONE_DUPLICATED(HttpStatus.CONFLICT, "이미 등록된 전화번호입니다."),
     BOOKING_TIME_CONFLICT(HttpStatus.CONFLICT, "해당 시간대에 이미 예약이 있습니다."),
     INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "변경할 수 없는 상태입니다."),
+    SERVICE_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 서비스만 삭제할 수 있습니다."),
+    STAFF_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 직원만 삭제할 수 있습니다."),
 
     // 422
     SHOP_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "영업시간이 아닙니다."),

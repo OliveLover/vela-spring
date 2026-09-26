@@ -13,5 +13,5 @@ public interface ShopUserRepository extends JpaRepository<ShopUser, UUID> {
 
     boolean existsByShopIdAndUserId(UUID shopId, UUID userId);
 
-    List<ShopUser> findByShopId(UUID shopId);
+    List<ShopUser> findByShopIdAndIsDeletedFalse(UUID shopId);
 }

@@ -57,4 +57,14 @@ public class StaffController {
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
+
+    @DeleteMapping("/{shopUserId}")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<Void> delete(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID shopUserId
+    ) {
+        staffService.deleteStaff(principal.getShopId(), shopUserId);
+        return ResponseEntity.noContent().build();
+    }
 }
