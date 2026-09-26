@@ -57,31 +57,13 @@ public class StaffService {
                 .build();
         shopUserRepository.save(shopUser);
 
-        return new StaffResponse(
-                shopUser.getId(),
-                user.getId(),
-                user.getName(),
-                user.getEmail(),
-                user.getPhone(),
-                user.getRole(),
-                shopUser.isActive(),
-                shopUser.getCreatedAt()
-        );
+        return StaffResponse.from(shopUser);
     }
 
     @Transactional(readOnly = true)
     public List<StaffResponse> listStaff(UUID shopId) {
         return shopUserRepository.findByShopId(shopId).stream()
-                .map(su -> new StaffResponse(
-                        su.getId(),
-                        su.getUser().getId(),
-                        su.getUser().getName(),
-                        su.getUser().getEmail(),
-                        su.getUser().getPhone(),
-                        su.getRole(),
-                        su.isActive(),
-                        su.getCreatedAt()
-                ))
+                .map(StaffResponse::from)
                 .toList();
     }
 
@@ -98,6 +80,7 @@ public class StaffService {
         }
 
         shopUser.changeRole(request.role());
+        shopUser.getUser().changeRole(request.role());
         shopUser.getUser().updatePhone(request.phone());
 
         if (request.isActive() && !shopUser.isActive()) {
@@ -106,15 +89,6 @@ public class StaffService {
             shopUser.deactivate();
         }
 
-        return new StaffResponse(
-                shopUser.getId(),
-                shopUser.getUser().getId(),
-                shopUser.getUser().getName(),
-                shopUser.getUser().getEmail(),
-                shopUser.getUser().getPhone(),
-                shopUser.getRole(),
-                shopUser.isActive(),
-                shopUser.getCreatedAt()
-        );
+        return StaffResponse.from(shopUser);
     }
 }

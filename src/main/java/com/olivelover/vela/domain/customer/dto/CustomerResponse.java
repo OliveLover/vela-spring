@@ -1,0 +1,40 @@
+package com.olivelover.vela.domain.customer.dto;
+
+import com.olivelover.vela.domain.customer.entity.Customer;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+public record CustomerResponse(
+        UUID customerId,
+        String name,
+        String phone,
+        String memo,
+        int visitCount,
+        int noShowCount,
+        int cancelCount,
+        int unpaidAmount,
+        int unpaidCount,
+        OffsetDateTime lastVisitedAt,
+        boolean isBlacklisted,
+        String blacklistReason,
+        OffsetDateTime createdAt
+) {
+    public static CustomerResponse from(Customer customer) {
+        return new CustomerResponse(
+                customer.getId(),
+                customer.getName(),
+                customer.getPhone(),
+                customer.getMemo(),
+                customer.getVisitCount(),
+                customer.getNoShowCount(),
+                customer.getCancelCount(),
+                customer.getUnpaidAmount(),
+                customer.getUnpaidCount(),
+                customer.getLastVisitedAt(),
+                customer.isBlacklisted(),
+                customer.getBlacklistReason(),
+                customer.getCreatedAt()
+        );
+    }
+}

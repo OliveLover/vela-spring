@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.staff.dto;
 
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.user.entity.Role;
 
 import java.time.OffsetDateTime;
@@ -15,4 +16,16 @@ public record StaffResponse(
         boolean isActive,
         OffsetDateTime createdAt
 ) {
+    public static StaffResponse from(ShopUser shopUser) {
+        return new StaffResponse(
+                shopUser.getId(),
+                shopUser.getUser().getId(),
+                shopUser.getUser().getName(),
+                shopUser.getUser().getEmail(),
+                shopUser.getUser().getPhone(),
+                shopUser.getRole(),
+                shopUser.isActive(),
+                shopUser.getCreatedAt()
+        );
+    }
 }
