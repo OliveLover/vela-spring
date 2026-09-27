@@ -1,7 +1,9 @@
 package com.olivelover.vela.domain.customer.dto;
 
 import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.customer.entity.Gender;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -10,6 +12,8 @@ public record CustomerResponse(
         String name,
         String phone,
         String memo,
+        LocalDate birthDate,
+        Gender gender,
         int visitCount,
         int noShowCount,
         int cancelCount,
@@ -26,6 +30,8 @@ public record CustomerResponse(
                 customer.getName(),
                 customer.getPhone(),
                 customer.getMemo(),
+                customer.getBirthDate(),
+                customer.getGender(),
                 customer.getVisitCount(),
                 customer.getNoShowCount(),
                 customer.getCancelCount(),

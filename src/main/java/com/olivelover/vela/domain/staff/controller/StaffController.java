@@ -46,6 +46,17 @@ public class StaffController {
                 .ok(ApiResponse.success(response));
     }
 
+    // 예약 담당자 선택 드롭다운용 — 사장님(OWNER)도 포함된 전체 목록
+    @GetMapping("/bookable")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<StaffResponse>>> listBookable(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        List<StaffResponse> response = staffService.listBookableStaff(principal.getShopId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
     @PatchMapping("/{shopUserId}")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
     public ResponseEntity<ApiResponse<StaffResponse>> update(

@@ -53,6 +53,10 @@ public class User extends BaseTimeEntity {
         this.phone = phone;
     }
 
+    public void changeName(String name) {
+        this.name = name;
+    }
+
     public void changeRole(Role role) {
         this.role = role;
     }

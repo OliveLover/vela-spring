@@ -1,0 +1,67 @@
+package com.olivelover.vela.domain.booking.dto;
+
+import com.olivelover.vela.domain.booking.entity.Booking;
+import com.olivelover.vela.domain.booking.entity.BookingItem;
+import com.olivelover.vela.domain.booking.entity.BookingStatus;
+import com.olivelover.vela.domain.booking.entity.PaymentStatus;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.UUID;
+
+public record BookingResponse(
+        UUID bookingId,
+        UUID customerId,
+        String customerName,
+        UUID shopUserId,
+        String staffName,
+        UUID serviceId,
+        String serviceName,
+        LocalDate date,
+        LocalTime startTime,
+        LocalTime endTime,
+        String status,
+        String note,
+        int totalAmount,
+        int paidAmount,
+        int unpaidAmount
+) {
+    public static BookingResponse from(Booking booking, BookingItem item, String customerName, String staffName) {
+        OffsetDateTime localStartsAt = toLocalZone(booking.getStartsAt());
+        OffsetDateTime localEndsAt = toLocalZone(booking.getEndsAt());
+        return new BookingResponse(
+                booking.getId(),
+                booking.getCustomer().getId(),
+                customerName,
+                booking.getShopUser() != null ? booking.getShopUser().getId() : null,
+                staffName,
+                item.getService() != null ? item.getService().getId() : null,
+                item.getName(),
+                localStartsAt.toLocalDate(),
+                localStartsAt.toLocalTime(),
+                localEndsAt.toLocalTime(),
+                toFrontendStatus(booking.getStatus(), booking.getPaymentStatus()),
+                booking.getNote(),
+                booking.getTotalAmount(),
+                booking.getPaidAmount(),
+                booking.getUnpaidAmount()
+        );
+    }
+
+    // DB에서 읽은 OffsetDateTime은 UTC 오프셋으로 내려올 수 있어 날짜/시간 추출 전 로컬 타임존으로 변환
+    private static OffsetDateTime toLocalZone(OffsetDateTime dateTime) {
+        return dateTime.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
+    }
+
+    // 프론트가 아직 예약상태/결제상태를 하나로 합친 옛 모델을 쓰고 있어 임시로 매핑
+    // (상태전이/결제 기능 붙일 때 프론트 모델도 같이 정리 예정)
+    private static String toFrontendStatus(BookingStatus status, PaymentStatus paymentStatus) {
+        if (status == BookingStatus.CANCELLED) return "cancelled";
+        if (status == BookingStatus.NO_SHOW) return "noshow";
+        if (paymentStatus == PaymentStatus.PAID) return "paid";
+        if (paymentStatus == PaymentStatus.PARTIAL) return "unpaid";
+        return "confirmed";
+    }
+}

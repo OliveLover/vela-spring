@@ -1,0 +1,93 @@
+package com.olivelover.vela.domain.booking.entity;
+
+import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
+import com.olivelover.vela.global.common.BaseTimeEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+@Getter
+@Entity
+@Table(name = "bookings")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Booking extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "shop_id", nullable = false)
+    private Shop shop;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id", nullable = false)
+    private Customer customer;
+
+    // 담당자 미지정 허용
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "shop_user_id")
+    private ShopUser shopUser;
+
+    @Column(name = "starts_at", nullable = false)
+    private OffsetDateTime startsAt;
+
+    @Column(name = "ends_at", nullable = false)
+    private OffsetDateTime endsAt;
+
+    @Column(name = "status", nullable = false, length = 20)
+    private BookingStatus status;
+
+    @Column(name = "total_amount", nullable = false)
+    private int totalAmount;
+
+    @Column(name = "paid_amount", nullable = false)
+    private int paidAmount;
+
+    @Column(name = "unpaid_amount", nullable = false)
+    private int unpaidAmount;
+
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private PaymentStatus paymentStatus;
+
+    @Column(name = "note", columnDefinition = "TEXT")
+    private String note;
+
+    @Builder
+    private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
+                     OffsetDateTime endsAt, int totalAmount, String note) {
+        this.shop = shop;
+        this.customer = customer;
+        this.shopUser = shopUser;
+        this.startsAt = startsAt;
+        this.endsAt = endsAt;
+        this.totalAmount = totalAmount;
+        this.note = note;
+        // 관리자가 직접 등록하는 예약이라 바로 확정 상태로 시작 (대기 승인 절차 없음)
+        this.status = BookingStatus.CONFIRMED;
+        this.paidAmount = 0;
+        this.unpaidAmount = totalAmount;
+        this.paymentStatus = PaymentStatus.UNPAID;
+    }
+
+    public void update(ShopUser shopUser, OffsetDateTime startsAt, OffsetDateTime endsAt, BookingStatus status,
+                        PaymentStatus paymentStatus, int totalAmount, int paidAmount, String note) {
+        this.shopUser = shopUser;
+        this.startsAt = startsAt;
+        this.endsAt = endsAt;
+        this.status = status;
+        this.paymentStatus = paymentStatus;
+        this.totalAmount = totalAmount;
+        this.paidAmount = paidAmount;
+        this.unpaidAmount = totalAmount - paidAmount;
+        this.note = note;
+    }
+}

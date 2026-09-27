@@ -1,6 +1,9 @@
 package com.olivelover.vela.domain.customer.dto;
 
+import com.olivelover.vela.domain.customer.entity.Gender;
 import jakarta.validation.constraints.NotBlank;
+
+import java.time.LocalDate;
 
 public record UpdateCustomerRequest(
 
@@ -10,6 +13,10 @@ public record UpdateCustomerRequest(
         @NotBlank(message = "전화번호를 입력해주세요.")
         String phone,
 
-        String memo
+        String memo,
+
+        LocalDate birthDate,
+
+        Gender gender
 ) {
 }

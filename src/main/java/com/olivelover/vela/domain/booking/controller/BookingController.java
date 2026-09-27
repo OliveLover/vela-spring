@@ -1,0 +1,75 @@
+package com.olivelover.vela.domain.booking.controller;
+
+import com.olivelover.vela.domain.booking.dto.BookingResponse;
+import com.olivelover.vela.domain.booking.dto.CreateBookingRequest;
+import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
+import com.olivelover.vela.domain.booking.service.BookingService;
+import com.olivelover.vela.global.common.ApiResponse;
+import com.olivelover.vela.global.security.CustomUserDetails;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/bookings")
+@RequiredArgsConstructor
+public class BookingController {
+
+    private final BookingService bookingService;
+
+    @PostMapping
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<BookingResponse>> create(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @Valid @RequestBody CreateBookingRequest request
+    ) {
+        BookingResponse response = bookingService.createBooking(principal.getShopId(), request);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<BookingResponse>>> list(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        List<BookingResponse> response = bookingService.listBookings(principal.getShopId(), from, to);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @PatchMapping("/{bookingId}")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<BookingResponse>> update(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID bookingId,
+            @Valid @RequestBody UpdateBookingRequest request
+    ) {
+        BookingResponse response = bookingService.updateBooking(principal.getShopId(), bookingId, request);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @DeleteMapping("/{bookingId}")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<Void>> delete(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID bookingId
+    ) {
+        bookingService.deleteBooking(principal.getShopId(), bookingId);
+        return ResponseEntity
+                .ok(ApiResponse.success(null));
+    }
+}

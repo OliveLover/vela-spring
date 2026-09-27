@@ -86,16 +86,18 @@ CREATE TABLE shop_holidays (
 CREATE INDEX idx_shop_holidays_shop_id ON shop_holidays (shop_id);
 
 -- ================================================================
--- Shop Users (매장 소속 - MANAGER / STAFF)
+-- Shop Users (매장 소속 - OWNER / MANAGER / STAFF)
 -- ================================================================
 CREATE TABLE shop_users (
                             id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
                             shop_id     UUID        NOT NULL REFERENCES shops (id),
                             user_id     UUID        NOT NULL REFERENCES users (id),
-                            role        VARCHAR(20) NOT NULL CHECK (role IN ('MANAGER', 'STAFF')),
+                            role        VARCHAR(20) NOT NULL CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
                             is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
                             joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                             left_at     TIMESTAMPTZ,
+                            -- is_active(퇴사/재입사 토글)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
+                            is_deleted  BOOLEAN     NOT NULL DEFAULT FALSE,
                             created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                             updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                             UNIQUE (shop_id, user_id)
@@ -103,6 +105,7 @@ CREATE TABLE shop_users (
 
 CREATE INDEX idx_shop_users_shop_id ON shop_users (shop_id);
 CREATE INDEX idx_shop_users_user_id ON shop_users (user_id);
+CREATE INDEX idx_shop_users_shop_id_is_deleted ON shop_users (shop_id, is_deleted);
 
 -- ================================================================
 -- Services (시술 메뉴)
@@ -114,11 +117,14 @@ CREATE TABLE services (
                           price             INTEGER      NOT NULL CHECK (price >= 0),
                           duration_minutes  INTEGER      NOT NULL CHECK (duration_minutes > 0),
                           is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
+                          -- is_active(토글, 계속 노출)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
+                          is_deleted        BOOLEAN      NOT NULL DEFAULT FALSE,
                           created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
                           updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_services_shop_id ON services (shop_id);
+CREATE INDEX idx_services_shop_id_is_deleted ON services (shop_id, is_deleted);
 
 -- ================================================================
 -- Customers (고객)
@@ -129,6 +135,8 @@ CREATE TABLE customers (
                            name              VARCHAR(100) NOT NULL,
                            phone             VARCHAR(20)  NOT NULL,
                            memo              TEXT,
+                           birth_date        DATE,
+                           gender            VARCHAR(10)  CHECK (gender IN ('MALE', 'FEMALE')),
     -- 집계 필드 (서버가 예약/결제 이벤트로 갱신)
                            visit_count       INTEGER      NOT NULL DEFAULT 0,
                            no_show_count     INTEGER      NOT NULL DEFAULT 0,
@@ -140,6 +148,8 @@ CREATE TABLE customers (
                            is_blacklisted    BOOLEAN      NOT NULL DEFAULT FALSE,
                            blacklist_reason  VARCHAR(255),
                            blacklisted_at    TIMESTAMPTZ,
+    -- 소프트 삭제 (bookings/revenues가 customer_id를 참조하므로 하드 삭제 대신 is_active로 숨김 처리)
+                           is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
                            created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
                            updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
                            UNIQUE (shop_id, phone)
@@ -147,6 +157,7 @@ CREATE TABLE customers (
 
 CREATE INDEX idx_customers_shop_id ON customers (shop_id);
 CREATE INDEX idx_customers_name    ON customers (shop_id, name);
+CREATE INDEX idx_customers_shop_id_is_active ON customers (shop_id, is_active);
 
 -- ================================================================
 -- Bookings (예약)
@@ -183,7 +194,7 @@ CREATE INDEX idx_bookings_staff_overlap
 -- Booking Services (예약 시술 항목 - 스냅샷)
 -- ================================================================
 CREATE TABLE booking_services (
-                                  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                                  id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
                                   booking_id        UUID         NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
                                   service_id        UUID         REFERENCES services (id),   -- 원본 삭제돼도 이력 보존
                                   name              VARCHAR(100) NOT NULL,                   -- 예약 시점 이름
@@ -199,7 +210,7 @@ CREATE INDEX idx_booking_services_booking_id ON booking_services (booking_id);
 -- Booking Histories (예약 상태 변경 이력)
 -- ================================================================
 CREATE TABLE booking_histories (
-                                   id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                                   id               UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
                                    booking_id       UUID        NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
                                    changed_by       UUID        REFERENCES users (id),
                                    previous_status  VARCHAR(20),
@@ -214,7 +225,7 @@ CREATE INDEX idx_booking_histories_booking_id ON booking_histories (booking_id);
 -- Revenues (결제 / 환불 기록)
 -- ================================================================
 CREATE TABLE revenues (
-                          id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                          id              UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
                           shop_id         UUID        NOT NULL REFERENCES shops (id),
                           booking_id      UUID        REFERENCES bookings (id),
                           customer_id     UUID        REFERENCES customers (id),

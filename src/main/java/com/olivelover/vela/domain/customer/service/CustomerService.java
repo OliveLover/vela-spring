@@ -38,6 +38,8 @@ public class CustomerService {
                 .name(request.name())
                 .phone(request.phone())
                 .memo(request.memo())
+                .birthDate(request.birthDate())
+                .gender(request.gender())
                 .build();
         customerRepository.save(customer);
 
@@ -64,7 +66,7 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
-        customer.updateProfile(request.name(), request.phone(), request.memo());
+        customer.updateProfile(request.name(), request.phone(), request.memo(), request.birthDate(), request.gender());
 
         return CustomerResponse.from(customer);
     }

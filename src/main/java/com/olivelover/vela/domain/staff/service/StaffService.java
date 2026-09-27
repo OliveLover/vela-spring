@@ -60,8 +60,18 @@ public class StaffService {
         return StaffResponse.from(shopUser);
     }
 
+    // 직원 관리 목록 — 사장님(OWNER) 본인은 직원 CRUD 대상이 아니라서 제외
     @Transactional(readOnly = true)
     public List<StaffResponse> listStaff(UUID shopId) {
+        return shopUserRepository.findByShopIdAndIsDeletedFalse(shopId).stream()
+                .filter(shopUser -> shopUser.getRole() != Role.OWNER)
+                .map(StaffResponse::from)
+                .toList();
+    }
+
+    // 예약 담당자 선택용 목록 — 사장님도 직접 시술을 맡을 수 있어 OWNER 포함
+    @Transactional(readOnly = true)
+    public List<StaffResponse> listBookableStaff(UUID shopId) {
         return shopUserRepository.findByShopIdAndIsDeletedFalse(shopId).stream()
                 .map(StaffResponse::from)
                 .toList();
@@ -76,6 +86,7 @@ public class StaffService {
 
         shopUser.changeRole(request.role());
         shopUser.getUser().changeRole(request.role());
+        shopUser.getUser().changeName(request.name());
         shopUser.getUser().updatePhone(request.phone());
 
         if (request.isActive() && !shopUser.isActive()) {

@@ -91,6 +91,14 @@ public class AuthService {
                 .build();
         shopRepository.save(shop);
 
+        // 사장님도 예약 담당자로 배정 가능하도록 shop_user 행을 만들어둠 (직원 관리 목록에는 role=OWNER로 필터링되어 노출 안 됨)
+        ShopUser ownerShopUser = ShopUser.builder()
+                .shop(shop)
+                .user(user)
+                .role(Role.OWNER)
+                .build();
+        shopUserRepository.save(ownerShopUser);
+
         String accessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), user.getRole());
         String refreshToken = jwtProvider.createRefreshToken(user.getId());
 

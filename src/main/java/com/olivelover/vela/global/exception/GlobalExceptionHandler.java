@@ -16,10 +16,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e) {
         ErrorCode code = e.getErrorCode();
-        log.warn("BusinessException: {} - {}", code.name(), code.getMessage());
+        log.warn("BusinessException: {} - {}", code.name(), e.getMessage());
         return ResponseEntity
                 .status(code.getStatus())
-                .body(ApiResponse.error(code.name(), code.getMessage()));
+                .body(ApiResponse.error(code.name(), e.getMessage()));
     }
 
     // @PreAuthorize 거부 시 Spring Security 7은 AuthorizationDeniedException을 던지는데

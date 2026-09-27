@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -65,12 +66,21 @@ public class Customer extends BaseTimeEntity {
     @Column(name = "is_active", nullable = false)
     private boolean isActive;
 
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gender", length = 10)
+    private Gender gender;
+
     @Builder
-    private Customer(Shop shop, String name, String phone, String memo) {
+    private Customer(Shop shop, String name, String phone, String memo, LocalDate birthDate, Gender gender) {
         this.shop = shop;
         this.name = name;
         this.phone = phone;
         this.memo = memo;
+        this.birthDate = birthDate;
+        this.gender = gender;
         this.visitCount = 0;
         this.noShowCount = 0;
         this.cancelCount = 0;
@@ -80,10 +90,12 @@ public class Customer extends BaseTimeEntity {
         this.isActive = true;
     }
 
-    public void updateProfile(String name, String phone, String memo) {
+    public void updateProfile(String name, String phone, String memo, LocalDate birthDate, Gender gender) {
         this.name = name;
         this.phone = phone;
         this.memo = memo;
+        this.birthDate = birthDate;
+        this.gender = gender;
     }
 
     public void blacklist(String reason) {
