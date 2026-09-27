@@ -53,39 +53,6 @@ CREATE INDEX idx_shops_owner_id ON shops (owner_id);
 CREATE INDEX idx_shops_slug     ON shops (slug);
 
 -- ================================================================
--- Shop Hours (요일별 영업시간)
--- ================================================================
-CREATE TABLE shop_hours (
-                            id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                            shop_id      UUID    NOT NULL REFERENCES shops (id) ON DELETE CASCADE,
-                            day_of_week  INTEGER NOT NULL CHECK (day_of_week BETWEEN 0 AND 6),  -- 0=일 ... 6=토
-                            is_open      BOOLEAN NOT NULL DEFAULT TRUE,
-                            open_time    TIME,
-                            close_time   TIME,
-                            UNIQUE (shop_id, day_of_week),
-                            CONSTRAINT chk_shop_hours_range
-                                CHECK (is_open = FALSE OR (open_time IS NOT NULL
-                                    AND close_time IS NOT NULL
-                                    AND open_time < close_time))
-);
-
-CREATE INDEX idx_shop_hours_shop_id ON shop_hours (shop_id);
-
--- ================================================================
--- Shop Holidays (지정 휴무일)
--- ================================================================
-CREATE TABLE shop_holidays (
-                               id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                               shop_id     UUID        NOT NULL REFERENCES shops (id) ON DELETE CASCADE,
-                               date        DATE        NOT NULL,
-                               reason      VARCHAR(100),
-                               created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                               UNIQUE (shop_id, date)
-);
-
-CREATE INDEX idx_shop_holidays_shop_id ON shop_holidays (shop_id);
-
--- ================================================================
 -- Shop Users (매장 소속 - OWNER / MANAGER / STAFF)
 -- ================================================================
 CREATE TABLE shop_users (

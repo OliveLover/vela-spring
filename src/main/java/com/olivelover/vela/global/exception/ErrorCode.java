@@ -40,7 +40,6 @@ public enum ErrorCode {
     STAFF_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 직원만 삭제할 수 있습니다."),
 
     // 422
-    SHOP_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "영업시간이 아닙니다."),
     CUSTOMER_BLACKLISTED(HttpStatus.UNPROCESSABLE_CONTENT, "예약할 수 없는 고객입니다."),
 
     // 500
