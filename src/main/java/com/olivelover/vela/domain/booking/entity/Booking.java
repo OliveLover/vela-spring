@@ -90,4 +90,13 @@ public class Booking extends BaseTimeEntity {
         this.unpaidAmount = totalAmount - paidAmount;
         this.note = note;
     }
+
+    // 결제 처리 전용 — 일정/담당자/예약상태(취소·노쇼 등)는 건드리지 않고 금액·결제상태·메모만 갱신
+    public void processPayment(int totalAmount, int paidAmount, PaymentStatus paymentStatus, String note) {
+        this.totalAmount = totalAmount;
+        this.paidAmount = paidAmount;
+        this.unpaidAmount = totalAmount - paidAmount;
+        this.paymentStatus = paymentStatus;
+        this.note = note;
+    }
 }

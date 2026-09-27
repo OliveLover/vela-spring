@@ -96,6 +96,12 @@
   따라 대략 17~25명 정도까지는 안 잘리고 보임. 그 이상 동시에 겹치면 가로 스크롤이나 "+N명
   더보기" 같은 오버플로 처리가 없어서 화면 밖으로 잘리거나 겹칠 수 있음. 실사용에서 그 정도
   동시 예약이 거의 없을 거라 지금은 보류, 필요해지면 오버플로 UI 추가 예정.
+- **고객 집계 통계가 하나도 갱신 안 됨**: `customers` 테이블의 `visit_count`/`no_show_count`/
+  `cancel_count`/`unpaid_amount`/`unpaid_count`는 전부 고객 생성 시 0으로 초기화된 뒤로 어디서도
+  업데이트되지 않습니다(예약 상태 변경/결제 처리 어디에도 갱신 코드가 없음 — 원래 설계엔
+  있었으나 미구현 상태로 남음). 그래서 프론트 고객 그리드의 방문/노쇼/취소/미수금 컬럼은 지금
+  항상 0으로만 보입니다. 예약 상태 전이 API(`PATCH /bookings/{id}/status`, 위 6장 참고)를 제대로
+  붙일 때 이 부수 효과들도 같이 구현할 예정.
 
 ---
 
@@ -444,7 +450,7 @@ Response `200`은 `POST /staff`와 동일한 형태.
 
 ---
 
-## 6. Booking `[구현됨: 생성/조회/수정/삭제]` `[미구현: 상세조회/상태전이 API/결제/가능시간조회]`
+## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
 
 역할 구분 없이 `OWNER`, `MANAGER`, `STAFF` 전체가 모든 예약을 조회/생성/수정/삭제 가능.
 
@@ -476,9 +482,17 @@ Response `200`은 `POST /staff`와 동일한 형태.
 > 담당자 시간대 겹침 하나뿐입니다.
 >
 > **변경 6**: `GET /bookings/{bookingId}` 단건 상세 조회, `GET /bookings/available-slots` 예약
-> 가능 시간 조회, 결제(`POST /bookings/{id}/payments`, `/refunds`), `booking_histories` 기록—
-> 전부 아직 없습니다. 단건 상세가 필요하면 지금은 `GET /bookings`로 받은 목록에서 프론트가
-> 필터링해서 씁니다.
+> 가능 시간 조회, 환불(`POST /bookings/{id}/refunds`), `booking_histories` 기록—전부 아직
+> 없습니다. 단건 상세가 필요하면 지금은 `GET /bookings`로 받은 목록에서 프론트가 필터링해서
+> 씁니다.
+>
+> **변경 7**: 결제 등록(`POST /bookings/{id}/payments`)은 구현했지만 원 설계(7장 Revenue)와
+> 모양이 다릅니다. 별도 `revenues` 테이블 대신 **`booking_payments` 테이블**에 카드/현금/계좌이체로
+> 나눠 낸 각 줄을 그대로 쌓고(호출마다 새 줄 추가, append-only), 예약의 `paid_amount`는 그
+> 예약의 `booking_payments` 합계로 다시 계산합니다. 한 번의 요청에 여러 결제 수단 줄을 같이
+> 보낼 수 있어서(카드 2번 등 분할결제) 원 설계의 "한 번에 한 건" 모델보다 유연합니다. 다만
+> 초과결제 검증(`OVERPAYMENT`)과 **고객 `unpaid_amount` 갱신은 아직 안 합니다** — "나중에 할 일"
+> 참고.
 
 ### `GET /bookings?from=2026-05-27&to=2026-06-02` — `OWNER`, `MANAGER`, `STAFF`
 
@@ -500,12 +514,15 @@ Response `200`은 `POST /staff`와 동일한 형태.
     "note": "펌 상담 후 결정",
     "total_amount": 30000,
     "paid_amount": 0,
-    "unpaid_amount": 30000
+    "unpaid_amount": 30000,
+    "payments": []
   }
 ]
 ```
 `status`는 `confirmed` / `paid` / `unpaid` / `cancelled` / `noshow` 중 하나 (변경 4 참고).
 `shop_user_id`/`staff_name`은 담당자 미지정 예약이면 `null`.
+`payments`는 결제 내역(`method`/`amount`/`paid_at`) 배열 — N+1 쿼리를 피하려고 **목록 조회에서는
+항상 빈 배열**이고, 생성/수정/`POST /payments` 같은 단건 응답에서만 실제로 채워집니다.
 
 ### `POST /bookings` — `OWNER`, `MANAGER`, `STAFF`
 ```json
@@ -551,6 +568,28 @@ Response `200`은 `POST /staff`와 동일한 형태.
 
 에러: `BOOKING_NOT_FOUND`, `SERVICE_NOT_FOUND`, `STAFF_NOT_FOUND`, `BOOKING_TIME_CONFLICT`
 
+### `POST /bookings/{bookingId}/payments` — `OWNER`, `MANAGER`, `STAFF`
+```json
+{
+  "totalAmount": 30000,
+  "payments": [
+    { "method": "CARD", "amount": 10000 },
+    { "method": "CASH", "amount": 20000 }
+  ],
+  "note": "카드/현금 나눠 결제"
+}
+```
+`totalAmount`(=서비스 비용, 이 예약에만 적용) 필수, `payments`는 이번에 새로 추가할 결제 줄 목록
+(빈 배열 가능 — 금액/메모만 고칠 때), `note`는 선택.
+
+서버 동작: `payments` 각 줄을 `booking_payments`에 새로 저장 → 그 예약의 `booking_payments` 전체
+합계로 `paid_amount` 재계산 → `paid_amount` vs `totalAmount` 비교해서 `payment_status`
+(`UNPAID`/`PARTIAL`/`PAID`) 갱신. 예약의 일정/담당자/`status`(취소·노쇼 등)는 안 건드림.
+
+응답의 `payments` 필드에 그 예약의 전체 결제 이력(이번 요청 이전 것 포함)이 시간순으로 담겨 옴.
+
+에러: `BOOKING_NOT_FOUND`, `SERVICE_NOT_FOUND`, `INVALID_INPUT`(잘못된 `method` 값)
+
 ### `DELETE /bookings/{bookingId}` — `OWNER`, `MANAGER`, `STAFF`
 
 하드 삭제 (`booking_services` 스냅샷도 함께 삭제, 취소 상태로 남기는 게 아니라 행 자체가 사라짐).
@@ -594,13 +633,8 @@ cancelled → (종료)
 
 ## 7. Revenue `[미구현]`
 
-### `POST /bookings/{bookingId}/payments` — 결제 등록
-```json
-{ "amount": 30000, "payment_method": "card" }
-```
-`revenues` 행 생성 + 예약 `paid_amount`/`unpaid_amount`/`payment_status` 갱신 + 고객 `unpaid_amount` 갱신. 한 트랜잭션.
-
-부분 결제 허용 → `payment_status`가 `partial`이 됨. 초과 결제는 `400 OVERPAYMENT`.
+> 결제 등록 자체는 6장의 `POST /bookings/{id}/payments`로 구현했습니다(변경 7 참고). 여기 남은
+> `revenues` 테이블/리포팅(합계·직원별·방식별 집계)과 환불은 아직 없습니다.
 
 ### `POST /bookings/{bookingId}/refunds` — `OWNER`, `MANAGER`
 `{ "amount": 30000, "reason": "고객 요청" }`
@@ -733,7 +767,7 @@ DELETE /bookings/{id}                        all             [구현됨]
 GET    /bookings/{id}                        all             [미구현]
 PATCH  /bookings/{id}/status                 all             [미구현]
 GET    /bookings/available-slots             all             [미구현]
-POST   /bookings/{id}/payments               all             [미구현]
+POST   /bookings/{id}/payments               all             [구현됨]
 POST   /bookings/{id}/refunds                OWNER, MANAGER  [미구현]
 
 GET    /revenues                             all             [미구현]
@@ -742,7 +776,7 @@ GET    /revenues/summary                     OWNER, MANAGER  [미구현]
 GET    /dashboard                            all             [미구현]
 ```
 
-구현 22 / 미구현 13, 총 35개.
-(Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제가 이번에 추가됨.
+구현 23 / 미구현 12, 총 35개.
+(Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
-Booking은 상세조회/상태전이/가능시간조회/결제 연동이 아직 빠짐 — 6장 각주 참고.)
+Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고.)

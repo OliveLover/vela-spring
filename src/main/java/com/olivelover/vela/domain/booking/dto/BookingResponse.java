@@ -2,6 +2,7 @@ package com.olivelover.vela.domain.booking.dto;
 
 import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
+import com.olivelover.vela.domain.booking.entity.BookingPayment;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
 
@@ -9,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 
 public record BookingResponse(
@@ -26,9 +28,16 @@ public record BookingResponse(
         String note,
         int totalAmount,
         int paidAmount,
-        int unpaidAmount
+        int unpaidAmount,
+        List<PaymentLineItemResponse> payments
 ) {
     public static BookingResponse from(Booking booking, BookingItem item, String customerName, String staffName) {
+        return from(booking, item, customerName, staffName, List.of());
+    }
+
+    public static BookingResponse from(
+            Booking booking, BookingItem item, String customerName, String staffName, List<BookingPayment> payments
+    ) {
         OffsetDateTime localStartsAt = toLocalZone(booking.getStartsAt());
         OffsetDateTime localEndsAt = toLocalZone(booking.getEndsAt());
         return new BookingResponse(
@@ -46,7 +55,8 @@ public record BookingResponse(
                 booking.getNote(),
                 booking.getTotalAmount(),
                 booking.getPaidAmount(),
-                booking.getUnpaidAmount()
+                booking.getUnpaidAmount(),
+                payments.stream().map(PaymentLineItemResponse::from).toList()
         );
     }
 

@@ -2,12 +2,17 @@ package com.olivelover.vela.domain.booking.service;
 
 import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingRequest;
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
 import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
+import com.olivelover.vela.domain.booking.entity.BookingPayment;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
+import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
+import com.olivelover.vela.domain.booking.repository.BookingPaymentRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
@@ -44,6 +49,7 @@ public class BookingService {
 
     private final BookingRepository bookingRepository;
     private final BookingItemRepository bookingItemRepository;
+    private final BookingPaymentRepository bookingPaymentRepository;
     private final ShopRepository shopRepository;
     private final CustomerRepository customerRepository;
     private final ServiceRepository serviceRepository;
@@ -175,6 +181,41 @@ public class BookingService {
 
         String staffName = shopUser != null ? shopUser.getUser().getName() : null;
         return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName);
+    }
+
+    // 카드/현금 등으로 나눠 결제한 내역을 추가하고 총 결제액을 다시 계산 (일정/담당자/예약상태는 건드리지 않음)
+    public BookingResponse processPayment(UUID shopId, UUID bookingId, ProcessPaymentRequest request) {
+        Booking booking = findOwnedBooking(shopId, bookingId);
+        BookingItem item = bookingItemRepository.findByBookingId(bookingId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+
+        List<PaymentLineItemRequest> lineItems = request.payments() != null ? request.payments() : List.of();
+        for (PaymentLineItemRequest line : lineItems) {
+            BookingPayment payment = BookingPayment.builder()
+                    .booking(booking)
+                    .method(toPaymentMethod(line.method()))
+                    .amount(line.amount())
+                    .build();
+            bookingPaymentRepository.save(payment);
+        }
+
+        List<BookingPayment> payments = bookingPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
+        int totalAmount = request.totalAmount();
+        int paidAmount = payments.stream().mapToInt(BookingPayment::getAmount).sum();
+        PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), totalAmount, paidAmount);
+
+        booking.processPayment(totalAmount, paidAmount, paymentStatus, request.note());
+
+        String staffName = booking.getShopUser() != null ? booking.getShopUser().getUser().getName() : null;
+        return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName, payments);
+    }
+
+    private PaymentMethod toPaymentMethod(String method) {
+        try {
+            return PaymentMethod.valueOf(method.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "잘못된 결제 방법이에요: " + method);
+        }
     }
 
     public void deleteBooking(UUID shopId, UUID bookingId) {
