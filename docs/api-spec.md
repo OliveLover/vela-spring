@@ -91,17 +91,38 @@
   전부 shop 전체 목록을 한 번에 반환하고, 검색/필터/페이지 나누기는 프론트에서 처리 중.
   지금 데이터 규모(1인/소규모 매장)에선 문제없지만, 데이터 많아지면(수백~수천 건) 매번
   전체를 다 받아오는 게 느려질 수 있어서 그때 백엔드 페이지네이션으로 옮길 예정.
-- **예약 타임라인 동시 표시 인원 한계**: 프론트 `BookingsPage`의 하루 타임라인은 한 시간대에
-  겹치는 예약을 옆으로 나란히 배치하는데, 블록 하나당 최소 64px을 보장하는 식이라 화면 폭에
-  따라 대략 17~25명 정도까지는 안 잘리고 보임. 그 이상 동시에 겹치면 가로 스크롤이나 "+N명
-  더보기" 같은 오버플로 처리가 없어서 화면 밖으로 잘리거나 겹칠 수 있음. 실사용에서 그 정도
-  동시 예약이 거의 없을 거라 지금은 보류, 필요해지면 오버플로 UI 추가 예정.
+- **예약 타임라인 동시 표시 인원 한계** (2026-09-29 재확인): 프론트 `BookingsPage`의 하루 타임라인은
+  한 시간대에 겹치는 예약을 옆으로 나란히 배치하는데, 블록 하나당 최소 64px을 보장하는 식이라
+  화면 폭에 따라 대략 13~25명 정도까지는 안 잘리고 보임. 25개를 한 시간대에 몰아넣고 직접
+  테스트해본 결과 **블록끼리 겹쳐서 그려지는 일은 없음**(레인 배치 알고리즘이 항상 서로 다른
+  칸에 배정)을 확인했고, 그 이상 동시에 겹치면 `.timelineBody`가 `overflow-x: auto`라 가로
+  스크롤로 나머지를 볼 수 있는 것도 확인함. 다만 "옆으로 더 있어요" 같은 안내가 전혀 없어서
+  스크롤해야 한다는 걸 사용자가 알아채기 어려운 게 진짜 문제. 실사용에서 그 정도 동시 예약이
+  거의 없을 거라 지금은 보류, 필요해지면 오른쪽 끝에 "+N명" 배지나 화살표 같은 오버플로 안내
+  UI 추가 예정.
 - **고객 집계 통계가 하나도 갱신 안 됨**: `customers` 테이블의 `visit_count`/`no_show_count`/
   `cancel_count`/`unpaid_amount`/`unpaid_count`는 전부 고객 생성 시 0으로 초기화된 뒤로 어디서도
   업데이트되지 않습니다(예약 상태 변경/결제 처리 어디에도 갱신 코드가 없음 — 원래 설계엔
   있었으나 미구현 상태로 남음). 그래서 프론트 고객 그리드의 방문/노쇼/취소/미수금 컬럼은 지금
   항상 0으로만 보입니다. 예약 상태 전이 API(`PATCH /bookings/{id}/status`, 위 6장 참고)를 제대로
   붙일 때 이 부수 효과들도 같이 구현할 예정.
+- **직원 여러 명이 동시에 쓸 때의 동시성 문제 (2026-09-29 조사)**: 아래 세 가지, 지금은 발생 확률이
+  낮아서(같은 예약/시간대를 밀리초 단위로 동시에 건드려야 함) 보류.
+  - **웹소켓이 프론트에만 있고 백엔드엔 없음**: 프론트 `useBookingSocket`이 `/ws?shop_id=`로
+    접속해서 다른 사람이 예약을 바꾸면 실시간으로 목록을 새로고침하게 되어 있는데, 백엔드엔
+    이 엔드포인트가 아예 구현돼 있지 않음(관련 의존성/핸들러 없음). 그래서 지금은 직원 A가
+    예약을 바꿔도 직원 B 화면엔 자동으로 안 보이고, B가 뭔가 조작하거나 날짜를 이동하는 등
+    새로 fetch가 일어나야만 반영됨. 직원이 2명 이상인 매장에서는 실사용에 영향이 있을 수 있어서
+    이 항목만 먼저 처리할 수도 있음.
+  - **예약 생성 시 시간 겹침 체크가 SELECT 후 INSERT라 race condition 있음**
+    (`BookingService.createBooking`): DB에 유니크 제약이나 락이 없어서, 같은 직원의 같은
+    시간대를 두 사람이 거의 동시에 예약 요청하면 둘 다 겹침 체크를 통과해서 더블부킹이 될 수
+    있음.
+  - **결제 등록도 비슷하게 lost update 가능성 있음** (`BookingService.processPayment`): 결제
+    내역을 저장한 뒤 그 예약의 `booking_payments` 전체를 다시 합산해서 `paid_amount`에 쓰는데,
+    같은 예약에 두 사람이 정확히 같은 순간 결제를 등록하면 나중에 커밋되는 쪽이 앞사람 결제
+    내역을 못 보고 합산해서 `paid_amount`가 실제보다 적게 저장될 수 있음(결제 내역 행 자체는
+    안 없어지고 남아있음).
 
 ---
 
@@ -469,13 +490,21 @@ Response `200`은 `POST /staff`와 동일한 형태.
 > 선택된 서비스의 `duration_minutes`로 항상 새로 계산합니다(클라이언트가 보낸 종료시간은 무시).
 >
 > **변경 4**: 예약 상태(`status`)와 결제 상태(`payment_status`)가 DB/엔티티 레벨에서는 분리되어
-> 있지만, **프론트가 아직 이 둘을 합친 옛 모델**(`confirmed`/`paid`/`unpaid`/`cancelled`/`noshow`
-> 하나의 문자열)을 쓰고 있어서, `BookingResponse`가 응답 시점에 둘을 하나로 합치고
+> 있지만, **프론트가 아직 이 둘을 합친 옛 모델**(`confirmed`/`in_progress`/`paid`/`unpaid`/`cancelled`/
+> `noshow` 하나의 문자열)을 쓰고 있어서, `BookingResponse`가 응답 시점에 둘을 하나로 합치고
 > (`toFrontendStatus()`), `PATCH` 요청 시점에 반대로 다시 풀어냅니다(`paid_amount`와
 > `total_amount`를 비교해서 결제상태를 역산). 상태 전이/결제 기능을 제대로 붙일 때 프론트 모델도
 > 같이 정리할 예정 — 그 전까지는 원 설계에 있던 `PATCH /bookings/{id}/status`(별도 상태 전이
 > 엔드포인트)도 없고, "허용 전이" 검증(`INVALID_STATUS_TRANSITION`)도 없습니다. `PATCH
 > /bookings/{id}`로 상태값까지 한 번에 덮어씁니다.
+>
+> **변경 4-1** (2026-09-29): `in_progress`("시술중")를 상태값에 추가했습니다. 담당 직원이 실제로
+> 시술을 시작했다는 표시용으로, `confirmed`와 `paid`/`unpaid` 사이의 중간 단계입니다. 결제가
+> 완료되면(`payment_status = PAID`) `in_progress`보다 결제 상태가 우선해서 `paid`로 보입니다
+> (`toFrontendStatus()` 우선순위: `cancelled`/`noshow` → 결제완료/미수금 → `in_progress` →
+> `confirmed`). 프론트에서 담당자가 배정 안 된 예약에 담당자를 새로 지정해서 저장하면 자동으로
+> `in_progress`로 전환되는 것도 프론트 쪽 로직입니다(백엔드는 그냥 넘어온 `status` 값을 그대로
+> 받을 뿐, 담당자 배정과 상태를 묶는 로직은 없음).
 >
 > **변경 5**: 예약 생성/수정 시 **블랙리스트 체크는 아직 구현 안 했고, 영업시간/휴무일 체크는
 > 아예 스펙에서 뺐습니다**(2장 참고 — 내부 입력 구조라 필요성이 낮다고 판단). 검증하는 건
@@ -488,7 +517,7 @@ Response `200`은 `POST /staff`와 동일한 형태.
 >
 > **변경 7**: 결제 등록(`POST /bookings/{id}/payments`)은 구현했지만 원 설계(7장 Revenue)와
 > 모양이 다릅니다. 별도 `revenues` 테이블 대신 **`booking_payments` 테이블**에 카드/현금/계좌이체로
-> 나눠 낸 각 줄을 그대로 쌓고(호출마다 새 줄 추가, append-only), 예약의 `paid_amount`는 그
+> 나눠 낸 각 줄을 그대로 쌓고(호출마다 새 줄 추가 + 같은 요청 안에서 기존 줄 수정/삭제도 가능), 예약의 `paid_amount`는 그
 > 예약의 `booking_payments` 합계로 다시 계산합니다. 한 번의 요청에 여러 결제 수단 줄을 같이
 > 보낼 수 있어서(카드 2번 등 분할결제) 원 설계의 "한 번에 한 건" 모델보다 유연합니다. 다만
 > 초과결제 검증(`OVERPAYMENT`)과 **고객 `unpaid_amount` 갱신은 아직 안 합니다** — "나중에 할 일"
@@ -513,15 +542,16 @@ Response `200`은 `POST /staff`와 동일한 형태.
     "status": "confirmed",
     "note": "펌 상담 후 결정",
     "total_amount": 30000,
+    "discount_amount": 0,
     "paid_amount": 0,
     "unpaid_amount": 30000,
     "payments": []
   }
 ]
 ```
-`status`는 `confirmed` / `paid` / `unpaid` / `cancelled` / `noshow` 중 하나 (변경 4 참고).
+`status`는 `confirmed` / `in_progress` / `paid` / `unpaid` / `cancelled` / `noshow` 중 하나 (변경 4, 4-1 참고).
 `shop_user_id`/`staff_name`은 담당자 미지정 예약이면 `null`.
-`payments`는 결제 내역(`method`/`amount`/`paid_at`) 배열 — N+1 쿼리를 피하려고 **목록 조회에서는
+`payments`는 결제 내역(`payment_id`/`method`/`amount`/`paid_at`) 배열 — N+1 쿼리를 피하려고 **목록 조회에서는
 항상 빈 배열**이고, 생성/수정/`POST /payments` 같은 단건 응답에서만 실제로 채워집니다.
 
 ### `POST /bookings` — `OWNER`, `MANAGER`, `STAFF`
@@ -571,24 +601,38 @@ Response `200`은 `POST /staff`와 동일한 형태.
 ### `POST /bookings/{bookingId}/payments` — `OWNER`, `MANAGER`, `STAFF`
 ```json
 {
-  "totalAmount": 30000,
+  "total_amount": 30000,
+  "discount_amount": 5000,
   "payments": [
     { "method": "CARD", "amount": 10000 },
-    { "method": "CASH", "amount": 20000 }
+    { "method": "CASH", "amount": 15000 }
   ],
+  "updated_payments": [
+    { "payment_id": "uuid", "method": "CASH", "amount": 12000 }
+  ],
+  "deleted_payment_ids": ["uuid"],
   "note": "카드/현금 나눠 결제"
 }
 ```
-`totalAmount`(=서비스 비용, 이 예약에만 적용) 필수, `payments`는 이번에 새로 추가할 결제 줄 목록
-(빈 배열 가능 — 금액/메모만 고칠 때), `note`는 선택.
+`total_amount`(=서비스 원가, 할인 전 금액) 필수. `discount_amount`는 할인액(생략 시 0)으로 `bookings.discount_amount`에
+별도 저장되고 `total_amount`는 원가 그대로 유지됩니다. `payments`는 새로 추가할 결제 줄, `updated_payments`는 기존 줄의
+수정(방법/금액), `deleted_payment_ids`는 삭제할 기존 줄 — 셋 다 빈 배열/생략 가능(금액/메모만 고칠 때).
+프론트는 결제 모달에서 '결제 확인'을 누를 때 이 모든 변경을 한 요청으로 보냅니다.
 
-서버 동작: `payments` 각 줄을 `booking_payments`에 새로 저장 → 그 예약의 `booking_payments` 전체
-합계로 `paid_amount` 재계산 → `paid_amount` vs `totalAmount` 비교해서 `payment_status`
-(`UNPAID`/`PARTIAL`/`PAID`) 갱신. 예약의 일정/담당자/`status`(취소·노쇼 등)는 안 건드림.
+서버 동작(한 트랜잭션): `deleted_payment_ids` 삭제 → `updated_payments` 반영(삭제된 id는 무시) → `payments` 신규 저장 →
+그 예약의 `booking_payments` 전체 합계로 `paid_amount` 재계산 → `paid_amount` vs (`total_amount` − `discount_amount`)로
+`payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신. 예약의 일정/담당자/`status`(취소·노쇼 등)는 안 건드림.
 
-응답의 `payments` 필드에 그 예약의 전체 결제 이력(이번 요청 이전 것 포함)이 시간순으로 담겨 옴.
+응답의 `payments`에 그 예약의 전체 결제 이력이 시간순으로 담겨 옴(각 줄에 `payment_id` 포함).
 
-에러: `BOOKING_NOT_FOUND`, `SERVICE_NOT_FOUND`, `INVALID_INPUT`(잘못된 `method` 값)
+에러: `BOOKING_NOT_FOUND`, `SERVICE_NOT_FOUND`, `PAYMENT_NOT_FOUND`(이 예약에 속하지 않는 결제 줄 id), `INVALID_INPUT`(잘못된 `method` 값)
+
+### `GET /bookings/{bookingId}/payments` — `OWNER`, `MANAGER`, `STAFF`
+
+그 예약의 결제 이력(`payment_id`/`method`/`amount`/`paid_at`)을 시간순으로 반환. 목록 조회(`GET /bookings`)는 N+1을 피하려고
+`payments`를 비워 내려주므로, 결제 모달이 열릴 때 이 엔드포인트로 따로 조회합니다.
+
+에러: `BOOKING_NOT_FOUND`
 
 ### `DELETE /bookings/{bookingId}` — `OWNER`, `MANAGER`, `STAFF`
 
@@ -768,6 +812,7 @@ GET    /bookings/{id}                        all             [미구현]
 PATCH  /bookings/{id}/status                 all             [미구현]
 GET    /bookings/available-slots             all             [미구현]
 POST   /bookings/{id}/payments               all             [구현됨]
+GET    /bookings/{id}/payments               all             [구현됨]
 POST   /bookings/{id}/refunds                OWNER, MANAGER  [미구현]
 
 GET    /revenues                             all             [미구현]
@@ -776,7 +821,7 @@ GET    /revenues/summary                     OWNER, MANAGER  [미구현]
 GET    /dashboard                            all             [미구현]
 ```
 
-구현 23 / 미구현 12, 총 35개.
+구현 24 / 미구현 12, 총 36개.
 (Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
 Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고.)

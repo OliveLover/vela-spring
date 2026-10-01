@@ -49,6 +49,9 @@ public class Booking extends BaseTimeEntity {
     @Column(name = "total_amount", nullable = false)
     private int totalAmount;
 
+    @Column(name = "discount_amount", nullable = false)
+    private int discountAmount;
+
     @Column(name = "paid_amount", nullable = false)
     private int paidAmount;
 
@@ -87,15 +90,17 @@ public class Booking extends BaseTimeEntity {
         this.paymentStatus = paymentStatus;
         this.totalAmount = totalAmount;
         this.paidAmount = paidAmount;
-        this.unpaidAmount = totalAmount - paidAmount;
+        this.unpaidAmount = Math.max(totalAmount - this.discountAmount - paidAmount, 0);
         this.note = note;
     }
 
     // 결제 처리 전용 — 일정/담당자/예약상태(취소·노쇼 등)는 건드리지 않고 금액·결제상태·메모만 갱신
-    public void processPayment(int totalAmount, int paidAmount, PaymentStatus paymentStatus, String note) {
+    // totalAmount는 항상 할인 전 원가, 실제 청구액은 totalAmount - discountAmount
+    public void processPayment(int totalAmount, int discountAmount, int paidAmount, PaymentStatus paymentStatus, String note) {
         this.totalAmount = totalAmount;
+        this.discountAmount = discountAmount;
         this.paidAmount = paidAmount;
-        this.unpaidAmount = totalAmount - paidAmount;
+        this.unpaidAmount = Math.max(totalAmount - discountAmount - paidAmount, 0);
         this.paymentStatus = paymentStatus;
         this.note = note;
     }

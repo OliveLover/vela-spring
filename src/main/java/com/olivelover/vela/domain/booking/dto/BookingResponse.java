@@ -27,6 +27,7 @@ public record BookingResponse(
         String status,
         String note,
         int totalAmount,
+        int discountAmount,
         int paidAmount,
         int unpaidAmount,
         List<PaymentLineItemResponse> payments
@@ -54,6 +55,7 @@ public record BookingResponse(
                 toFrontendStatus(booking.getStatus(), booking.getPaymentStatus()),
                 booking.getNote(),
                 booking.getTotalAmount(),
+                booking.getDiscountAmount(),
                 booking.getPaidAmount(),
                 booking.getUnpaidAmount(),
                 payments.stream().map(PaymentLineItemResponse::from).toList()
@@ -72,6 +74,7 @@ public record BookingResponse(
         if (status == BookingStatus.NO_SHOW) return "noshow";
         if (paymentStatus == PaymentStatus.PAID) return "paid";
         if (paymentStatus == PaymentStatus.PARTIAL) return "unpaid";
+        if (status == BookingStatus.IN_PROGRESS) return "in_progress";
         return "confirmed";
     }
 }

@@ -11,7 +11,11 @@ import java.util.UUID;
 
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
-    List<Booking> findByShopIdAndStartsAtBetween(UUID shopId, OffsetDateTime from, OffsetDateTime to);
+    // starts_at만으로 정렬하면 시간이 같은 예약끼리는 순서가 DB가 반환하는 대로(정렬 기준 없음) 나와서
+    // 상태 변경 등으로 행이 갱신될 때마다 순서가 흔들릴 수 있음(프론트 타임라인 레인 배치가 그 순서에
+    // 기대므로, 순서가 흔들리면 같은 시간대 블록들이 화면에서 위치를 바꿔가며 깜빡이는 것처럼 보임).
+    // id를 2차 정렬 기준으로 둬서 항상 같은 순서가 나오게 함
+    List<Booking> findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(UUID shopId, OffsetDateTime from, OffsetDateTime to);
 
     // 담당자 시간대 겹침 체크 (취소/노쇼 상태는 제외) — starts_at < :endsAt AND ends_at > :startsAt
     // 겹치는 예약을 직접 찾아 반환 — 에러 메시지에 어떤 예약과 겹치는지 구체적으로 안내하기 위함

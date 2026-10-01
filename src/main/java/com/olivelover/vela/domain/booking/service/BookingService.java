@@ -3,6 +3,8 @@ package com.olivelover.vela.domain.booking.service;
 import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingRequest;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemUpdateRequest;
 import com.olivelover.vela.domain.booking.dto.ProcessPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
 import com.olivelover.vela.domain.booking.entity.Booking;
@@ -121,7 +123,7 @@ public class BookingService {
         OffsetDateTime rangeStart = toOffsetDateTime(from.atStartOfDay());
         OffsetDateTime rangeEnd = toOffsetDateTime(to.plusDays(1).atStartOfDay());
 
-        List<Booking> bookings = bookingRepository.findByShopIdAndStartsAtBetween(shopId, rangeStart, rangeEnd);
+        List<Booking> bookings = bookingRepository.findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, rangeStart, rangeEnd);
         if (bookings.isEmpty()) {
             return List.of();
         }
@@ -173,8 +175,9 @@ public class BookingService {
 
         int totalAmount = request.totalAmount();
         int paidAmount = request.paidAmount();
+        int billedAmount = Math.max(totalAmount - booking.getDiscountAmount(), 0);
         BookingStatus status = toBookingStatus(request.status());
-        PaymentStatus paymentStatus = toPaymentStatus(status, totalAmount, paidAmount);
+        PaymentStatus paymentStatus = toPaymentStatus(status, billedAmount, paidAmount);
 
         booking.update(shopUser, startsAt, endsAt, status, paymentStatus, totalAmount, paidAmount, request.note());
         item.update(service, service.getName(), service.getPrice(), service.getDurationMinutes());
@@ -189,6 +192,21 @@ public class BookingService {
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
 
+        // 저장돼 있던 결제 내역의 삭제/수정을 먼저 반영 (같은 예약의 내역만 허용)
+        List<UUID> deletedIds = request.deletedPaymentIds() != null ? request.deletedPaymentIds() : List.of();
+        for (UUID paymentId : deletedIds) {
+            BookingPayment payment = bookingPaymentRepository.findByIdAndBookingId(paymentId, bookingId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+            bookingPaymentRepository.delete(payment);
+        }
+        List<PaymentLineItemUpdateRequest> updates = request.updatedPayments() != null ? request.updatedPayments() : List.of();
+        for (PaymentLineItemUpdateRequest update : updates) {
+            if (deletedIds.contains(update.paymentId())) continue;
+            BookingPayment payment = bookingPaymentRepository.findByIdAndBookingId(update.paymentId(), bookingId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+            payment.update(toPaymentMethod(update.method()), update.amount());
+        }
+
         List<PaymentLineItemRequest> lineItems = request.payments() != null ? request.payments() : List.of();
         for (PaymentLineItemRequest line : lineItems) {
             BookingPayment payment = BookingPayment.builder()
@@ -201,13 +219,23 @@ public class BookingService {
 
         List<BookingPayment> payments = bookingPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
         int totalAmount = request.totalAmount();
+        int discountAmount = request.discountAmount() != null ? request.discountAmount() : 0;
+        int billedAmount = Math.max(totalAmount - discountAmount, 0);
         int paidAmount = payments.stream().mapToInt(BookingPayment::getAmount).sum();
-        PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), totalAmount, paidAmount);
+        PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), billedAmount, paidAmount);
 
-        booking.processPayment(totalAmount, paidAmount, paymentStatus, request.note());
+        booking.processPayment(totalAmount, discountAmount, paidAmount, paymentStatus, request.note());
 
         String staffName = booking.getShopUser() != null ? booking.getShopUser().getUser().getName() : null;
         return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName, payments);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentLineItemResponse> listPayments(UUID shopId, UUID bookingId) {
+        findOwnedBooking(shopId, bookingId);
+        return bookingPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream()
+                .map(PaymentLineItemResponse::from)
+                .toList();
     }
 
     private PaymentMethod toPaymentMethod(String method) {
@@ -238,6 +266,7 @@ public class BookingService {
         return switch (frontendStatus) {
             case "cancelled" -> BookingStatus.CANCELLED;
             case "noshow" -> BookingStatus.NO_SHOW;
+            case "in_progress" -> BookingStatus.IN_PROGRESS;
             default -> BookingStatus.CONFIRMED;
         };
     }

@@ -2,6 +2,7 @@ package com.olivelover.vela.domain.booking.controller;
 
 import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingRequest;
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.ProcessPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
 import com.olivelover.vela.domain.booking.service.BookingService;
@@ -71,6 +72,17 @@ public class BookingController {
             @Valid @RequestBody ProcessPaymentRequest request
     ) {
         BookingResponse response = bookingService.processPayment(principal.getShopId(), bookingId, request);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{bookingId}/payments")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<PaymentLineItemResponse>>> listPayments(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID bookingId
+    ) {
+        List<PaymentLineItemResponse> response = bookingService.listPayments(principal.getShopId(), bookingId);
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

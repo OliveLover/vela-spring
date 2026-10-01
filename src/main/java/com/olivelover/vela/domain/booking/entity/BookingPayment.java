@@ -37,4 +37,9 @@ public class BookingPayment extends BaseTimeEntity {
         this.method = method;
         this.amount = amount;
     }
+
+    public void update(PaymentMethod method, int amount) {
+        this.method = method;
+        this.amount = amount;
+    }
 }
