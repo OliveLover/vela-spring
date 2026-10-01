@@ -27,4 +27,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     Optional<Booking> findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThanAndIdNot(
             UUID shopUserId, List<BookingStatus> excludedStatuses, OffsetDateTime startsAtUpperBound, OffsetDateTime endsAtLowerBound, UUID excludedBookingId
     );
+
+    // 고객의 미수금 합계/건수를 다시 계산할 때 씀 — 취소/노쇼된 예약은 빚으로 안 침
+    List<Booking> findByCustomerIdAndStatusNotIn(UUID customerId, List<BookingStatus> excludedStatuses);
 }

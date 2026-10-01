@@ -100,12 +100,22 @@
   스크롤해야 한다는 걸 사용자가 알아채기 어려운 게 진짜 문제. 실사용에서 그 정도 동시 예약이
   거의 없을 거라 지금은 보류, 필요해지면 오른쪽 끝에 "+N명" 배지나 화살표 같은 오버플로 안내
   UI 추가 예정.
-- **고객 집계 통계가 하나도 갱신 안 됨**: `customers` 테이블의 `visit_count`/`no_show_count`/
-  `cancel_count`/`unpaid_amount`/`unpaid_count`는 전부 고객 생성 시 0으로 초기화된 뒤로 어디서도
-  업데이트되지 않습니다(예약 상태 변경/결제 처리 어디에도 갱신 코드가 없음 — 원래 설계엔
-  있었으나 미구현 상태로 남음). 그래서 프론트 고객 그리드의 방문/노쇼/취소/미수금 컬럼은 지금
-  항상 0으로만 보입니다. 예약 상태 전이 API(`PATCH /bookings/{id}/status`, 위 6장 참고)를 제대로
-  붙일 때 이 부수 효과들도 같이 구현할 예정.
+- ~~고객 집계 통계(`visit_count`/`no_show_count`/`cancel_count`/`unpaid_amount`/
+  `unpaid_count`)가 하나도 갱신 안 됨~~ → **2026-10-01 전부 구현**: `BookingService`의
+  `adjustCustomerStatusCounters`/`adjustVisitCounter`/`recalculateUnpaidStats`가
+  예약 생성/수정(`PATCH /bookings/{id}`)/결제(`POST /bookings/{id}/payments`)/삭제
+  시점마다 호출됨.
+  - `visit_count`/`last_visited_at`: 결제가 처음 발생(0→양수)하면 +1·갱신, 전부 취소(양수→0)되면
+    -1.
+  - `cancel_count`/`no_show_count`: 상태가 취소/노쇼로 바뀌면 +1, 그 반대로 돌아가면 -1.
+  - `unpaid_amount`/`unpaid_count`: 증감이 아니라 매번 그 고객의 취소/노쇼 아닌 예약을 전부
+    다시 훑어서 재계산(`findByCustomerIdAndStatusNotIn`). 각 예약의 `총액-할인-결제액`
+    **원값(음수 가능)을 전부 더한 뒤 합계만 0으로 클램프**해서, 한 예약의 초과 결제가 같은
+    고객의 다른 미수금을 상쇄하도록 함(예약 단위로 먼저 클램프해서 더하면 초과분이 그냥
+    사라지는 버그가 있었음 — 발견하고 바로 고침). `unpaid_count`는 예약 단위로 클램프된
+    값이 0보다 큰 예약의 개수.
+  - 예약 생성 시점에도 `recalculateUnpaidStats`를 호출해서, 결제 전인 새 예약도 바로
+    미수금에 잡히게 함.
 - **직원 여러 명이 동시에 쓸 때의 동시성 문제 (2026-09-29 조사)**: 아래 세 가지, 지금은 발생 확률이
   낮아서(같은 예약/시간대를 밀리초 단위로 동시에 건드려야 함) 보류.
   - **웹소켓이 프론트에만 있고 백엔드엔 없음**: 프론트 `useBookingSocket`이 `/ws?shop_id=`로
@@ -123,6 +133,18 @@
     같은 예약에 두 사람이 정확히 같은 순간 결제를 등록하면 나중에 커밋되는 쪽이 앞사람 결제
     내역을 못 보고 합산해서 `paid_amount`가 실제보다 적게 저장될 수 있음(결제 내역 행 자체는
     안 없어지고 남아있음).
+  - **(2026-10-01 추가) `PATCH /bookings/{id}`가 "바뀐 필드만"이 아니라 전체 필드를 통째로
+    받아서 덮어씀, 버전 체크 없음**: 프론트가 그 순간 화면이 들고 있는 예약 전체 값(날짜/시간/
+    서비스/담당자/상태/메모/금액)을 매번 다 보내는 구조라, A가 담당자를 바꾸는 사이 B가 같은
+    예약을 (오래된 화면 그대로) 메모만 고쳐서 저장하면 B의 요청엔 여전히 옛날 담당자 값이
+    들어있어서 A가 방금 바꾼 담당자를 B가 모르게 덮어씀. `updated_at` 비교 같은 낙관적 락이
+    없어서 서버는 이걸 구분 못 함. 직원이 2명 이상인 매장에서 "방금 고친 게 없어졌다"는 경험으로
+    이어질 수 있어서, 위 웹소켓 항목 다음으로 우선순위 있음.
+  - ~~결제 처리/예약 상태 변경 시 `qk.customers.*` 캐시 무효화 안 됨~~ → **2026-10-01 해결**:
+    `useProcessPayment`/`useUpdateBooking`/`useDeleteBooking`의 `onSuccess`에서
+    `qk.customers.all(userId)`도 같이 invalidate하도록 고침(`useBookings.ts`의
+    `invalidateCustomers`). 결제·취소·노쇼·삭제 직후 리로드 없이 고객 관리로 이동해도
+    방문/취소/노쇼 집계가 바로 최신값으로 뜨는 것까지 Playwright로 확인함.
 
 ---
 
@@ -506,6 +528,15 @@ Response `200`은 `POST /staff`와 동일한 형태.
 > `in_progress`로 전환되는 것도 프론트 쪽 로직입니다(백엔드는 그냥 넘어온 `status` 값을 그대로
 > 받을 뿐, 담당자 배정과 상태를 묶는 로직은 없음).
 >
+> **변경 4-2** (2026-10-01): `bookings.payment_confirmed_at`(V5)을 추가해서 "'결제 확인'을 한
+> 번이라도 눌렀는지"를 따로 기록합니다. 고객이 한 푼도 안 내서 `paid_amount=0`인 채로 결제를
+> 확인해도, 여태까진 "아직 결제를 손도 안 댄 예약"과 색/상태가 똑같이 `confirmed`로 보였는데
+> (`payment_status`가 `PARTIAL`이 아니라 `UNPAID`라서), 이제 `payment_confirmed_at`이 채워져
+> 있고 `unpaid_amount > 0`이면 `unpaid`(미수금)로 보여줍니다. `POST /bookings/{id}/payments`를
+> 부를 때마다 이 값을 현재 시각으로 채우되, "결제 정보"의 '삭제'(`deleted_payment_ids`로
+> 기존 내역을 전부 지우고 남은 게 하나도 없는 요청)로는 반대로 `null`로 되돌려서
+> `confirmed`(파란색)으로 완전히 복귀합니다(`Booking.resetPaymentConfirmation()`).
+>
 > **변경 5**: 예약 생성/수정 시 **블랙리스트 체크는 아직 구현 안 했고, 영업시간/휴무일 체크는
 > 아예 스펙에서 뺐습니다**(2장 참고 — 내부 입력 구조라 필요성이 낮다고 판단). 검증하는 건
 > 담당자 시간대 겹침 하나뿐입니다.
@@ -611,7 +642,8 @@ Response `200`은 `POST /staff`와 동일한 형태.
     { "payment_id": "uuid", "method": "CASH", "amount": 12000 }
   ],
   "deleted_payment_ids": ["uuid"],
-  "note": "카드/현금 나눠 결제"
+  "note": "카드/현금 나눠 결제",
+  "reset_confirmation": false
 }
 ```
 `total_amount`(=서비스 원가, 할인 전 금액) 필수. `discount_amount`는 할인액(생략 시 0)으로 `bookings.discount_amount`에
@@ -619,9 +651,18 @@ Response `200`은 `POST /staff`와 동일한 형태.
 수정(방법/금액), `deleted_payment_ids`는 삭제할 기존 줄 — 셋 다 빈 배열/생략 가능(금액/메모만 고칠 때).
 프론트는 결제 모달에서 '결제 확인'을 누를 때 이 모든 변경을 한 요청으로 보냅니다.
 
+`reset_confirmation`(2026-10-01 추가, 기본 false)은 결제 모달의 **'결제 삭제'(전체 삭제) 버튼에서만 true**로
+보냅니다. true면 `payment_confirmed_at`을 `null`로 되돌리고 `status`가 `IN_PROGRESS`였으면 `CONFIRMED`로도
+되돌립니다(`Booking.resetPaymentConfirmation()`) — "예약 상태로 돌아갑니다"라고 안내하는 그 동작입니다.
+false(일반 '결제 확인')면 결제 내역을 전부 지워서 남은 게 0건이어도 `payment_confirmed_at`은 그대로
+채워 넣어서 `unpaid`(미수금)로 남습니다 — "결제 내역 한 줄만 지우고 결제 확인"과 "아예 결제를 취소"를
+구분하기 위함(처음엔 "남은 결제가 0건이면 리셋"으로 추측했다가, 둘 다 같은 모양이 돼서 전자의 경우에도
+`IN_PROGRESS`였던 예약이 되돌아와 버리는 버그가 있어서 이 플래그로 명시적으로 바꿈).
+
 서버 동작(한 트랜잭션): `deleted_payment_ids` 삭제 → `updated_payments` 반영(삭제된 id는 무시) → `payments` 신규 저장 →
 그 예약의 `booking_payments` 전체 합계로 `paid_amount` 재계산 → `paid_amount` vs (`total_amount` − `discount_amount`)로
-`payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신. 예약의 일정/담당자/`status`(취소·노쇼 등)는 안 건드림.
+`payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신 → `reset_confirmation` 값에 따라
+`processPayment()` 또는 `resetPaymentConfirmation()` 적용. 예약의 일정/담당자는 안 건드림.
 
 응답의 `payments`에 그 예약의 전체 결제 이력이 시간순으로 담겨 옴(각 줄에 `payment_id` 포함).
 

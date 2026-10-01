@@ -113,4 +113,36 @@ public class Customer extends BaseTimeEntity {
     public void deactivate() {
         this.isActive = false;
     }
+
+    public void recordVisit() {
+        this.visitCount++;
+        this.lastVisitedAt = OffsetDateTime.now();
+    }
+
+    public void revertVisit() {
+        if (this.visitCount > 0) this.visitCount--;
+    }
+
+    public void recordCancel() {
+        this.cancelCount++;
+    }
+
+    public void revertCancel() {
+        if (this.cancelCount > 0) this.cancelCount--;
+    }
+
+    public void recordNoShow() {
+        this.noShowCount++;
+    }
+
+    public void revertNoShow() {
+        if (this.noShowCount > 0) this.noShowCount--;
+    }
+
+    // 증감이 아니라 그 시점의 실제 미수금 합계/건수로 매번 다시 맞춤(할인/결제수정 등 변경 경로가
+    // 많아서 증감 방식은 어긋나기 쉬움)
+    public void updateUnpaidStats(int unpaidAmount, int unpaidCount) {
+        this.unpaidAmount = unpaidAmount;
+        this.unpaidCount = unpaidCount;
+    }
 }

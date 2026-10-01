@@ -113,6 +113,7 @@ public class BookingService {
                 .durationMinutes(service.getDurationMinutes())
                 .build();
         bookingItemRepository.save(item);
+        recalculateUnpaidStats(customer);
 
         String staffName = shopUser != null ? shopUser.getUser().getName() : null;
         return BookingResponse.from(booking, item, customer.getName(), staffName);
@@ -176,11 +177,14 @@ public class BookingService {
         int totalAmount = request.totalAmount();
         int paidAmount = request.paidAmount();
         int billedAmount = Math.max(totalAmount - booking.getDiscountAmount(), 0);
+        BookingStatus previousStatus = booking.getStatus();
         BookingStatus status = toBookingStatus(request.status());
         PaymentStatus paymentStatus = toPaymentStatus(status, billedAmount, paidAmount);
 
         booking.update(shopUser, startsAt, endsAt, status, paymentStatus, totalAmount, paidAmount, request.note());
         item.update(service, service.getName(), service.getPrice(), service.getDurationMinutes());
+        adjustCustomerStatusCounters(booking.getCustomer(), previousStatus, status);
+        recalculateUnpaidStats(booking.getCustomer());
 
         String staffName = shopUser != null ? shopUser.getUser().getName() : null;
         return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName);
@@ -223,8 +227,19 @@ public class BookingService {
         int billedAmount = Math.max(totalAmount - discountAmount, 0);
         int paidAmount = payments.stream().mapToInt(BookingPayment::getAmount).sum();
         PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), billedAmount, paidAmount);
+        boolean wasConfirmed = booking.getPaymentConfirmedAt() != null;
 
-        booking.processPayment(totalAmount, discountAmount, paidAmount, paymentStatus, request.note());
+        // 프론트가 '결제 삭제' 버튼을 눌렀을 때만 true로 보냄 — 결제 내역 한 줄만 지우고
+        // '결제 확인'을 누르는 일반적인 경우(그래도 결제 확인은 확인이니 미수금으로 남아야 함)와
+        // 구분하기 위해, "남은 결제가 없으면 리셋"처럼 추측하지 않고 이 플래그만 믿음
+        boolean isFullReset = Boolean.TRUE.equals(request.resetConfirmation());
+        if (isFullReset) {
+            booking.resetPaymentConfirmation(totalAmount, discountAmount, paidAmount, paymentStatus, request.note());
+        } else {
+            booking.processPayment(totalAmount, discountAmount, paidAmount, paymentStatus, request.note());
+        }
+        adjustVisitCounter(booking.getCustomer(), wasConfirmed, booking.getPaymentConfirmedAt() != null);
+        recalculateUnpaidStats(booking.getCustomer());
 
         String staffName = booking.getShopUser() != null ? booking.getShopUser().getUser().getName() : null;
         return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName, payments);
@@ -248,8 +263,56 @@ public class BookingService {
 
     public void deleteBooking(UUID shopId, UUID bookingId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
+        Customer customer = booking.getCustomer();
+        // 삭제되는 예약이 고객 집계(방문/취소/노쇼)에 반영돼 있었다면 같이 되돌려 놓음
+        adjustCustomerStatusCounters(customer, booking.getStatus(), BookingStatus.CONFIRMED);
+        adjustVisitCounter(customer, booking.getPaymentConfirmedAt() != null, false);
         bookingItemRepository.deleteByBookingId(bookingId);
         bookingRepository.delete(booking);
+        recalculateUnpaidStats(customer);
+    }
+
+    // 예약 상태가 취소/노쇼로 바뀌거나 그 반대로 되돌아갈 때 고객의 취소/노쇼 집계를 같이 맞춤
+    private void adjustCustomerStatusCounters(Customer customer, BookingStatus previous, BookingStatus next) {
+        if (previous == next) return;
+        if (previous == BookingStatus.CANCELLED) customer.revertCancel();
+        if (previous == BookingStatus.NO_SHOW) customer.revertNoShow();
+        if (next == BookingStatus.CANCELLED) customer.recordCancel();
+        if (next == BookingStatus.NO_SHOW) customer.recordNoShow();
+    }
+
+    // 방문 집계는 결제 금액이 아니라 결제 확인(체크아웃) 여부로 판단 — 0원 결제 확인(전액 미수금)도
+    // 손님이 실제로 방문해서 시술받은 것이므로 방문 1회로 쳐야 함
+    private void adjustVisitCounter(Customer customer, boolean wasConfirmed, boolean nowConfirmed) {
+        if (!wasConfirmed && nowConfirmed) {
+            customer.recordVisit();
+        } else if (wasConfirmed && !nowConfirmed) {
+            customer.revertVisit();
+        }
+    }
+
+    // 할인/결제 수정 등 미수금이 바뀌는 경로가 여러 곳이라 증감 대신 그 고객의 예약을 전부 다시
+    // 훑어서 합계/건수를 맞춤(취소/노쇼 예약은 빚으로 안 침). 소규모 매장 기준 예약 수가 많지 않아
+    // 매번 다시 계산해도 부담 없음
+    private void recalculateUnpaidStats(Customer customer) {
+        List<Booking> activeBookings = bookingRepository.findByCustomerIdAndStatusNotIn(
+                customer.getId(), OVERLAP_EXCLUDED_STATUSES
+        );
+        // 아직 결제 확인(체크아웃)을 안 거친 예약은 '미수금'이 아니라 그냥 예정된 매출이라, 집계에서
+        // 뺌 — 안 그러면 아직 시술도 안 한 확정 예약들까지 밀린 돈처럼 보여서 오해를 줌
+        List<Booking> confirmedBookings = activeBookings.stream()
+                .filter(b -> b.getPaymentConfirmedAt() != null)
+                .toList();
+        // Booking.unpaidAmount는 예약 하나당 0 밑으로 안 내려가게 미리 클램프돼 저장되는데, 그걸
+        // 그대로 더하면 한 예약에서 더 낸 돈(초과분)이 다른 예약의 미수금을 깎아주지 못하고
+        // 그냥 사라져 버림. 그래서 여기선 클램프 전 원값(총액-할인-결제액, 음수 가능)을 다 더한
+        // 다음 합계만 0으로 클램프해서, 초과 결제가 그 고객의 다른 미수금을 상쇄하게 함
+        int rawTotal = confirmedBookings.stream()
+                .mapToInt(b -> b.getTotalAmount() - b.getDiscountAmount() - b.getPaidAmount())
+                .sum();
+        int totalUnpaid = Math.max(rawTotal, 0);
+        int unpaidCount = (int) confirmedBookings.stream().filter(b -> b.getUnpaidAmount() > 0).count();
+        customer.updateUnpaidStats(totalUnpaid, unpaidCount);
     }
 
     private Booking findOwnedBooking(UUID shopId, UUID bookingId) {

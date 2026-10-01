@@ -64,6 +64,11 @@ public class Booking extends BaseTimeEntity {
     @Column(name = "note", columnDefinition = "TEXT")
     private String note;
 
+    // '결제 확인'을 한 번이라도 눌렀는지(0원이어도) — 아직 체크아웃 전인 예약과 "결제 처리는
+    // 했는데 한 푼도 못 받은" 예약을 구분하는 용도. 전자는 파란색(confirmed), 후자는 주황색(미수금)으로 보여줌
+    @Column(name = "payment_confirmed_at")
+    private OffsetDateTime paymentConfirmedAt;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
                      OffsetDateTime endsAt, int totalAmount, String note) {
@@ -103,5 +108,22 @@ public class Booking extends BaseTimeEntity {
         this.unpaidAmount = Math.max(totalAmount - discountAmount - paidAmount, 0);
         this.paymentStatus = paymentStatus;
         this.note = note;
+        this.paymentConfirmedAt = OffsetDateTime.now();
+    }
+
+    // 결제 정보 모달의 '결제 삭제'로 결제 내역을 전부 지울 때 씀 — "예약 상태로 돌아갑니다"라고
+    // 안내하는 동작이라, '결제 확인을 한 번이라도 눌렀다'는 표시(paymentConfirmedAt)뿐 아니라
+    // 시술중 상태였다면 그것도 예약(CONFIRMED)으로 같이 되돌림(취소·노쇼는 안 건드림)
+    public void resetPaymentConfirmation(int totalAmount, int discountAmount, int paidAmount, PaymentStatus paymentStatus, String note) {
+        this.totalAmount = totalAmount;
+        this.discountAmount = discountAmount;
+        this.paidAmount = paidAmount;
+        this.unpaidAmount = Math.max(totalAmount - discountAmount - paidAmount, 0);
+        this.paymentStatus = paymentStatus;
+        this.note = note;
+        this.paymentConfirmedAt = null;
+        if (this.status == BookingStatus.IN_PROGRESS) {
+            this.status = BookingStatus.CONFIRMED;
+        }
     }
 }
