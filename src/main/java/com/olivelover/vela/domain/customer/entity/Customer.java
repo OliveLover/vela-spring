@@ -51,6 +51,11 @@ public class Customer extends BaseTimeEntity {
     @Column(name = "unpaid_count", nullable = false)
     private int unpaidCount;
 
+    // 초과결제/선결제로 쌓인 범용 크레딧 잔액(회원권과는 별개 — 특정 서비스에 묶인 횟수제가 아니라
+    // 어떤 예약에든 쓸 수 있는 돈 단위)
+    @Column(name = "credit_amount", nullable = false)
+    private int creditAmount;
+
     @Column(name = "last_visited_at")
     private OffsetDateTime lastVisitedAt;
 
@@ -86,6 +91,7 @@ public class Customer extends BaseTimeEntity {
         this.cancelCount = 0;
         this.unpaidAmount = 0;
         this.unpaidCount = 0;
+        this.creditAmount = 0;
         this.isBlacklisted = false;
         this.isActive = true;
     }
@@ -144,5 +150,10 @@ public class Customer extends BaseTimeEntity {
     public void updateUnpaidStats(int unpaidAmount, int unpaidCount) {
         this.unpaidAmount = unpaidAmount;
         this.unpaidCount = unpaidCount;
+    }
+
+    // delta가 양수면 적립(초과결제), 음수면 차감(크레딧 사용). 0 밑으로는 안 내려가게 방어
+    public void adjustCredit(int delta) {
+        this.creditAmount = Math.max(this.creditAmount + delta, 0);
     }
 }

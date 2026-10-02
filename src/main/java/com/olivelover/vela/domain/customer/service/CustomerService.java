@@ -1,10 +1,16 @@
 package com.olivelover.vela.domain.customer.service;
 
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
+import com.olivelover.vela.domain.booking.entity.PaymentMethod;
+import com.olivelover.vela.domain.customer.dto.AddCreditRequest;
 import com.olivelover.vela.domain.customer.dto.BlacklistCustomerRequest;
 import com.olivelover.vela.domain.customer.dto.CreateCustomerRequest;
+import com.olivelover.vela.domain.customer.dto.CreditTransactionResponse;
 import com.olivelover.vela.domain.customer.dto.CustomerResponse;
 import com.olivelover.vela.domain.customer.dto.UpdateCustomerRequest;
 import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.customer.entity.CreditTransaction;
+import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -23,6 +29,7 @@ import java.util.UUID;
 public class CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final CreditTransactionRepository creditTransactionRepository;
     private final ShopRepository shopRepository;
 
     public CustomerResponse createCustomer(UUID shopId, CreateCustomerRequest request) {
@@ -86,6 +93,61 @@ public class CustomerService {
         }
 
         return CustomerResponse.from(customer);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CreditTransactionResponse> listCreditTransactions(UUID shopId, UUID customerId) {
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
+
+        if (!customer.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
+        }
+
+        return creditTransactionRepository.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()
+                .map(CreditTransactionResponse::from)
+                .toList();
+    }
+
+    // 수납 화면에서 예약과 무관하게 "지금 N원 선결제 충전" 처리 — 잔액에 더하고 장부에 남김.
+    // 여러 결제수단으로 나눠 냈으면(카드+현금 등) 충전 금액은 그 합계, 장부의 method는 전부 같은
+    // 수단일 때만 채우고 섞여 있으면 null(장부 한 줄로는 분할 결제수단을 다 못 담으므로)
+    public CustomerResponse addCredit(UUID shopId, UUID customerId, AddCreditRequest request) {
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
+
+        if (!customer.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
+        }
+
+        int totalAmount = request.payments().stream().mapToInt(PaymentLineItemRequest::amount).sum();
+        PaymentMethod method = resolveUniformMethod(request.payments());
+
+        customer.adjustCredit(totalAmount);
+
+        creditTransactionRepository.save(CreditTransaction.builder()
+                .customer(customer)
+                .amount(totalAmount)
+                .balanceAfter(customer.getCreditAmount())
+                .note("선결제 충전")
+                .method(method)
+                .build());
+
+        return CustomerResponse.from(customer);
+    }
+
+    private PaymentMethod toPaymentMethod(String method) {
+        try {
+            return PaymentMethod.valueOf(method.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "잘못된 결제 방법이에요: " + method);
+        }
+    }
+
+    // payments 줄들이 전부 같은 결제수단이면 그 값을, 섞여 있으면 null을 반환
+    private PaymentMethod resolveUniformMethod(List<PaymentLineItemRequest> payments) {
+        List<PaymentMethod> methods = payments.stream().map(p -> toPaymentMethod(p.method())).distinct().toList();
+        return methods.size() == 1 ? methods.get(0) : null;
     }
 
     public void deleteCustomer(UUID shopId, UUID customerId) {

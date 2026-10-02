@@ -1,10 +1,18 @@
 package com.olivelover.vela.domain.customer.controller;
 
+import com.olivelover.vela.domain.booking.dto.BookingResponse;
+import com.olivelover.vela.domain.booking.service.BookingService;
+import com.olivelover.vela.domain.customer.dto.AddCreditRequest;
 import com.olivelover.vela.domain.customer.dto.BlacklistCustomerRequest;
 import com.olivelover.vela.domain.customer.dto.CreateCustomerRequest;
+import com.olivelover.vela.domain.customer.dto.CreditTransactionResponse;
 import com.olivelover.vela.domain.customer.dto.CustomerResponse;
 import com.olivelover.vela.domain.customer.dto.UpdateCustomerRequest;
 import com.olivelover.vela.domain.customer.service.CustomerService;
+import com.olivelover.vela.domain.membership.dto.CustomerMembershipResponse;
+import com.olivelover.vela.domain.membership.dto.MembershipTransactionResponse;
+import com.olivelover.vela.domain.membership.dto.PurchaseMembershipRequest;
+import com.olivelover.vela.domain.membership.service.CustomerMembershipService;
 import com.olivelover.vela.global.common.ApiResponse;
 import com.olivelover.vela.global.security.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -24,6 +32,8 @@ import java.util.UUID;
 public class CustomerController {
 
     private final CustomerService customerService;
+    private final CustomerMembershipService customerMembershipService;
+    private final BookingService bookingService;
 
     @PostMapping
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
@@ -67,6 +77,79 @@ public class CustomerController {
             @RequestBody BlacklistCustomerRequest request
     ) {
         CustomerResponse response = customerService.updateBlacklist(principal.getShopId(), customerId, request);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{customerId}/credit-transactions")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<CreditTransactionResponse>>> listCreditTransactions(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId
+    ) {
+        List<CreditTransactionResponse> response = customerService.listCreditTransactions(principal.getShopId(), customerId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @PostMapping("/{customerId}/credit")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<CustomerResponse>> addCredit(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId,
+            @Valid @RequestBody AddCreditRequest request
+    ) {
+        CustomerResponse response = customerService.addCredit(principal.getShopId(), customerId, request);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @PostMapping("/{customerId}/memberships")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<CustomerMembershipResponse>> purchaseMembership(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId,
+            @Valid @RequestBody PurchaseMembershipRequest request
+    ) {
+        CustomerMembershipResponse response =
+                customerMembershipService.purchase(principal.getShopId(), customerId, request);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{customerId}/memberships")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<CustomerMembershipResponse>>> listMemberships(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId
+    ) {
+        List<CustomerMembershipResponse> response =
+                customerMembershipService.listMemberships(principal.getShopId(), customerId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{customerId}/memberships/{membershipId}/transactions")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<MembershipTransactionResponse>>> listMembershipTransactions(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId,
+            @PathVariable UUID membershipId
+    ) {
+        List<MembershipTransactionResponse> response =
+                customerMembershipService.listTransactions(principal.getShopId(), customerId, membershipId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{customerId}/bookings")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<BookingResponse>>> listBookings(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId
+    ) {
+        List<BookingResponse> response = bookingService.listBookingsByCustomer(principal.getShopId(), customerId);
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

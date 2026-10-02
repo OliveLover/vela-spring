@@ -24,6 +24,10 @@ public record ProcessPaymentRequest(
 
         List<UUID> deletedPaymentIds,
 
+        // 직원이 '선결제 잔액 사용'을 명시적으로 선택했을 때만 보냄(자동 적용 안 함). 고객 크레딧
+        // 잔액/남은 미수금을 넘지 않게 서버에서 clamp함
+        Integer applyCreditAmount,
+
         String note,
 
         // 결제 정보 모달의 '결제 삭제'(전체 삭제) 버튼에서만 true로 보냄 — 결제 내역 줄 하나만

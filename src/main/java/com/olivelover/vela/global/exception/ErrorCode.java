@@ -30,6 +30,8 @@ public enum ErrorCode {
     CUSTOMER_NOT_FOUND(HttpStatus.NOT_FOUND, "고객을 찾을 수 없습니다."),
     BOOKING_NOT_FOUND(HttpStatus.NOT_FOUND, "예약을 찾을 수 없습니다."),
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 내역을 찾을 수 없습니다."),
+    MEMBERSHIP_PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "회원권 상품을 찾을 수 없습니다."),
+    CUSTOMER_MEMBERSHIP_NOT_FOUND(HttpStatus.NOT_FOUND, "회원권을 찾을 수 없습니다."),
 
     // 409
     EMAIL_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
@@ -39,6 +41,8 @@ public enum ErrorCode {
     INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "변경할 수 없는 상태입니다."),
     SERVICE_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 서비스만 삭제할 수 있습니다."),
     STAFF_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 직원만 삭제할 수 있습니다."),
+    MEMBERSHIP_PLAN_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 회원권 상품만 삭제할 수 있습니다."),
+    MEMBERSHIP_PLAN_INACTIVE(HttpStatus.CONFLICT, "판매 중단된 회원권 상품입니다."),
 
     // 422
     CUSTOMER_BLACKLISTED(HttpStatus.UNPROCESSABLE_CONTENT, "예약할 수 없는 고객입니다."),

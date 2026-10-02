@@ -30,4 +30,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     // 고객의 미수금 합계/건수를 다시 계산할 때 씀 — 취소/노쇼된 예약은 빚으로 안 침
     List<Booking> findByCustomerIdAndStatusNotIn(UUID customerId, List<BookingStatus> excludedStatuses);
+
+    // 고객 상세/수납 화면에서 이 고객의 예약 이력(취소/노쇼 포함 전부, 최근순)을 보여줄 때 씀 —
+    // 필터링(미수금만 등)은 프론트에서 처리
+    List<Booking> findByCustomerIdOrderByStartsAtDesc(UUID customerId);
 }

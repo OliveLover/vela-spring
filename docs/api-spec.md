@@ -105,17 +105,22 @@
   `adjustCustomerStatusCounters`/`adjustVisitCounter`/`recalculateUnpaidStats`가
   예약 생성/수정(`PATCH /bookings/{id}`)/결제(`POST /bookings/{id}/payments`)/삭제
   시점마다 호출됨.
-  - `visit_count`/`last_visited_at`: 결제가 처음 발생(0→양수)하면 +1·갱신, 전부 취소(양수→0)되면
-    -1.
+  - `visit_count`/`last_visited_at`: **결제 금액이 아니라 결제 확인(체크아웃) 여부 기준**
+    (`payment_confirmed_at`이 `null → 값 있음`으로 바뀌면 +1·갱신, 반대로 돌아가면 -1).
+    처음엔 "결제 금액이 0→양수로 바뀌면 +1"로 했었는데, 그러면 0원으로 결제 확인한(전액
+    미수금) 손님은 실제로 방문했는데도 방문 횟수에 안 잡히는 버그가 있어서 기준을 바꿈
+    (2026-10-01).
   - `cancel_count`/`no_show_count`: 상태가 취소/노쇼로 바뀌면 +1, 그 반대로 돌아가면 -1.
-  - `unpaid_amount`/`unpaid_count`: 증감이 아니라 매번 그 고객의 취소/노쇼 아닌 예약을 전부
-    다시 훑어서 재계산(`findByCustomerIdAndStatusNotIn`). 각 예약의 `총액-할인-결제액`
-    **원값(음수 가능)을 전부 더한 뒤 합계만 0으로 클램프**해서, 한 예약의 초과 결제가 같은
-    고객의 다른 미수금을 상쇄하도록 함(예약 단위로 먼저 클램프해서 더하면 초과분이 그냥
-    사라지는 버그가 있었음 — 발견하고 바로 고침). `unpaid_count`는 예약 단위로 클램프된
-    값이 0보다 큰 예약의 개수.
-  - 예약 생성 시점에도 `recalculateUnpaidStats`를 호출해서, 결제 전인 새 예약도 바로
-    미수금에 잡히게 함.
+  - `unpaid_amount`/`unpaid_count`: 증감이 아니라 매번 그 고객의 취소/노쇼 아닌 예약 중
+    **`payment_confirmed_at`이 찍힌(결제 확인을 거친) 예약만** 다시 훑어서 재계산
+    (2026-10-01부터 — 그 전엔 결제 확인 여부와 무관하게 취소/노쇼만 아니면 다 포함해서,
+    아직 시술도 안 한 확정 예약까지 미수금으로 잡히는 문제가 있었음). 각 예약의
+    `총액-할인-결제액` **원값(음수 가능)을 전부 더한 뒤 합계만 0으로 클램프**해서, 한
+    예약의 초과 결제가 같은 고객의 다른 미수금을 상쇄하도록 함(예약 단위로 먼저 클램프해서
+    더하면 초과분이 그냥 사라지는 버그가 있었음 — 발견하고 바로 고침). `unpaid_count`는
+    예약 단위로 클램프된 값이 0보다 큰, 결제 확인된 예약의 개수.
+  - 예약 생성 시점에도 `recalculateUnpaidStats`를 호출하지만, 새 예약은 아직 결제 확인
+    전이라 바로 미수금에 잡히진 않음 — 결제 확인을 눌러야(0원이어도) 비로소 집계에 들어감.
 - **직원 여러 명이 동시에 쓸 때의 동시성 문제 (2026-09-29 조사)**: 아래 세 가지, 지금은 발생 확률이
   낮아서(같은 예약/시간대를 밀리초 단위로 동시에 건드려야 함) 보류.
   - **웹소켓이 프론트에만 있고 백엔드엔 없음**: 프론트 `useBookingSocket`이 `/ws?shop_id=`로
@@ -145,6 +150,21 @@
     `qk.customers.all(userId)`도 같이 invalidate하도록 고침(`useBookings.ts`의
     `invalidateCustomers`). 결제·취소·노쇼·삭제 직후 리로드 없이 고객 관리로 이동해도
     방문/취소/노쇼 집계가 바로 최신값으로 뜨는 것까지 Playwright로 확인함.
+- **회원권(실제론 두 종류)**: 조사해보니 "회원권"이 하나가 아니라 ① **토탈회원권**(금액형,
+  특정 서비스에 안 묶이고 아무 시술에나 쓰는 선결제 — 사실상 지금 만든 범용 크레딧과 거의 같은
+  개념, 유효기간만 빠짐)과 ② **횟수제 회원권**("발관리 6회권"처럼 특정 서비스에 묶여서 정해진
+  횟수만큼 차감, 보통 낱개 결제보다 할인가) 두 가지였음. 둘 다 유효기간 관리가 필요함.
+  - ~~크레딧 잔액 변동 이력이 안 남음~~ → **2026-10-02 1단계 해결**: `credit_transactions`
+    테이블(V7) 추가, `BookingService.logCreditChange()`가 결제 처리/예약 삭제로 크레딧 잔액이
+    바뀔 때마다 한 줄씩 남김(적립/사용 구분, 그 시점 잔액 스냅샷 포함). `GET
+    /customers/{id}/credit-transactions`로 조회 가능(아직 프론트 UI는 없음 — 고객 상세
+    "회원권" 탭 만들 때 같이 노출 예정).
+  - **2단계 — 횟수제 회원권 신규 구축 (미착수)**: `memberships`(고객, 타입[금액형/횟수형],
+    서비스(횟수형만 필수), 총액/총횟수, 남은액/남은횟수, 구매일, 유효기간) +
+    `membership_transactions`(장부, credit_transactions와 같은 패턴) 테이블 설계 예정. 범용
+    크레딧(`customers.credit_amount`)과는 완전히 분리된 별도 구조로 가기로 함(합치면 "토탈
+    회원권"에 유효기간을 못 넣고, 횟수형은 아예 다른 차원의 값이라 억지로 합칠 이유가 없음).
+    결제 모달의 "카드/현금/계좌이체/선결제 차감" 옆에 "회원권 차감"이 추가될 예정.
 
 ---
 
@@ -355,6 +375,7 @@ Response `200`
     "cancel_count": 1,
     "unpaid_amount": 0,
     "unpaid_count": 0,
+    "credit_amount": 0,
     "last_visited_at": "2026-05-10T14:00:00+09:00",
     "is_blacklisted": false,
     "blacklist_reason": null,
@@ -362,8 +383,11 @@ Response `200`
   }
 ]
 ```
-> 집계 필드(`visit_count`, `unpaid_amount` 등)는 예약/결제 이벤트 시 서버가 갱신하는 용도로 설계됐지만,
-> Booking/Revenue 쪽 연동이 아직 없어서 **현재는 항상 0으로 고정**됩니다. `birth_date`/`gender`는 선택 입력.
+> 집계 필드(`visit_count`/`no_show_count`/`cancel_count`/`unpaid_amount`/`unpaid_count`/`last_visited_at`)는
+> 예약 생성/수정/결제/삭제 시점마다 `BookingService`가 갱신합니다 (6장 "나중에 할 일" 중
+> 2026-10-01 항목 참고). `credit_amount`(2026-10-02 추가)는 초과결제/선결제로 쌓인 범용 크레딧
+> 잔액 — `POST /bookings/{id}/payments`의 `apply_credit_amount`로만 바뀝니다(6장 참고).
+> `birth_date`/`gender`는 선택 입력.
 
 ### `POST /customers` — `OWNER`, `MANAGER`, `STAFF`
 ```json
@@ -394,24 +418,57 @@ Response `200`
 
 에러: `CUSTOMER_NOT_FOUND`, `CUSTOMER_PHONE_DUPLICATED`
 
-### `GET /customers/{customerId}/bookings?page=0&size=20` `[미구현]`
-해당 고객의 시술 이력.
+### `GET /customers/{customerId}/credit-transactions` — `OWNER`, `MANAGER`, `STAFF` — 신규 (2026-10-02)
+
+고객의 선결제 크레딧 잔액(`credit_amount`) 변동 장부를 최신순으로 반환. 페이지네이션 없음.
 ```json
-{
-  "content": [
-    {
-      "booking_id": "uuid",
-      "starts_at": "2026-05-10T14:00:00",
-      "service_names": ["커트", "클리닉"],
-      "staff_name": "김매니저",
-      "total_amount": 80000,
-      "paid_amount": 80000,
-      "payment_method": "card",
-      "status": "completed"
-    }
-  ]
-}
+[
+  {
+    "transaction_id": "uuid",
+    "booking_id": "uuid",
+    "amount": -10000,
+    "balance_after": 30000,
+    "note": "예약 결제에 선결제 잔액 사용",
+    "created_at": "2026-10-02T10:30:00+09:00"
+  }
+]
 ```
+`amount`는 양수=적립(잔액 증가), 음수=사용(잔액 감소). `balance_after`는 이 거래 직후 잔액이라 과거
+거래를 다시 합산 안 해도 특정 시점 잔액을 바로 알 수 있음. `booking_id`는 그 예약이 나중에 삭제되면
+`null`로 남음(`ON DELETE SET NULL`) — 장부 기록 자체는 안 지워짐.
+
+> 왜 생겼나: `customers.credit_amount`는 지금 잔액만 있지 "왜 이 금액이 됐는지" 이력이 없어서,
+> `BookingService.processPayment()`/`deleteBooking()`에서 크레딧 잔액이 실제로 바뀔 때마다
+> `credit_transactions`에 한 줄씩 남기도록 함(`logCreditChange()`). 회원권(횟수제 포함) 작업
+> 전에, 로그 가능한 구조부터 먼저 갖추기로 함 — "나중에 할 일" 참고.
+
+에러: `CUSTOMER_NOT_FOUND`
+
+### `GET /customers/{customerId}/bookings` — `OWNER`, `MANAGER`, `STAFF` — 2026-10-02 구현
+
+해당 고객의 예약 전체(취소/노쇼 포함, 최근순). 페이지네이션 없음 — 원 설계는 `page`/`size` 쿼리를
+받는 걸로 돼 있었지만, 다른 목록 API들처럼 전체를 반환하고 필터링은 프론트에서 하는 걸로 단순화함
+(0장 페이지네이션 각주 참고). 응답 형태는 `GET /bookings`(6장)와 동일한 `BookingResponse` 배열.
+수납 화면에서 "이 고객 미수금 예약이 뭐가 있지?"를 찾을 때 씀(실제 결제 처리는 그대로
+`POST /bookings/{id}/payments`를 씀).
+
+에러: `CUSTOMER_NOT_FOUND`
+
+### `POST /customers/{customerId}/credit` — `OWNER`, `MANAGER`, `STAFF` — 신규 (2026-10-02, `payments` 배열로 변경)
+
+예약과 무관하게 "지금 N원 선결제로 충전"을 처리. 수납 화면의 "선결제 충전" 액션용 — 초과결제로
+자동 적립되는 것과 달리, 직원이 명시적으로 충전 금액/결제수단을 입력해서 호출. 수납 화면이 카드+현금처럼
+한 번에 여러 결제수단으로 나눠 내는 걸 지원하므로 단일 `amount`/`method` 대신 `payments` 배열로 받음
+(booking 결제의 `PaymentLineItemRequest`, 3장 참고와 같은 모양, 최대 5줄 UI 제약은 프론트에서만 둠).
+```json
+{ "payments": [{ "method": "CARD", "amount": 60000 }, { "method": "CASH", "amount": 40000 }] }
+```
+충전 금액 = `payments` 합계. `credit_transactions`에는 합계 금액으로 한 줄 남기는데, `method`는
+`payments`의 결제수단이 전부 같을 때만 그 값을 채우고 섞여 있으면 `null`(장부 한 줄로는 분할
+결제수단을 다 담을 수 없어서 — 예약 결제 중 자동 적립/소비된 거래의 `method`가 `null`인 것과 같은 이유).
+응답은 갱신된 `CustomerResponse`(4장).
+
+에러: `CUSTOMER_NOT_FOUND`, `INVALID_INPUT`(`payments`가 비었거나, 줄의 `method` 값이 잘못됐거나, 금액이 0 이하)
 
 ---
 
@@ -550,9 +607,9 @@ Response `200`은 `POST /staff`와 동일한 형태.
 > 모양이 다릅니다. 별도 `revenues` 테이블 대신 **`booking_payments` 테이블**에 카드/현금/계좌이체로
 > 나눠 낸 각 줄을 그대로 쌓고(호출마다 새 줄 추가 + 같은 요청 안에서 기존 줄 수정/삭제도 가능), 예약의 `paid_amount`는 그
 > 예약의 `booking_payments` 합계로 다시 계산합니다. 한 번의 요청에 여러 결제 수단 줄을 같이
-> 보낼 수 있어서(카드 2번 등 분할결제) 원 설계의 "한 번에 한 건" 모델보다 유연합니다. 다만
-> 초과결제 검증(`OVERPAYMENT`)과 **고객 `unpaid_amount` 갱신은 아직 안 합니다** — "나중에 할 일"
-> 참고.
+> 보낼 수 있어서(카드 2번 등 분할결제) 원 설계의 "한 번에 한 건" 모델보다 유연합니다. 초과결제
+> 검증(`OVERPAYMENT`)은 아직 안 합니다. 고객 `unpaid_amount`/`unpaid_count` 갱신은 **2026-10-01
+> 구현 완료** — "나중에 할 일" 섹션 참고.
 
 ### `GET /bookings?from=2026-05-27&to=2026-06-02` — `OWNER`, `MANAGER`, `STAFF`
 
@@ -643,7 +700,8 @@ Response `200`은 `POST /staff`와 동일한 형태.
   ],
   "deleted_payment_ids": ["uuid"],
   "note": "카드/현금 나눠 결제",
-  "reset_confirmation": false
+  "reset_confirmation": false,
+  "apply_credit_amount": 0
 }
 ```
 `total_amount`(=서비스 원가, 할인 전 금액) 필수. `discount_amount`는 할인액(생략 시 0)으로 `bookings.discount_amount`에
@@ -659,10 +717,27 @@ false(일반 '결제 확인')면 결제 내역을 전부 지워서 남은 게 0�
 구분하기 위함(처음엔 "남은 결제가 0건이면 리셋"으로 추측했다가, 둘 다 같은 모양이 돼서 전자의 경우에도
 `IN_PROGRESS`였던 예약이 되돌아와 버리는 버그가 있어서 이 플래그로 명시적으로 바꿈).
 
+`apply_credit_amount`(2026-10-02 추가, 기본 0)은 고객의 선결제 잔액(`customers.credit_amount`)을 이 예약에 쓰겠다고
+직원이 **명시적으로** 선택했을 때만 보냅니다(자동 적용 안 함). 서버가 `min(요청값, 고객 잔액, 남은 미수금)`으로
+clamp하므로, 음수나 과도한 값을 보내도 안전합니다.
+
 서버 동작(한 트랜잭션): `deleted_payment_ids` 삭제 → `updated_payments` 반영(삭제된 id는 무시) → `payments` 신규 저장 →
-그 예약의 `booking_payments` 전체 합계로 `paid_amount` 재계산 → `paid_amount` vs (`total_amount` − `discount_amount`)로
-`payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신 → `reset_confirmation` 값에 따라
-`processPayment()` 또는 `resetPaymentConfirmation()` 적용. 예약의 일정/담당자는 안 건드림.
+그 예약의 `booking_payments` 전체 합계로 실결제액(`paid_amount`) 재계산 → **이 예약이 이전에 고객 크레딧 잔액에
+끼쳤던 순영향(`bookings.credit_delta`)을 먼저 되돌림** → `apply_credit_amount`를 clamp해서 크레딧 소비분 확정,
+실결제가 청구액(`total_amount` − `discount_amount`)을 넘는 초과분은 반대로 크레딧 잔액에 적립(`Customer.adjustCredit()`)
+→ 실결제+소비한 크레딧 합계로 `payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신 →
+`reset_confirmation` 값에 따라 `processPayment()`(크레딧 순영향도 같이 저장) 또는 `resetPaymentConfirmation()`
+(크레딧 순영향 0으로 리셋) 적용. 예약의 일정/담당자는 안 건드림.
+
+> **왜 생겼나** (2026-10-02): 원래는 고객의 미수금 총액(`recalculateUnpaidStats`)을 예약별 원값(클램프 전, 음수
+> 가능)을 다 더해서 구했는데, 그러면 한 예약의 초과결제가 다른 예약의 미수금을 "암묵적으로" 상쇄해버려서,
+> 상쇄당한 예약만 따로 열어보면 여전히 미수금으로 보이는 문제가 있었음(직원이 보고 또 받으려 할 위험 —
+> 이중 수금). 이제 초과분은 `customers.credit_amount`에 명시적으로 적립되고, 다른 예약에 쓰려면 직원이
+> `apply_credit_amount`로 직접 선택해야 상쇄가 일어남. `recalculateUnpaidStats`도 이제 예약별로 이미 클램프된
+> `unpaid_amount`를 그냥 더하는 것으로 단순화됨(암묵적 상쇄 로직 제거).
+>
+> 회원권(특정 서비스에 묶인 횟수제 선결제, 예: "커트 6회권")은 이 범용 금액 크레딧과는 다른 개념이라 아직
+> 별도로 설계 전 — "나중에 할 일" 참고.
 
 응답의 `payments`에 그 예약의 전체 결제 이력이 시간순으로 담겨 옴(각 줄에 `payment_id` 포함).
 
@@ -797,7 +872,132 @@ cancelled → (종료)
 
 ---
 
-## 9. 역할별 접근 요약
+## 9. Membership (회원권) `[구현됨: 상품 CRUD, 고객 구매/조회]` `[미구현: 결제 모달에서 차감]`
+
+> 2026-10-02 신규. 조사해보니 "회원권"이 하나가 아니라 두 종류였음 — ① **금액형(AMOUNT, "토탈회원권")**:
+> 특정 서비스에 안 묶이고 아무 시술에나 쓰는 선결제. ② **횟수형(COUNT)**: "발관리 6회권"처럼 특정
+> 서비스에 묶여서 정해진 횟수만큼 차감, 보통 낱개 결제보다 할인가. 둘 다 유효기간(구매일로부터
+> N일, 무기한 가능) 관리. 범용 크레딧(`customers.credit_amount`, 6장 참고)과는 완전히 분리된
+> 별도 구조 — 합치면 금액형엔 유효기간을 못 넣고, 횟수형은 아예 다른 차원의 값이라 억지로 합칠
+> 이유가 없다고 판단함.
+>
+> **상품(`membership_plans`)과 실제 구매 기록(`customer_memberships`)을 분리**했습니다 — 예약의
+> Service/BookingItem과 같은 패턴입니다. 상품이 나중에 가격을 바꾸거나 삭제돼도, 이미 고객이 산
+> 회원권은 구매 시점 이름/가격/충전량 그대로 유지됩니다(`customer_memberships`가 스냅샷).
+> 사용 이력은 `membership_transactions`에 `credit_transactions`(6장)와 같은 패턴으로 남습니다.
+>
+> **아직 결제 모달에 안 붙였습니다** — 지금은 상품 만들고(회원권 관리 페이지용) 고객에게 팔고
+> 조회하는 것까지만 되고, 예약 결제 시 "회원권 차감"으로 실제 소비하는 로직은 다음 단계입니다
+> ("나중에 할 일" 참고).
+
+### `POST /membership-plans` — `OWNER`, `MANAGER`
+```json
+{
+  "name": "발관리 6회권",
+  "type": "COUNT",
+  "service_id": "uuid",
+  "price": 270000,
+  "granted_count": 6,
+  "valid_days": 180
+}
+```
+`type`은 `AMOUNT` 또는 `COUNT`. **`AMOUNT`는 `service_id` 없이 `granted_amount` 필수**(`granted_count`는
+못 넣음), **`COUNT`는 `service_id`+`granted_count` 필수**(`granted_amount`는 못 넣음) — 어기면
+`400 INVALID_INPUT`. `valid_days`는 생략하면 무기한.
+
+### `GET /membership-plans` — `OWNER`, `MANAGER`, `STAFF`
+
+삭제 안 된 상품 전체 목록(비활성 포함, 필터링은 프론트에서). 페이지네이션 없음.
+```json
+[
+  {
+    "plan_id": "uuid",
+    "name": "발관리 6회권",
+    "type": "COUNT",
+    "service_id": "uuid",
+    "service_name": "발관리",
+    "price": 270000,
+    "granted_amount": null,
+    "granted_count": 6,
+    "valid_days": 180,
+    "is_active": true,
+    "created_at": "2026-10-02T12:00:00+09:00"
+  }
+]
+```
+
+### `PATCH /membership-plans/{planId}` — `OWNER`, `MANAGER`
+
+`type`은 수정 불가(이미 팔린 회원권과 섞이면 의미가 깨짐 — 바꾸고 싶으면 비활성화 후 새 상품
+생성). 나머지 필드(이름/서비스/가격/충전량/유효일수/활성상태)는 생성과 같은 검증 규칙으로 전체 수정.
+
+### `DELETE /membership-plans/{planId}` — `OWNER`, `MANAGER`
+
+Service와 같은 패턴 — `is_deleted=true` 소프트 삭제, **활성 상태면 삭제 불가**(먼저 비활성화 필요).
+위반 시 `409 MEMBERSHIP_PLAN_STILL_ACTIVE`.
+
+에러: `MEMBERSHIP_PLAN_NOT_FOUND`, `SERVICE_NOT_FOUND`(COUNT인데 잘못된 service_id), `INVALID_INPUT`
+
+### `POST /customers/{customerId}/memberships` — `OWNER`, `MANAGER`, `STAFF` — `payments` 배열로 변경 (2026-10-02)
+
+고객에게 회원권을 판매(등록). 상품 값을 그대로 스냅샷으로 복사. 수납 화면에서 카드+현금처럼 나눠
+낼 수 있어서 결제는 `payments` 배열로 받음(크레딧 충전 `POST /customers/{id}/credit`와 같은 모양) —
+합계가 상품 가격과 정확히 같아야 함.
+```json
+{
+  "plan_id": "uuid",
+  "payments": [{ "method": "CARD", "amount": 150000 }, { "method": "CASH", "amount": 120000 }]
+}
+```
+Response `201`
+```json
+{
+  "membership_id": "uuid",
+  "name": "발관리 6회권",
+  "type": "COUNT",
+  "service_id": "uuid",
+  "service_name": "발관리",
+  "total_amount": null,
+  "remaining_amount": null,
+  "total_count": 6,
+  "remaining_count": 6,
+  "price_paid": 270000,
+  "payment_method": null,
+  "purchased_at": "2026-10-02T12:00:00+09:00",
+  "expires_at": "2027-03-31T12:00:00+09:00",
+  "is_expired": false
+}
+```
+`payment_method`는 `payments`의 결제수단이 전부 같을 때만 그 값, 섞여 있으면 `null`(6장 크레딧
+충전과 같은 규칙). 비활성 상품 구매 시도 시 `409 MEMBERSHIP_PLAN_INACTIVE`. `payments` 합계가
+상품 가격과 다르면 `400 INVALID_INPUT`. 구매 즉시 `membership_transactions`에
+"회원권 구매"(양수, 충전량만큼) 한 줄이 같이 남음.
+
+### `GET /customers/{customerId}/memberships` — `OWNER`, `MANAGER`, `STAFF`
+
+그 고객이 산 회원권 전체(구매일 최신순, 만료/소진 여부와 무관하게 다 보여줌 — 필터링은 프론트에서).
+
+### `GET /customers/{customerId}/memberships/{membershipId}/transactions` — `OWNER`, `MANAGER`, `STAFF`
+
+그 회원권 하나의 적립/사용 장부(최신순). 형태는 `GET /customers/{id}/credit-transactions`(6장)와 동일.
+
+에러: `CUSTOMER_NOT_FOUND`, `CUSTOMER_MEMBERSHIP_NOT_FOUND`, `MEMBERSHIP_PLAN_NOT_FOUND`, `MEMBERSHIP_PLAN_INACTIVE`
+
+### 나중에 할 일
+- **결제 모달에서 "회원권 차감" 연동 (미착수)**: `POST /bookings/{id}/payments`에 크레딧
+  (`apply_credit_amount`)처럼 `use_membership_id`+소비량 같은 필드를 추가해서, 해당 예약의
+  서비스가 그 회원권의 `service_id`와 일치하는지(COUNT 타입) 검증하고 `remaining_count`/
+  `remaining_amount`를 차감 + `membership_transactions`에 사용 기록을 남기는 로직 필요.
+- **프론트 "회원권 관리" 페이지**: 서비스 관리 페이지와 같은 패턴으로 상품 CRUD UI.
+- **고객 상세에 "회원권" 탭**: 시술 히스토리/결제 이력처럼 탭 추가, 보유 회원권 목록 + 각각의
+  사용 이력 조회.
+- **만료 처리**: 지금은 `is_expired`를 조회 시점에 `expires_at`과 비교해서 계산만 함. 만료된
+  회원권의 잔여량을 자동으로 0 처리하거나 별도 배치로 정리하는 로직은 없음(소규모라 아직은
+  "만료 지났으면 그냥 못 씀" 정도로 충분하다고 판단, 필요해지면 재검토).
+
+---
+
+## 10. 역할별 접근 요약
 
 | 리소스 | OWNER | MANAGER | STAFF |
 |---|:---:|:---:|:---:|
@@ -809,12 +1009,14 @@ cancelled → (종료)
 | staff 목록 조회(`GET /staff`) | R | R | ✕ |
 | staff 예약담당자용 조회(`GET /staff/bookable`) | R | R | R |
 | booking (생성/조회/수정/삭제) | RW | RW | RW |
+| membership 상품 관리(`membership-plans` 생성/수정/삭제) | RW | RW | R |
+| membership 고객 구매/조회 | RW | RW | RW |
 | revenue 목록 / 통계 `[미구현]` | ✓ | ✓ | 본인 실적만 |
 | 환불 `[미구현]` | ✓ | ✓ | ✕ |
 
 ---
 
-## 10. 엔드포인트 전체 목록
+## 11. 엔드포인트 전체 목록
 
 ```
 POST   /auth/signup                          public          [구현됨]
@@ -837,7 +1039,17 @@ POST   /customers                            all             [구현됨]
 PATCH  /customers/{id}                       all             [구현됨]
 DELETE /customers/{id}                       OWNER, MANAGER  [구현됨]
 PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨]
+GET    /customers/{id}/credit-transactions   all             [구현됨]
 GET    /customers/{id}/bookings              all             [미구현]
+POST   /customers/{id}/memberships           all             [구현됨]
+GET    /customers/{id}/memberships           all             [구현됨]
+GET    /customers/{id}/memberships/{id}/transactions
+                                              all             [구현됨]
+
+POST   /membership-plans                     OWNER, MANAGER  [구현됨]
+GET    /membership-plans                     all             [구현됨]
+PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨]
+DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨]
 
 POST   /staff                                OWNER           [구현됨]
 GET    /staff                                OWNER, MANAGER  [구현됨]
@@ -862,7 +1074,8 @@ GET    /revenues/summary                     OWNER, MANAGER  [미구현]
 GET    /dashboard                            all             [미구현]
 ```
 
-구현 24 / 미구현 12, 총 36개.
+구현 32 / 미구현 12, 총 44개.
 (Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
-Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고.)
+Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고. 2026-10-02: 크레딧 장부
+(`credit-transactions`) + 회원권 상품/구매/조회(`membership-plans`, `memberships`) 7개 엔드포인트 추가.)

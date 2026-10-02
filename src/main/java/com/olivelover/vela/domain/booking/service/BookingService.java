@@ -16,7 +16,9 @@ import com.olivelover.vela.domain.booking.entity.PaymentStatus;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPaymentRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
+import com.olivelover.vela.domain.customer.entity.CreditTransaction;
 import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
@@ -54,6 +56,7 @@ public class BookingService {
     private final BookingPaymentRepository bookingPaymentRepository;
     private final ShopRepository shopRepository;
     private final CustomerRepository customerRepository;
+    private final CreditTransactionRepository creditTransactionRepository;
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
 
@@ -142,6 +145,33 @@ public class BookingService {
                 .toList();
     }
 
+    // 고객 상세/수납 화면에서 이 고객의 예약 이력을 조회할 때 씀 (미수금 수납 대상 찾기 등)
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listBookingsByCustomer(UUID shopId, UUID customerId) {
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
+        if (!customer.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
+        }
+
+        List<Booking> bookings = bookingRepository.findByCustomerIdOrderByStartsAtDesc(customerId);
+        if (bookings.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
+        Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(bookingIds).stream()
+                .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+
+        return bookings.stream()
+                .map(b -> {
+                    BookingItem item = itemByBookingId.get(b.getId());
+                    String staffName = b.getShopUser() != null ? b.getShopUser().getUser().getName() : null;
+                    return BookingResponse.from(b, item, customer.getName(), staffName);
+                })
+                .toList();
+    }
+
     public BookingResponse updateBooking(UUID shopId, UUID bookingId, UpdateBookingRequest request) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
@@ -225,21 +255,41 @@ public class BookingService {
         int totalAmount = request.totalAmount();
         int discountAmount = request.discountAmount() != null ? request.discountAmount() : 0;
         int billedAmount = Math.max(totalAmount - discountAmount, 0);
-        int paidAmount = payments.stream().mapToInt(BookingPayment::getAmount).sum();
-        PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), billedAmount, paidAmount);
+        int realPaidAmount = payments.stream().mapToInt(BookingPayment::getAmount).sum();
         boolean wasConfirmed = booking.getPaymentConfirmedAt() != null;
 
         // 프론트가 '결제 삭제' 버튼을 눌렀을 때만 true로 보냄 — 결제 내역 한 줄만 지우고
         // '결제 확인'을 누르는 일반적인 경우(그래도 결제 확인은 확인이니 미수금으로 남아야 함)와
         // 구분하기 위해, "남은 결제가 없으면 리셋"처럼 추측하지 않고 이 플래그만 믿음
         boolean isFullReset = Boolean.TRUE.equals(request.resetConfirmation());
+
+        // 크레딧 계산: 이 예약이 전에 끼쳤던 영향(creditDelta)을 먼저 고객 잔액에 되돌린 뒤
+        // 다시 계산 — 그래야 같은 예약을 여러 번 수정해도 잔액이 안 어긋남
+        Customer customer = booking.getCustomer();
+        int creditBefore = customer.getCreditAmount();
+        customer.adjustCredit(-booking.getCreditDelta());
+
+        int requestedApply = (!isFullReset && request.applyCreditAmount() != null) ? Math.max(request.applyCreditAmount(), 0) : 0;
+        int remainingDue = Math.max(billedAmount - realPaidAmount, 0);
+        int appliedCredit = Math.min(requestedApply, Math.min(customer.getCreditAmount(), remainingDue));
+        // 크레딧을 다 써도 못 채우는 remainingDue는 없게 clamp해놔서, 실결제만으로 이미 청구액을
+        // 넘긴 경우(원래도 있던 초과결제 케이스)에만 여기서 초과분이 생김
+        int excess = isFullReset ? 0 : Math.max(realPaidAmount - billedAmount, 0);
+        int creditDelta = appliedCredit - excess;
+        customer.adjustCredit(-creditDelta);
+        logCreditChange(customer, booking, creditBefore,
+                isFullReset ? "결제 삭제로 선결제 잔액 반영분 되돌림" : null);
+
+        int effectiveCovered = realPaidAmount + appliedCredit;
+        PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), billedAmount, effectiveCovered);
+
         if (isFullReset) {
-            booking.resetPaymentConfirmation(totalAmount, discountAmount, paidAmount, paymentStatus, request.note());
+            booking.resetPaymentConfirmation(totalAmount, discountAmount, realPaidAmount, paymentStatus, request.note());
         } else {
-            booking.processPayment(totalAmount, discountAmount, paidAmount, paymentStatus, request.note());
+            booking.processPayment(totalAmount, discountAmount, realPaidAmount, creditDelta, paymentStatus, request.note());
         }
-        adjustVisitCounter(booking.getCustomer(), wasConfirmed, booking.getPaymentConfirmedAt() != null);
-        recalculateUnpaidStats(booking.getCustomer());
+        adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
+        recalculateUnpaidStats(customer);
 
         String staffName = booking.getShopUser() != null ? booking.getShopUser().getUser().getName() : null;
         return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName, payments);
@@ -264,9 +314,12 @@ public class BookingService {
     public void deleteBooking(UUID shopId, UUID bookingId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         Customer customer = booking.getCustomer();
-        // 삭제되는 예약이 고객 집계(방문/취소/노쇼)에 반영돼 있었다면 같이 되돌려 놓음
+        // 삭제되는 예약이 고객 집계(방문/취소/노쇼/크레딧)에 반영돼 있었다면 같이 되돌려 놓음
         adjustCustomerStatusCounters(customer, booking.getStatus(), BookingStatus.CONFIRMED);
         adjustVisitCounter(customer, booking.getPaymentConfirmedAt() != null, false);
+        int creditBefore = customer.getCreditAmount();
+        customer.adjustCredit(-booking.getCreditDelta());
+        logCreditChange(customer, booking, creditBefore, "예약 삭제로 선결제 잔액 반영분 되돌림");
         bookingItemRepository.deleteByBookingId(bookingId);
         bookingRepository.delete(booking);
         recalculateUnpaidStats(customer);
@@ -303,16 +356,31 @@ public class BookingService {
         List<Booking> confirmedBookings = activeBookings.stream()
                 .filter(b -> b.getPaymentConfirmedAt() != null)
                 .toList();
-        // Booking.unpaidAmount는 예약 하나당 0 밑으로 안 내려가게 미리 클램프돼 저장되는데, 그걸
-        // 그대로 더하면 한 예약에서 더 낸 돈(초과분)이 다른 예약의 미수금을 깎아주지 못하고
-        // 그냥 사라져 버림. 그래서 여기선 클램프 전 원값(총액-할인-결제액, 음수 가능)을 다 더한
-        // 다음 합계만 0으로 클램프해서, 초과 결제가 그 고객의 다른 미수금을 상쇄하게 함
-        int rawTotal = confirmedBookings.stream()
-                .mapToInt(b -> b.getTotalAmount() - b.getDiscountAmount() - b.getPaidAmount())
-                .sum();
-        int totalUnpaid = Math.max(rawTotal, 0);
+        // 예전엔 한 예약의 초과결제가 다른 예약 미수금을 "암묵적으로" 상쇄하게 클램프 전 원값을
+        // 합산했는데, 그러면 이 예약만 따로 봤을 때도 여전히 미수금으로 보여서 직원이 또 받으려 할
+        // 위험이 있었음(이중 수금). 이제 초과분은 processPayment에서 고객 크레딧 잔액으로 명시적으로
+        // 적립되고, 다른 예약에 쓰려면 직원이 '선결제 잔액 사용'을 직접 선택해야 하므로, 여기선
+        // 예약별로 이미 클램프된 unpaidAmount를 그냥 더하면 됨(상쇄는 더 이상 암묵적으로 안 일어남)
+        int totalUnpaid = confirmedBookings.stream().mapToInt(Booking::getUnpaidAmount).sum();
         int unpaidCount = (int) confirmedBookings.stream().filter(b -> b.getUnpaidAmount() > 0).count();
         customer.updateUnpaidStats(totalUnpaid, unpaidCount);
+    }
+
+    // 크레딧 잔액이 실제로 바뀌었을 때만(0이면 기록 안 함) 장부에 한 줄 남김. forcedNote가 있으면
+    // 그걸 쓰고, 없으면 변화 방향(적립/사용)에 따라 기본 문구를 붙임
+    private void logCreditChange(Customer customer, Booking booking, int creditBefore, String forcedNote) {
+        int change = customer.getCreditAmount() - creditBefore;
+        if (change == 0) return;
+        String note = forcedNote != null
+                ? forcedNote
+                : (change > 0 ? "예약 결제 처리로 선결제 잔액 적립" : "예약 결제에 선결제 잔액 사용");
+        creditTransactionRepository.save(CreditTransaction.builder()
+                .customer(customer)
+                .booking(booking)
+                .amount(change)
+                .balanceAfter(customer.getCreditAmount())
+                .note(note)
+                .build());
     }
 
     private Booking findOwnedBooking(UUID shopId, UUID bookingId) {

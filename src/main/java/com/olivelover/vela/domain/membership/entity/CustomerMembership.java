@@ -1,0 +1,112 @@
+package com.olivelover.vela.domain.membership.entity;
+
+import com.olivelover.vela.domain.booking.entity.PaymentMethod;
+import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.service.entity.Service;
+import com.olivelover.vela.global.common.BaseTimeEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+// 고객이 실제로 구매한 회원권 — 상품(MembershipPlan)의 스냅샷. 나중에 상품이 바뀌거나 삭제돼도
+// 이미 산 회원권의 이름/가격/충전량은 그대로 유지됨(예약의 BookingItem과 같은 패턴)
+@Getter
+@Entity
+@Table(name = "customer_memberships")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class CustomerMembership extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id", nullable = false)
+    private Customer customer;
+
+    // 어느 상품에서 샀는지(있으면) — 상품이 삭제돼도 이 회원권 자체는 영향 없음
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "plan_id")
+    private MembershipPlan plan;
+
+    @Column(name = "name", nullable = false, length = 100)
+    private String name;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type", nullable = false, length = 10)
+    private MembershipType type;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "service_id")
+    private Service service;
+
+    @Column(name = "total_amount")
+    private Integer totalAmount;
+
+    @Column(name = "remaining_amount")
+    private Integer remainingAmount;
+
+    @Column(name = "total_count")
+    private Integer totalCount;
+
+    @Column(name = "remaining_count")
+    private Integer remainingCount;
+
+    @Column(name = "price_paid", nullable = false)
+    private int pricePaid;
+
+    // 실제로 어떻게 결제받았는지(카드/현금/계좌이체) — 수납 화면에서 매출 집계용
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private PaymentMethod paymentMethod;
+
+    @Column(name = "purchased_at", nullable = false)
+    private OffsetDateTime purchasedAt;
+
+    @Column(name = "expires_at")
+    private OffsetDateTime expiresAt;
+
+    @Builder
+    private CustomerMembership(Customer customer, MembershipPlan plan, String name, MembershipType type,
+                                Service service, Integer totalAmount, Integer totalCount, int pricePaid,
+                                PaymentMethod paymentMethod, OffsetDateTime expiresAt) {
+        this.customer = customer;
+        this.plan = plan;
+        this.name = name;
+        this.type = type;
+        this.service = service;
+        this.totalAmount = totalAmount;
+        this.remainingAmount = totalAmount;
+        this.totalCount = totalCount;
+        this.remainingCount = totalCount;
+        this.pricePaid = pricePaid;
+        this.paymentMethod = paymentMethod;
+        this.purchasedAt = OffsetDateTime.now();
+        this.expiresAt = expiresAt;
+    }
+
+    public boolean isExpired() {
+        return expiresAt != null && expiresAt.isBefore(OffsetDateTime.now());
+    }
+
+    // delta가 음수면 사용(차감), 양수면 되돌림(복구) — 타입에 맞는 필드만 움직이고 0 밑으로는 안 내려감
+    public void adjustRemaining(int delta) {
+        if (this.type == MembershipType.AMOUNT) {
+            this.remainingAmount = Math.max((this.remainingAmount == null ? 0 : this.remainingAmount) + delta, 0);
+        } else {
+            this.remainingCount = Math.max((this.remainingCount == null ? 0 : this.remainingCount) + delta, 0);
+        }
+    }
+
+    public int getRemainingValue() {
+        return this.type == MembershipType.AMOUNT
+                ? (remainingAmount == null ? 0 : remainingAmount)
+                : (remainingCount == null ? 0 : remainingCount);
+    }
+}
