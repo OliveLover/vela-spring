@@ -28,6 +28,15 @@ public record ProcessPaymentRequest(
         // 잔액/남은 미수금을 넘지 않게 서버에서 clamp함
         Integer applyCreditAmount,
 
+        // 직원이 '회원권 차감'으로 특정 회원권을 선택했을 때만 보냄. 금액형은 남은 청구액만큼(남은
+        // 잔액 한도 내) 차감, 횟수형은 이 예약의 시술과 연결된 회원권만 허용하고 1회 차감으로
+        // 남은 청구액 전부를 커버함
+        UUID useMembershipId,
+
+        // 직원이 '구독 차감'으로 특정 구독 항목을 선택했을 때만 보냄. 회원권 횟수형과 같은 고정
+        // 1회 차감으로 남은 청구액 전부를 커버함(항목에 묶인 서비스와 이 예약의 시술이 일치해야 함)
+        UUID useSubscriptionItemId,
+
         String note,
 
         // 결제 정보 모달의 '결제 삭제'(전체 삭제) 버튼에서만 true로 보냄 — 결제 내역 줄 하나만

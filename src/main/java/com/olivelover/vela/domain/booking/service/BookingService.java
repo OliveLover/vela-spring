@@ -20,6 +20,15 @@ import com.olivelover.vela.domain.customer.entity.CreditTransaction;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.membership.entity.CustomerMembership;
+import com.olivelover.vela.domain.membership.entity.MembershipTransaction;
+import com.olivelover.vela.domain.membership.entity.MembershipType;
+import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
+import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
+import com.olivelover.vela.domain.subscription.entity.CustomerSubscriptionItem;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionTransaction;
+import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionItemRepository;
+import com.olivelover.vela.domain.subscription.repository.SubscriptionTransactionRepository;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
@@ -57,6 +66,10 @@ public class BookingService {
     private final ShopRepository shopRepository;
     private final CustomerRepository customerRepository;
     private final CreditTransactionRepository creditTransactionRepository;
+    private final CustomerMembershipRepository customerMembershipRepository;
+    private final MembershipTransactionRepository membershipTransactionRepository;
+    private final CustomerSubscriptionItemRepository customerSubscriptionItemRepository;
+    private final SubscriptionTransactionRepository subscriptionTransactionRepository;
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
 
@@ -209,7 +222,13 @@ public class BookingService {
         int billedAmount = Math.max(totalAmount - booking.getDiscountAmount(), 0);
         BookingStatus previousStatus = booking.getStatus();
         BookingStatus status = toBookingStatus(request.status());
-        PaymentStatus paymentStatus = toPaymentStatus(status, billedAmount, paidAmount);
+        // 이 일반 수정 경로(날짜/담당자/메모 등)는 회원권·구독·선결제 차감을 건드리지 않으므로,
+        // 결제 상태를 다시 계산할 때도 실결제(paidAmount)뿐 아니라 이미 적용돼 있던 차감분까지
+        // 합쳐서 판단해야 함 — 안 그러면 회원권/구독/크레딧만으로 전액 커버된(paidAmount=0)
+        // 완납 예약을 메모만 고쳐도 미수금으로 잘못 떨어짐(processPayment()의 effectiveCovered와 동일 규칙)
+        int effectiveCovered = paidAmount + Math.max(booking.getCreditDelta(), 0)
+                + Math.max(booking.getMembershipDelta(), 0) + Math.max(booking.getSubscriptionDelta(), 0);
+        PaymentStatus paymentStatus = toPaymentStatus(status, billedAmount, effectiveCovered);
 
         booking.update(shopUser, startsAt, endsAt, status, paymentStatus, totalAmount, paidAmount, request.note());
         item.update(service, service.getName(), service.getPrice(), service.getDurationMinutes());
@@ -269,9 +288,32 @@ public class BookingService {
         int creditBefore = customer.getCreditAmount();
         customer.adjustCredit(-booking.getCreditDelta());
 
-        int requestedApply = (!isFullReset && request.applyCreditAmount() != null) ? Math.max(request.applyCreditAmount(), 0) : 0;
+        // 리버스 전에 "이전에 뭘 쓰고 있었는지" 먼저 캡처 — 재적용 때 똑같은 걸 그대로 유지하는
+        // 거면(새로 고른 게 아니면) 그 사이 만료됐거나 다른 예약이 소진시켰어도 막으면 안 됨
+        // (이미 과거에 정당하게 썼던 소비를 재확인하는 것뿐이라, 리버스+재적용으로 수치는 항상
+        // 제자리로 돌아옴 — 결제 모달에서 멤버십/메모 등 무관한 걸 고치려다 "만료돼서 수정 자체가
+        // 안 되는" 상황을 막기 위함)
+        UUID previousMembershipId = booking.getMembershipId();
+        UUID previousSubscriptionItemId = booking.getSubscriptionItemId();
+
+        // 회원권도 같은 패턴: 이 예약이 전에 사용했던 회원권 반영분을 먼저 되돌림
+        reverseMembershipUsage(booking);
+        // 구독도 같은 패턴
+        reverseSubscriptionUsage(booking);
+
         int remainingDue = Math.max(billedAmount - realPaidAmount, 0);
-        int appliedCredit = Math.min(requestedApply, Math.min(customer.getCreditAmount(), remainingDue));
+        MembershipUsageResult membershipUsage = isFullReset
+                ? MembershipUsageResult.NONE
+                : applyMembershipUsage(customer, booking, item, request.useMembershipId(), previousMembershipId, remainingDue);
+
+        int remainingDueAfterMembership = Math.max(remainingDue - membershipUsage.amountCovered(), 0);
+        SubscriptionUsageResult subscriptionUsage = isFullReset
+                ? SubscriptionUsageResult.NONE
+                : applySubscriptionUsage(customer, booking, item, request.useSubscriptionItemId(), previousSubscriptionItemId, remainingDueAfterMembership);
+
+        int requestedApply = (!isFullReset && request.applyCreditAmount() != null) ? Math.max(request.applyCreditAmount(), 0) : 0;
+        int remainingDueAfterSubscription = Math.max(remainingDueAfterMembership - subscriptionUsage.amountCovered(), 0);
+        int appliedCredit = Math.min(requestedApply, Math.min(customer.getCreditAmount(), remainingDueAfterSubscription));
         // 크레딧을 다 써도 못 채우는 remainingDue는 없게 clamp해놔서, 실결제만으로 이미 청구액을
         // 넘긴 경우(원래도 있던 초과결제 케이스)에만 여기서 초과분이 생김
         int excess = isFullReset ? 0 : Math.max(realPaidAmount - billedAmount, 0);
@@ -280,13 +322,15 @@ public class BookingService {
         logCreditChange(customer, booking, creditBefore,
                 isFullReset ? "결제 삭제로 선결제 잔액 반영분 되돌림" : null);
 
-        int effectiveCovered = realPaidAmount + appliedCredit;
+        int effectiveCovered = realPaidAmount + appliedCredit + membershipUsage.amountCovered() + subscriptionUsage.amountCovered();
         PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), billedAmount, effectiveCovered);
 
         if (isFullReset) {
             booking.resetPaymentConfirmation(totalAmount, discountAmount, realPaidAmount, paymentStatus, request.note());
         } else {
-            booking.processPayment(totalAmount, discountAmount, realPaidAmount, creditDelta, paymentStatus, request.note());
+            booking.processPayment(totalAmount, discountAmount, realPaidAmount, creditDelta,
+                    membershipUsage.membershipId(), membershipUsage.amountCovered(),
+                    subscriptionUsage.subscriptionItemId(), subscriptionUsage.amountCovered(), paymentStatus, request.note());
         }
         adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
         recalculateUnpaidStats(customer);
@@ -379,6 +423,148 @@ public class BookingService {
                 .booking(booking)
                 .amount(change)
                 .balanceAfter(customer.getCreditAmount())
+                .note(note)
+                .build());
+    }
+
+    private record MembershipUsageResult(UUID membershipId, int amountCovered) {
+        static final MembershipUsageResult NONE = new MembershipUsageResult(null, 0);
+    }
+
+    // 이 예약이 전에 사용했던 회원권(booking.membershipId/membershipDelta)이 있으면 그 반영분을
+    // 먼저 회원권 잔액/횟수에 되돌림 — creditDelta 되돌리기와 같은 '리버스 후 재적용' 패턴
+    private void reverseMembershipUsage(Booking booking) {
+        if (booking.getMembershipId() == null || booking.getMembershipDelta() == 0) return;
+        customerMembershipRepository.findById(booking.getMembershipId()).ifPresent(membership -> {
+            int restoreAmount = membership.getType() == MembershipType.COUNT ? 1 : booking.getMembershipDelta();
+            membership.adjustRemaining(restoreAmount);
+            logMembershipChange(membership, booking, restoreAmount, "결제 수정으로 복구");
+        });
+    }
+
+    // 직원이 선택한 회원권을 검증하고 차감 — 금액형은 남은 청구액(remainingDue)과 잔액 중 작은
+    // 만큼만, 횟수형은 이 예약의 시술과 연결된 회원권만 허용하고 1회 차감으로 남은 청구액 전부를 커버
+    private MembershipUsageResult applyMembershipUsage(Customer customer, Booking booking, BookingItem item,
+                                                         UUID requestedMembershipId, UUID previousMembershipId, int remainingDue) {
+        // 이미 청구액이 다 채워졌으면(remainingDue 0원) 회원권을 골랐어도 아무것도 안 씀 — 특히
+        // 횟수형은 고정 1회 차감이라, 쓸 필요가 없는데 괜히 횟수를 태우는 걸 막음
+        if (requestedMembershipId == null || remainingDue <= 0) return MembershipUsageResult.NONE;
+
+        CustomerMembership membership = customerMembershipRepository.findById(requestedMembershipId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND));
+        if (!membership.getCustomer().getId().equals(customer.getId())) {
+            throw new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+
+        // 새로 고른 게 아니라 이 예약에 이미 적용돼 있던 걸 그대로 유지하는 거면, 만료/소진 검증을
+        // 건너뜀 — 바로 위에서 리버스로 이 예약 몫을 복구해놨으니 그대로 다시 차감해도 수치는
+        // 항상 제자리(reverse+reapply 합이 0)라 안전하고, 과거에 정당했던 소비를 지금 와서
+        // 막을 이유가 없음. 서비스 일치 여부만큼은 그대로 검증(예약 시술 자체가 바뀌었을 수 있어서)
+        boolean isSameAsBefore = requestedMembershipId.equals(previousMembershipId);
+        if (!isSameAsBefore && membership.isExpired()) {
+            throw new BusinessException(ErrorCode.MEMBERSHIP_EXPIRED);
+        }
+
+        if (membership.getType() == MembershipType.COUNT) {
+            UUID bookingServiceId = item.getService() != null ? item.getService().getId() : null;
+            UUID membershipServiceId = membership.getService() != null ? membership.getService().getId() : null;
+            if (bookingServiceId == null || !bookingServiceId.equals(membershipServiceId)) {
+                throw new BusinessException(ErrorCode.MEMBERSHIP_SERVICE_MISMATCH);
+            }
+            if (!isSameAsBefore && (membership.getRemainingCount() == null || membership.getRemainingCount() <= 0)) {
+                throw new BusinessException(ErrorCode.MEMBERSHIP_NO_REMAINING);
+            }
+            membership.adjustRemaining(-1);
+            logMembershipChange(membership, booking, -1, "예약 결제에 사용");
+            return new MembershipUsageResult(membership.getId(), remainingDue);
+        }
+
+        int remaining = membership.getRemainingAmount() == null ? 0 : membership.getRemainingAmount();
+        if (!isSameAsBefore && remaining <= 0) {
+            throw new BusinessException(ErrorCode.MEMBERSHIP_NO_REMAINING);
+        }
+        int amountCovered = Math.min(remaining, remainingDue);
+        membership.adjustRemaining(-amountCovered);
+        logMembershipChange(membership, booking, -amountCovered, "예약 결제에 사용");
+        return new MembershipUsageResult(membership.getId(), amountCovered);
+    }
+
+    // amount가 0이면(남은 청구액이 0원이라 실제로 아무것도 안 바뀐 경우 등) 장부에 안 남김
+    private void logMembershipChange(CustomerMembership membership, Booking booking, int amount, String note) {
+        if (amount == 0) return;
+        membershipTransactionRepository.save(MembershipTransaction.builder()
+                .customerMembership(membership)
+                .booking(booking)
+                .amount(amount)
+                .balanceAfter(membership.getRemainingValue())
+                .note(note)
+                .build());
+    }
+
+    private record SubscriptionUsageResult(UUID subscriptionItemId, int amountCovered) {
+        static final SubscriptionUsageResult NONE = new SubscriptionUsageResult(null, 0);
+    }
+
+    // 이 예약이 전에 사용했던 구독 항목(booking.subscriptionItemId/subscriptionDelta)이 있으면
+    // 그 반영분을 먼저 되돌림 — 회원권 되돌리기와 같은 '리버스 후 재적용' 패턴. 구독은 항상 1회
+    // 고정 차감이라 복구도 항상 +1(단, countPerCycle을 넘지 않게 restore() 내부에서 clamp)
+    private void reverseSubscriptionUsage(Booking booking) {
+        if (booking.getSubscriptionItemId() == null || booking.getSubscriptionDelta() == 0) return;
+        customerSubscriptionItemRepository.findById(booking.getSubscriptionItemId()).ifPresent(item -> {
+            item.restore();
+            logSubscriptionChange(item, booking, 1, "결제 수정으로 복구");
+        });
+    }
+
+    // 직원이 선택한 구독 항목을 검증하고 차감 — 회원권 횟수형과 같은 고정 1회 차감으로 남은
+    // 청구액 전부를 커버(항목은 특정 서비스에만 묶여 있어서 그 예약의 시술과 일치해야 함)
+    private SubscriptionUsageResult applySubscriptionUsage(Customer customer, Booking booking, BookingItem item,
+                                                             UUID requestedSubscriptionItemId, UUID previousSubscriptionItemId, int remainingDue) {
+        if (requestedSubscriptionItemId == null || remainingDue <= 0) return SubscriptionUsageResult.NONE;
+
+        CustomerSubscriptionItem subscriptionItem = customerSubscriptionItemRepository.findById(requestedSubscriptionItemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND));
+        if (!subscriptionItem.getCustomerSubscription().getCustomer().getId().equals(customer.getId())) {
+            throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
+        }
+
+        // 회원권과 같은 이유 — 새로 고른 게 아니라 이미 적용돼 있던 걸 유지하는 거면 만료/소진
+        // 검증을 건너뜀(바로 위에서 리버스로 이 예약 몫을 복구해놨으니 재적용해도 수치는 제자리)
+        boolean isSameAsBefore = requestedSubscriptionItemId.equals(previousSubscriptionItemId);
+        if (!isSameAsBefore && subscriptionItem.getCustomerSubscription().isExpired()) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_EXPIRED);
+        }
+
+        UUID bookingServiceId = item.getService() != null ? item.getService().getId() : null;
+        UUID subscriptionServiceId = subscriptionItem.getService() != null ? subscriptionItem.getService().getId() : null;
+        if (bookingServiceId == null || !bookingServiceId.equals(subscriptionServiceId)) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_SERVICE_MISMATCH);
+        }
+
+        // 조회 때와 같은 지연 리필 — 결제 시점에 이미 다음 주기로 넘어가 있었다면 반영 후 검사
+        int beforeRefill = subscriptionItem.getRemainingCount();
+        boolean refilled = subscriptionItem.refillIfDue(OffsetDateTime.now(), subscriptionItem.getCustomerSubscription().getExpiresAt());
+        if (refilled) {
+            logSubscriptionChange(subscriptionItem, null, subscriptionItem.getRemainingCount() - beforeRefill, "정기 리필");
+        }
+
+        if (!isSameAsBefore && subscriptionItem.getRemainingCount() <= 0) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_NO_REMAINING);
+        }
+
+        subscriptionItem.use();
+        logSubscriptionChange(subscriptionItem, booking, -1, "예약 결제에 사용");
+        return new SubscriptionUsageResult(subscriptionItem.getId(), remainingDue);
+    }
+
+    // amount가 0이면 장부에 안 남김
+    private void logSubscriptionChange(CustomerSubscriptionItem item, Booking booking, int amount, String note) {
+        if (amount == 0) return;
+        subscriptionTransactionRepository.save(SubscriptionTransaction.builder()
+                .customerSubscriptionItem(item)
+                .booking(booking)
+                .amount(amount)
+                .balanceAfter(item.getRemainingCount())
                 .note(note)
                 .build());
     }

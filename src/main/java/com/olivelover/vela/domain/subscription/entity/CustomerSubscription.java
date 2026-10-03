@@ -1,0 +1,76 @@
+package com.olivelover.vela.domain.subscription.entity;
+
+import com.olivelover.vela.domain.booking.entity.PaymentMethod;
+import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.global.common.BaseTimeEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.UUID;
+
+// 고객이 실제로 구매한 정기구독 — 상품(SubscriptionPlan)의 스냅샷(이름/가격). 나중에 상품이
+// 바뀌거나 삭제돼도 이미 산 구독은 그대로 유지됨(예약의 BookingItem과 같은 패턴). 서비스별
+// 남은 횟수/리필 시점은 CustomerSubscriptionItem에 따로 있음(한 구독에 여러 개)
+@Getter
+@Entity
+@Table(name = "customer_subscriptions")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class CustomerSubscription extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "customer_id", nullable = false)
+    private Customer customer;
+
+    // 어느 상품에서 샀는지(있으면) — 상품이 삭제돼도 이 구독 자체는 영향 없음
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "plan_id")
+    private SubscriptionPlan plan;
+
+    @Column(name = "name", nullable = false, length = 100)
+    private String name;
+
+    @Column(name = "price_paid", nullable = false)
+    private int pricePaid;
+
+    // 실제로 어떻게 결제받았는지(카드/현금/계좌이체) — 결제수단이 섞였으면 null
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private PaymentMethod paymentMethod;
+
+    @Column(name = "purchased_at", nullable = false)
+    private OffsetDateTime purchasedAt;
+
+    @Column(name = "expires_at", nullable = false)
+    private OffsetDateTime expiresAt;
+
+    @Builder
+    private CustomerSubscription(Customer customer, SubscriptionPlan plan, String name, int pricePaid,
+                                  PaymentMethod paymentMethod, OffsetDateTime expiresAt) {
+        this.customer = customer;
+        this.plan = plan;
+        this.name = name;
+        this.pricePaid = pricePaid;
+        this.paymentMethod = paymentMethod;
+        this.purchasedAt = OffsetDateTime.now();
+        this.expiresAt = expiresAt;
+    }
+
+    // 만료일 당일까지는 전부 쓸 수 있어야 함 — 회원권(CustomerMembership.isExpired())과 같은 이유로
+    // 정확한 시각이 아니라 달력 날짜로 비교
+    public boolean isExpired() {
+        LocalDate expiryDate = expiresAt.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+        LocalDate today = OffsetDateTime.now().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+        return expiryDate.isBefore(today);
+    }
+}

@@ -30,7 +30,18 @@ public record BookingResponse(
         int discountAmount,
         int paidAmount,
         int unpaidAmount,
-        List<PaymentLineItemResponse> payments
+        List<PaymentLineItemResponse> payments,
+        // 이 예약이 현재 사용 중인 회원권(있으면) — booking_payments엔 안 남는 회원권 차감을
+        // 결제 모달 재조회 시 다시 보여주고(기존 카드/현금 내역처럼) 삭제도 가능하게 하기 위함.
+        // 이름/타입 등은 프론트가 이미 불러온 고객 회원권 목록에서 이 id로 찾아서 조합
+        UUID membershipId,
+        int membershipAmount,
+        // 구독도 같은 이유로 노출 — 결제 모달 재조회 시 '구독 차감'도 회원권처럼 한 줄로 복원
+        UUID subscriptionItemId,
+        int subscriptionAmount,
+        // 이 예약이 고객 선결제 크레딧에 끼친 순영향(양수=소비) — 같은 이유로 노출. 결제 모달을
+        // 다시 열었을 때 '선결제 차감'도 회원권처럼 한 줄로 복원해서 보여주고 삭제 가능하게 함
+        int creditDelta
 ) {
     public static BookingResponse from(Booking booking, BookingItem item, String customerName, String staffName) {
         return from(booking, item, customerName, staffName, List.of());
@@ -58,7 +69,12 @@ public record BookingResponse(
                 booking.getDiscountAmount(),
                 booking.getPaidAmount(),
                 booking.getUnpaidAmount(),
-                payments.stream().map(PaymentLineItemResponse::from).toList()
+                payments.stream().map(PaymentLineItemResponse::from).toList(),
+                booking.getMembershipId(),
+                booking.getMembershipDelta(),
+                booking.getSubscriptionItemId(),
+                booking.getSubscriptionDelta(),
+                booking.getCreditDelta()
         );
     }
 

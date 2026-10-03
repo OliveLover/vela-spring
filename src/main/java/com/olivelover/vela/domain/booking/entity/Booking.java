@@ -74,6 +74,22 @@ public class Booking extends BaseTimeEntity {
     @Column(name = "credit_delta", nullable = false)
     private int creditDelta;
 
+    // 이 예약이 사용한 회원권(있으면) — 재수정/삭제 시 이 회원권의 남은 금액/횟수를 되돌리기 위해 필요
+    @Column(name = "membership_id")
+    private UUID membershipId;
+
+    // 그 회원권 사용이 이 예약의 미수금 계산에서 커버한 금액(원 단위, credit_delta와 같은 역할)
+    @Column(name = "membership_delta", nullable = false)
+    private int membershipDelta;
+
+    // 이 예약이 사용한 구독 항목(있으면) — 재수정/삭제 시 이 항목의 남은 횟수를 되돌리기 위해 필요
+    @Column(name = "subscription_item_id")
+    private UUID subscriptionItemId;
+
+    // 그 구독 사용이 이 예약의 미수금 계산에서 커버한 금액(원 단위) — 구독은 1회 사용 = 전액 커버
+    @Column(name = "subscription_delta", nullable = false)
+    private int subscriptionDelta;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
                      OffsetDateTime endsAt, int totalAmount, String note) {
@@ -100,20 +116,28 @@ public class Booking extends BaseTimeEntity {
         this.paymentStatus = paymentStatus;
         this.totalAmount = totalAmount;
         this.paidAmount = paidAmount;
-        this.unpaidAmount = Math.max(totalAmount - this.discountAmount - paidAmount - Math.max(this.creditDelta, 0), 0);
+        this.unpaidAmount = Math.max(totalAmount - this.discountAmount - paidAmount - Math.max(this.creditDelta, 0)
+                - Math.max(this.membershipDelta, 0) - Math.max(this.subscriptionDelta, 0), 0);
         this.note = note;
     }
 
     // 결제 처리 전용 — 일정/담당자/예약상태(취소·노쇼 등)는 건드리지 않고 금액·결제상태·메모만 갱신
     // totalAmount는 항상 할인 전 원가, 실제 청구액은 totalAmount - discountAmount
-    // creditDelta는 이번 결제로 크레딧 잔액에 끼친 순영향(양수=소비, 음수=적립) — unpaidAmount는
-    // 실결제(paidAmount) + 이번에 소비한 크레딧(creditDelta가 양수일 때만)까지 합쳐서 계산
-    public void processPayment(int totalAmount, int discountAmount, int paidAmount, int creditDelta, PaymentStatus paymentStatus, String note) {
+    // creditDelta는 이번 결제로 크레딧 잔액에 끼친 순영향(양수=소비, 음수=적립), membershipDelta/
+    // subscriptionDelta는 회원권/구독 사용이 커버한 금액 — unpaidAmount는 이 세 소비분까지 합쳐서 계산
+    public void processPayment(int totalAmount, int discountAmount, int paidAmount, int creditDelta,
+                                UUID membershipId, int membershipDelta, UUID subscriptionItemId, int subscriptionDelta,
+                                PaymentStatus paymentStatus, String note) {
         this.totalAmount = totalAmount;
         this.discountAmount = discountAmount;
         this.paidAmount = paidAmount;
         this.creditDelta = creditDelta;
-        this.unpaidAmount = Math.max(totalAmount - discountAmount - paidAmount - Math.max(creditDelta, 0), 0);
+        this.membershipId = membershipId;
+        this.membershipDelta = membershipDelta;
+        this.subscriptionItemId = subscriptionItemId;
+        this.subscriptionDelta = subscriptionDelta;
+        this.unpaidAmount = Math.max(totalAmount - discountAmount - paidAmount - Math.max(creditDelta, 0)
+                - Math.max(membershipDelta, 0) - Math.max(subscriptionDelta, 0), 0);
         this.paymentStatus = paymentStatus;
         this.note = note;
         this.paymentConfirmedAt = OffsetDateTime.now();
@@ -121,13 +145,17 @@ public class Booking extends BaseTimeEntity {
 
     // 결제 정보 모달의 '결제 삭제'로 결제 내역을 전부 지울 때 씀 — "예약 상태로 돌아갑니다"라고
     // 안내하는 동작이라, '결제 확인을 한 번이라도 눌렀다'는 표시(paymentConfirmedAt)뿐 아니라
-    // 시술중 상태였다면 그것도 예약(CONFIRMED)으로 같이 되돌림(취소·노쇼는 안 건드림). 크레딧
-    // 잔액에 끼쳤던 영향은 호출 전에 BookingService가 이미 되돌려놨으므로 여기선 0으로 리셋만 함
+    // 시술중 상태였다면 그것도 예약(CONFIRMED)으로 같이 되돌림(취소·노쇼는 안 건드림). 크레딧/회원권/
+    // 구독 잔액에 끼쳤던 영향은 호출 전에 BookingService가 이미 되돌려놨으므로 여기선 0으로 리셋만 함
     public void resetPaymentConfirmation(int totalAmount, int discountAmount, int paidAmount, PaymentStatus paymentStatus, String note) {
         this.totalAmount = totalAmount;
         this.discountAmount = discountAmount;
         this.paidAmount = paidAmount;
         this.creditDelta = 0;
+        this.membershipId = null;
+        this.membershipDelta = 0;
+        this.subscriptionItemId = null;
+        this.subscriptionDelta = 0;
         this.unpaidAmount = Math.max(totalAmount - discountAmount - paidAmount, 0);
         this.paymentStatus = paymentStatus;
         this.note = note;

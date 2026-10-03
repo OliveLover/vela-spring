@@ -4,9 +4,11 @@ import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.membership.dto.CustomerMembershipOverviewResponse;
 import com.olivelover.vela.domain.membership.dto.CustomerMembershipResponse;
 import com.olivelover.vela.domain.membership.dto.MembershipTransactionResponse;
 import com.olivelover.vela.domain.membership.dto.PurchaseMembershipRequest;
+import com.olivelover.vela.domain.membership.dto.UpdateCustomerMembershipRequest;
 import com.olivelover.vela.domain.membership.entity.CustomerMembership;
 import com.olivelover.vela.domain.membership.entity.MembershipPlan;
 import com.olivelover.vela.domain.membership.entity.MembershipTransaction;
@@ -96,6 +98,26 @@ public class CustomerMembershipService {
         return customerMembershipRepository.findByCustomerIdOrderByPurchasedAtDesc(customerId).stream()
                 .map(CustomerMembershipResponse::from)
                 .toList();
+    }
+
+    // 회원권 현황 페이지용 — 고객 하나가 아니라 매장 전체 회원권을 구매일 최신순으로 전부 보여줌
+    @Transactional(readOnly = true)
+    public List<CustomerMembershipOverviewResponse> listAllForShop(UUID shopId) {
+        return customerMembershipRepository.findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId).stream()
+                .map(CustomerMembershipOverviewResponse::from)
+                .toList();
+    }
+
+    // 회원권 현황 페이지에서 유효기간만 조정 — 금액/횟수/구매정보 등은 스냅샷이라 안 건드림
+    public CustomerMembershipOverviewResponse updateExpiry(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request) {
+        CustomerMembership membership = customerMembershipRepository.findById(membershipId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND));
+        if (!membership.getCustomer().getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+
+        membership.updateExpiresAt(request.expiresAt());
+        return CustomerMembershipOverviewResponse.from(membership);
     }
 
     @Transactional(readOnly = true)

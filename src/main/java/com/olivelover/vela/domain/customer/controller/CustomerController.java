@@ -13,6 +13,10 @@ import com.olivelover.vela.domain.membership.dto.CustomerMembershipResponse;
 import com.olivelover.vela.domain.membership.dto.MembershipTransactionResponse;
 import com.olivelover.vela.domain.membership.dto.PurchaseMembershipRequest;
 import com.olivelover.vela.domain.membership.service.CustomerMembershipService;
+import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionResponse;
+import com.olivelover.vela.domain.subscription.dto.PurchaseSubscriptionRequest;
+import com.olivelover.vela.domain.subscription.dto.SubscriptionTransactionResponse;
+import com.olivelover.vela.domain.subscription.service.CustomerSubscriptionService;
 import com.olivelover.vela.global.common.ApiResponse;
 import com.olivelover.vela.global.security.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -33,6 +37,7 @@ public class CustomerController {
 
     private final CustomerService customerService;
     private final CustomerMembershipService customerMembershipService;
+    private final CustomerSubscriptionService customerSubscriptionService;
     private final BookingService bookingService;
 
     @PostMapping
@@ -139,6 +144,46 @@ public class CustomerController {
     ) {
         List<MembershipTransactionResponse> response =
                 customerMembershipService.listTransactions(principal.getShopId(), customerId, membershipId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @PostMapping("/{customerId}/subscriptions")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<CustomerSubscriptionResponse>> purchaseSubscription(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId,
+            @Valid @RequestBody PurchaseSubscriptionRequest request
+    ) {
+        CustomerSubscriptionResponse response =
+                customerSubscriptionService.purchase(principal.getShopId(), customerId, request);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{customerId}/subscriptions")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<CustomerSubscriptionResponse>>> listSubscriptions(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId
+    ) {
+        List<CustomerSubscriptionResponse> response =
+                customerSubscriptionService.listSubscriptions(principal.getShopId(), customerId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{customerId}/subscriptions/{subscriptionId}/items/{itemId}/transactions")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<SubscriptionTransactionResponse>>> listSubscriptionItemTransactions(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId,
+            @PathVariable UUID subscriptionId,
+            @PathVariable UUID itemId
+    ) {
+        List<SubscriptionTransactionResponse> response =
+                customerSubscriptionService.listItemTransactions(principal.getShopId(), customerId, subscriptionId, itemId);
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

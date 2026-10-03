@@ -10,7 +10,9 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 
 // 고객이 실제로 구매한 회원권 — 상품(MembershipPlan)의 스냅샷. 나중에 상품이 바뀌거나 삭제돼도
@@ -91,8 +93,19 @@ public class CustomerMembership extends BaseTimeEntity {
         this.expiresAt = expiresAt;
     }
 
+    // 만료일 당일(예: 10/2~10/2)까지는 전부 쓸 수 있어야 함 — 정확한 시각이 아니라 달력 날짜로
+    // 비교해서, 만료일 다음날이 돼야 비로소 만료로 침(구매 시각이 늦어서 생기는 "같은 날인데
+    // 시간상 이미 지나서 만료" 오탐 방지)
     public boolean isExpired() {
-        return expiresAt != null && expiresAt.isBefore(OffsetDateTime.now());
+        if (expiresAt == null) return false;
+        LocalDate expiryDate = expiresAt.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+        LocalDate today = OffsetDateTime.now().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+        return expiryDate.isBefore(today);
+    }
+
+    // 회원권 현황 페이지에서 직원이 직접 유효기간을 조정할 때 씀(연장/단축/무기한 전환 등) — null이면 무기한
+    public void updateExpiresAt(OffsetDateTime expiresAt) {
+        this.expiresAt = expiresAt;
     }
 
     // delta가 음수면 사용(차감), 양수면 되돌림(복구) — 타입에 맞는 필드만 움직이고 0 밑으로는 안 내려감

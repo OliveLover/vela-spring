@@ -159,12 +159,14 @@
     바뀔 때마다 한 줄씩 남김(적립/사용 구분, 그 시점 잔액 스냅샷 포함). `GET
     /customers/{id}/credit-transactions`로 조회 가능(아직 프론트 UI는 없음 — 고객 상세
     "회원권" 탭 만들 때 같이 노출 예정).
-  - **2단계 — 횟수제 회원권 신규 구축 (미착수)**: `memberships`(고객, 타입[금액형/횟수형],
-    서비스(횟수형만 필수), 총액/총횟수, 남은액/남은횟수, 구매일, 유효기간) +
-    `membership_transactions`(장부, credit_transactions와 같은 패턴) 테이블 설계 예정. 범용
-    크레딧(`customers.credit_amount`)과는 완전히 분리된 별도 구조로 가기로 함(합치면 "토탈
-    회원권"에 유효기간을 못 넣고, 횟수형은 아예 다른 차원의 값이라 억지로 합칠 이유가 없음).
-    결제 모달의 "카드/현금/계좌이체/선결제 차감" 옆에 "회원권 차감"이 추가될 예정.
+  - **2단계 — 횟수제 회원권 신규 구축** → **2026-10-02 해결**: `membership_plans`(상품) +
+    `customer_memberships`(고객이 산 회원권, 타입[금액형/횟수형], 서비스(횟수형만 필수),
+    총액/총횟수, 남은액/남은횟수, 구매일, 유효기간) + `membership_transactions`(장부,
+    credit_transactions와 같은 패턴) 테이블 구축. 범용 크레딧(`customers.credit_amount`)과는
+    완전히 분리된 별도 구조(9장 참고).
+  - **3단계 — 예약 결제에서 회원권 차감** → **2026-10-02 해결**: `POST /bookings/{id}/payments`에
+    `use_membership_id` 추가(V10, `bookings.membership_id`/`membership_delta`). 결제 모달의
+    "카드/현금/계좌이체/선결제 차감" 옆에 "회원권 차감" 추가(3장 참고).
 
 ---
 
@@ -633,12 +635,28 @@ Response `200`은 `POST /staff`와 동일한 형태.
     "discount_amount": 0,
     "paid_amount": 0,
     "unpaid_amount": 30000,
-    "payments": []
+    "payments": [],
+    "membership_id": null,
+    "membership_amount": 0,
+    "subscription_item_id": null,
+    "subscription_amount": 0,
+    "credit_delta": 0
   }
 ]
 ```
 `status`는 `confirmed` / `in_progress` / `paid` / `unpaid` / `cancelled` / `noshow` 중 하나 (변경 4, 4-1 참고).
 `shop_user_id`/`staff_name`은 담당자 미지정 예약이면 `null`.
+`membership_id`/`membership_amount`(2026-10-02 추가)는 이 예약이 현재 사용 중인 회원권과 그게 커버한
+금액(money 단위, 횟수형도 money로 환산된 값) — `booking_payments`엔 안 남는 회원권 차감을 결제 모달
+재조회 시 다시 보여주고(기존 카드/현금 내역처럼 한 줄로) 삭제(=리버스)도 가능하게 하려고 노출함.
+회원권을 안 썼으면 `membership_id`는 `null`, `membership_amount`는 0. 이름/타입 등 상세 정보는 프론트가
+`GET /customers/{id}/memberships`로 이미 불러온 목록에서 이 id로 찾아서 조합(9장 참고).
+`subscription_item_id`/`subscription_amount`(2026-10-03 추가)는 완전히 같은 이유로 노출되는 구독
+버전(10장 참고) — 구독은 항상 고정 1회 차감이라 `subscription_amount`는 그 차감이 커버한 금액(=그
+시점 남은 청구액)과 같습니다.
+`credit_delta`(2026-10-02 추가)는 이 예약이 고객 선결제 크레딧에 끼친 순영향(양수=소비, 음수=초과결제로
+적립) — 같은 이유로 노출. 결제 모달 재조회 시 '선결제 차감'도 회원권처럼 한 줄로 복원해서 보여줌
+(음수면 적립이라 복원할 "쓴 줄"이 없으므로 복원 안 함).
 `payments`는 결제 내역(`payment_id`/`method`/`amount`/`paid_at`) 배열 — N+1 쿼리를 피하려고 **목록 조회에서는
 항상 빈 배열**이고, 생성/수정/`POST /payments` 같은 단건 응답에서만 실제로 채워집니다.
 
@@ -701,7 +719,9 @@ Response `200`은 `POST /staff`와 동일한 형태.
   "deleted_payment_ids": ["uuid"],
   "note": "카드/현금 나눠 결제",
   "reset_confirmation": false,
-  "apply_credit_amount": 0
+  "apply_credit_amount": 0,
+  "use_membership_id": null,
+  "use_subscription_item_id": null
 }
 ```
 `total_amount`(=서비스 원가, 할인 전 금액) 필수. `discount_amount`는 할인액(생략 시 0)으로 `bookings.discount_amount`에
@@ -721,13 +741,35 @@ false(일반 '결제 확인')면 결제 내역을 전부 지워서 남은 게 0�
 직원이 **명시적으로** 선택했을 때만 보냅니다(자동 적용 안 함). 서버가 `min(요청값, 고객 잔액, 남은 미수금)`으로
 clamp하므로, 음수나 과도한 값을 보내도 안전합니다.
 
+`use_membership_id`(2026-10-02 추가, 기본 null)는 직원이 결제 모달에서 **'회원권 차감'으로 특정 회원권을
+선택**했을 때만 그 `customer_memberships.id`를 보냅니다. 타입에 따라 차감 방식이 다름:
+- **금액형(AMOUNT)**: `min(그 회원권의 남은 금액, 남은 청구액)`만큼만 차감(크레딧과 같은 clamp 방식) —
+  남은 청구액을 다 못 채우면 나머지는 여전히 미수금/크레딧/실결제로 채워야 함.
+- **횟수형(COUNT)**: 이 예약의 시술(`booking_services.service_id`)이 그 회원권의 연결 서비스와
+  **정확히 일치**해야 하고(아니면 `409 MEMBERSHIP_SERVICE_MISMATCH`), 남은 횟수가 1 이상이어야 함. 선택하면
+  **고정 1회 차감으로 그 시점 남은 청구액 전부를 커버**(금액이 얼마든 1회 소모, 부분 차감 없음).
+- 둘 다 만료(`expires_at` 지남)면 `409 MEMBERSHIP_EXPIRED`, 잔액/횟수가 0이면 `409 MEMBERSHIP_NO_REMAINING`,
+  다른 고객 소유거나 존재하지 않으면 `404 CUSTOMER_MEMBERSHIP_NOT_FOUND`. 이미 남은 청구액이 0원이면(실결제/
+  할인만으로 이미 다 채워짐) 선택해도 아무것도 차감 안 함(횟수형이 괜히 1회 소모되는 것 방지).
+
+`use_subscription_item_id`(2026-10-03 추가, 기본 null)는 직원이 **'구독 차감'으로 특정 구독 항목**
+(`customer_subscription_items.id`, 10장 참고)을 선택했을 때만 보냅니다. 회원권 횟수형과 완전히 같은
+규칙 — 이 예약의 시술이 그 항목의 연결 서비스와 일치해야 하고(아니면 `409 SUBSCRIPTION_SERVICE_MISMATCH`),
+**고정 1회 차감으로 남은 청구액 전부를 커버**. 차감 직전에 지연 리필을 한 번 더 검사하고도 횟수가 0이면
+`409 SUBSCRIPTION_NO_REMAINING`, 만료면 `409 SUBSCRIPTION_EXPIRED`, 소유 불일치/미존재면
+`404 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND`.
+
 서버 동작(한 트랜잭션): `deleted_payment_ids` 삭제 → `updated_payments` 반영(삭제된 id는 무시) → `payments` 신규 저장 →
-그 예약의 `booking_payments` 전체 합계로 실결제액(`paid_amount`) 재계산 → **이 예약이 이전에 고객 크레딧 잔액에
-끼쳤던 순영향(`bookings.credit_delta`)을 먼저 되돌림** → `apply_credit_amount`를 clamp해서 크레딧 소비분 확정,
-실결제가 청구액(`total_amount` − `discount_amount`)을 넘는 초과분은 반대로 크레딧 잔액에 적립(`Customer.adjustCredit()`)
-→ 실결제+소비한 크레딧 합계로 `payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신 →
-`reset_confirmation` 값에 따라 `processPayment()`(크레딧 순영향도 같이 저장) 또는 `resetPaymentConfirmation()`
-(크레딧 순영향 0으로 리셋) 적용. 예약의 일정/담당자는 안 건드림.
+그 예약의 `booking_payments` 전체 합계로 실결제액(`paid_amount`) 재계산 → **이 예약이 이전에 고객 크레딧 잔액/회원권/구독에
+끼쳤던 순영향(`bookings.credit_delta`, `membership_id`+`membership_delta`, `subscription_item_id`+`subscription_delta`)을
+먼저 되돌림**(리버스) → `use_membership_id` 검증 후 차감(위 규칙) → 남은 청구액에서 그만큼 뺀 금액을 기준으로
+`use_subscription_item_id` 검증 후 차감 → 다시 남은 금액을 기준으로 `apply_credit_amount`를 clamp해서 크레딧
+소비분 확정(즉 **회원권 → 구독 → 선결제 크레딧** 순으로 소비), 실결제가 청구액(`total_amount` − `discount_amount`)을
+넘는 초과분은 반대로 크레딧 잔액에 적립(`Customer.adjustCredit()`) → 실결제+소비한 크레딧+회원권+구독 커버분 합계로
+`payment_status`(`UNPAID`/`PARTIAL`/`PAID`)와 `unpaid_amount` 갱신 → `reset_confirmation` 값에 따라
+`processPayment()`(크레딧/회원권/구독 순영향도 같이 저장) 또는 `resetPaymentConfirmation()`(전부 0/null로 리셋) 적용.
+예약의 일정/담당자는 안 건드림. 회원권 차감/복구는 `membership_transactions`에, 구독은 `subscription_transactions`에
+각각 한 줄씩 남음(6장 크레딧 장부와 같은 패턴, `note`로 "예약 결제에 사용"/"결제 수정으로 복구" 구분).
 
 > **왜 생겼나** (2026-10-02): 원래는 고객의 미수금 총액(`recalculateUnpaidStats`)을 예약별 원값(클램프 전, 음수
 > 가능)을 다 더해서 구했는데, 그러면 한 예약의 초과결제가 다른 예약의 미수금을 "암묵적으로" 상쇄해버려서,
@@ -735,13 +777,13 @@ clamp하므로, 음수나 과도한 값을 보내도 안전합니다.
 > 이중 수금). 이제 초과분은 `customers.credit_amount`에 명시적으로 적립되고, 다른 예약에 쓰려면 직원이
 > `apply_credit_amount`로 직접 선택해야 상쇄가 일어남. `recalculateUnpaidStats`도 이제 예약별로 이미 클램프된
 > `unpaid_amount`를 그냥 더하는 것으로 단순화됨(암묵적 상쇄 로직 제거).
->
-> 회원권(특정 서비스에 묶인 횟수제 선결제, 예: "커트 6회권")은 이 범용 금액 크레딧과는 다른 개념이라 아직
-> 별도로 설계 전 — "나중에 할 일" 참고.
 
 응답의 `payments`에 그 예약의 전체 결제 이력이 시간순으로 담겨 옴(각 줄에 `payment_id` 포함).
 
-에러: `BOOKING_NOT_FOUND`, `SERVICE_NOT_FOUND`, `PAYMENT_NOT_FOUND`(이 예약에 속하지 않는 결제 줄 id), `INVALID_INPUT`(잘못된 `method` 값)
+에러: `BOOKING_NOT_FOUND`, `SERVICE_NOT_FOUND`, `PAYMENT_NOT_FOUND`(이 예약에 속하지 않는 결제 줄 id),
+`CUSTOMER_MEMBERSHIP_NOT_FOUND`, `MEMBERSHIP_EXPIRED`, `MEMBERSHIP_NO_REMAINING`, `MEMBERSHIP_SERVICE_MISMATCH`,
+`CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND`, `SUBSCRIPTION_EXPIRED`, `SUBSCRIPTION_NO_REMAINING`,
+`SUBSCRIPTION_SERVICE_MISMATCH`, `INVALID_INPUT`(잘못된 `method` 값)
 
 ### `GET /bookings/{bookingId}/payments` — `OWNER`, `MANAGER`, `STAFF`
 
@@ -984,20 +1026,139 @@ Response `201`
 에러: `CUSTOMER_NOT_FOUND`, `CUSTOMER_MEMBERSHIP_NOT_FOUND`, `MEMBERSHIP_PLAN_NOT_FOUND`, `MEMBERSHIP_PLAN_INACTIVE`
 
 ### 나중에 할 일
-- **결제 모달에서 "회원권 차감" 연동 (미착수)**: `POST /bookings/{id}/payments`에 크레딧
-  (`apply_credit_amount`)처럼 `use_membership_id`+소비량 같은 필드를 추가해서, 해당 예약의
-  서비스가 그 회원권의 `service_id`와 일치하는지(COUNT 타입) 검증하고 `remaining_count`/
-  `remaining_amount`를 차감 + `membership_transactions`에 사용 기록을 남기는 로직 필요.
-- **프론트 "회원권 관리" 페이지**: 서비스 관리 페이지와 같은 패턴으로 상품 CRUD UI.
+- ~~결제 모달에서 "회원권 차감" 연동~~ → **2026-10-02 해결**: `POST /bookings/{id}/payments`에
+  `use_membership_id` 추가(3장 참고). COUNT 타입은 `service_id` 일치 검증 + 고정 1회 차감,
+  AMOUNT 타입은 남은 금액만큼 clamp 차감. `bookings.membership_id`/`membership_delta`(V10)로
+  재수정 시 리버스 후 재적용, `membership_transactions`에 사용/복구 기록 남김.
+- ~~프론트 "회원권 관리" 페이지~~ → **2026-10-02 해결**: 서비스 관리 페이지와 같은 패턴으로 구축.
 - **고객 상세에 "회원권" 탭**: 시술 히스토리/결제 이력처럼 탭 추가, 보유 회원권 목록 + 각각의
-  사용 이력 조회.
+  사용 이력 조회(아직 미착수 — 지금은 결제 모달의 "회원권 차감" 선택 화면에서만 조회 가능).
 - **만료 처리**: 지금은 `is_expired`를 조회 시점에 `expires_at`과 비교해서 계산만 함. 만료된
   회원권의 잔여량을 자동으로 0 처리하거나 별도 배치로 정리하는 로직은 없음(소규모라 아직은
   "만료 지났으면 그냥 못 씀" 정도로 충분하다고 판단, 필요해지면 재검토).
 
 ---
 
-## 10. 역할별 접근 요약
+## 10. Subscription (정기구독) `[구현됨: 상품 CRUD, 고객 구매/조회, 결제 모달에서 차감]`
+
+> 2026-10-03 신규. 회원권(9장)과는 다른 세 번째 결제 소비 수단 — "6개월 구독에 큐티클제거
+> 3회/월 + 속눈썹제거 5회/월 + 큐빅아트 1회/주" 처럼 **한 상품에 여러 서비스**가 각각 자기만의
+> 주기(WEEK/MONTH)·횟수로 묶여 있는 구조. 회원권은 상품 하나 = 서비스 하나(횟수형) 또는 서비스
+> 없음(금액형)이라 이 다중 서비스·다중 주기 구성을 표현할 수 없어서 별도 도메인으로 분리함.
+>
+> **이월 없음** — 사용자가 명시적으로 확인한 설계: 매 주기(주/월)가 지나면 남은 횟수를
+> `count_per_cycle`로 **그대로 리셋**(덧셈 아님). 안 쓴 횟수는 날아감. 스케줄러/배치 없이
+> 조회·사용 시점에 지연 계산(`CustomerSubscriptionItem.refillIfDue()`) — 회원권 `is_expired`와
+> 같은 "조회할 때 계산" 철학.
+>
+> **상품(`subscription_plans`+`subscription_plan_items`)과 실제 구매 기록
+> (`customer_subscriptions`+`customer_subscription_items`)을 분리**한 스냅샷 패턴(회원권/예약과
+> 동일) — 상품을 나중에 수정/삭제해도 이미 판 구독은 구매 시점 구성 그대로 유지됩니다.
+> 상품의 항목(`subscription_plan_items`)은 **개별 수정이 없고 수정 시 통째로 지우고 다시
+> 생성**(`PATCH`가 `items` 배열을 전부 교체). 사용/리필 이력은 `subscription_transactions`에
+> 회원권·크레딧과 같은 패턴으로 남습니다.
+
+### `POST /subscription-plans` — `OWNER`, `MANAGER`
+```json
+{
+  "name": "프리미엄 6개월 구독",
+  "price": 300000,
+  "duration_months": 6,
+  "items": [
+    { "service_id": "uuid(큐티클제거)", "count_per_cycle": 3, "cycle_unit": "MONTH" },
+    { "service_id": "uuid(속눈썹제거)", "count_per_cycle": 5, "cycle_unit": "MONTH" },
+    { "service_id": "uuid(큐빅아트)", "count_per_cycle": 1, "cycle_unit": "WEEK" }
+  ]
+}
+```
+`cycle_unit`은 `WEEK` 또는 `MONTH`, 항목마다 다르게 섞어도 됨(예시처럼). `items`는 최소 1개 필수.
+
+### `GET /subscription-plans` — `OWNER`, `MANAGER`, `STAFF`
+
+삭제 안 된 상품 전체 목록(비활성 포함). 각 상품에 `items` 배열(서비스명/주기/횟수) 포함.
+
+### `PATCH /subscription-plans/{planId}` — `OWNER`, `MANAGER`
+
+`items`는 **통째로 교체**(기존 줄 전부 삭제 후 요청으로 재생성) — 이미 팔린 구독
+(`customer_subscription_items`)은 스냅샷이라 영향 없음. 나머지(이름/가격/기간/활성상태)도 전체 수정.
+
+### `DELETE /subscription-plans/{planId}` — `OWNER`, `MANAGER`
+
+회원권 상품과 같은 패턴 — **활성 상태면 삭제 불가**. 위반 시 `409 SUBSCRIPTION_PLAN_STILL_ACTIVE`.
+
+에러: `SUBSCRIPTION_PLAN_NOT_FOUND`, `SERVICE_NOT_FOUND`, `INVALID_INPUT`
+
+### `POST /customers/{customerId}/subscriptions` — `OWNER`, `MANAGER`, `STAFF`
+
+고객에게 구독을 판매(등록). 상품 값+모든 항목을 스냅샷으로 복사, 만료일은 구매일+`duration_months`.
+결제는 회원권처럼 `payments` 배열(합계가 상품 가격과 정확히 같아야 함).
+```json
+{ "plan_id": "uuid", "payments": [{ "method": "CARD", "amount": 300000 }] }
+```
+Response `201`
+```json
+{
+  "subscription_id": "uuid",
+  "name": "프리미엄 6개월 구독",
+  "price_paid": 300000,
+  "payment_method": "CARD",
+  "purchased_at": "2026-10-03T12:00:00+09:00",
+  "expires_at": "2027-04-03T12:00:00+09:00",
+  "is_expired": false,
+  "items": [
+    {
+      "item_id": "uuid",
+      "service_id": "uuid",
+      "service_name": "큐티클제거",
+      "count_per_cycle": 3,
+      "cycle_unit": "MONTH",
+      "remaining_count": 3,
+      "next_refill_at": "2026-11-03T12:00:00+09:00"
+    }
+  ]
+}
+```
+비활성 상품 구매 시도 시 `409 SUBSCRIPTION_PLAN_INACTIVE`. `payments` 합계가 상품 가격과 다르면
+`400 INVALID_INPUT`. 구매 즉시 각 항목에 `subscription_transactions` "구독 구매" 한 줄씩 남음.
+
+### `GET /customers/{customerId}/subscriptions` — `OWNER`, `MANAGER`, `STAFF`
+
+그 고객이 산 구독 전체(구매일 최신순). **조회할 때마다 각 항목의 지난 주기를 검사해서
+지연 리필을 적용**(이월 없이 리셋) — 변화가 있으면 `subscription_transactions`에 "정기 리필" 기록.
+
+### `GET /customers/{customerId}/subscriptions/{subscriptionId}/items/{itemId}/transactions` — `OWNER`, `MANAGER`, `STAFF`
+
+그 구독 항목 하나의 적립(구매/리필)/사용 장부(최신순).
+
+에러: `CUSTOMER_NOT_FOUND`, `CUSTOMER_SUBSCRIPTION_NOT_FOUND`, `CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND`,
+`SUBSCRIPTION_PLAN_NOT_FOUND`, `SUBSCRIPTION_PLAN_INACTIVE`
+
+### 예약 결제에서 구독 차감
+
+`POST /bookings/{id}/payments`에 `use_subscription_item_id` 추가(3장의 `use_membership_id`와 완전히
+같은 방식). 이 예약의 시술(`service_id`)이 그 구독 항목에 연결된 서비스와 **일치해야 하고**
+(`409 SUBSCRIPTION_SERVICE_MISMATCH`), 회원권 횟수형과 같은 **고정 1회 차감으로 남은 청구액
+전부를 커버**. 차감 직전에 조회와 같은 지연 리필을 한 번 더 검사(결제 시점에 이미 다음 주기로
+넘어가 있었는데 아직 아무도 조회를 안 한 경우 대비). 리필 후에도 `remaining_count`가 0이면
+`409 SUBSCRIPTION_NO_REMAINING`. 만료된 구독이면 `409 SUBSCRIPTION_EXPIRED`.
+
+처리 순서는 **회원권 → 구독 → 선결제 크레딧** — 회원권으로 못 채운 나머지 청구액을 구독이,
+구독으로도 못 채운 나머지를 크레딧이 채움. `bookings.subscription_item_id`/`subscription_delta`로
+회원권과 똑같은 "리버스 후 재적용" 패턴(재수정/삭제 시 먼저 복구 후 다시 계산) 및 결제 모달
+재조회 시 복원(`BookingResponse.subscription_item_id`/`subscription_amount`)을 지원.
+
+### 나중에 할 일
+- **고객 상세에 "구독" 탭**: 회원권과 같은 패턴으로 보유 구독 목록 + 사용 이력 조회
+  (아직 미착수 — 지금은 결제 모달의 "구독 차감" 선택 화면에서만 조회 가능, 프론트 미구현).
+- **프론트 전체**: "구독 관리" 상품 페이지, 결제 모달 "구독 차감" 버튼/피커, 수납 페이지
+  "구독 판매" 액션 — 전부 아직 미착수.
+- **예약 삭제 시 구독 복구**: 회원권과 같은 기존 미해결 이슈 — `deleteBooking()`은 크레딧만
+  되돌리고 회원권/구독 사용분은 안 되돌림(예약을 지우기 전에 결제를 리셋하면 되지만, 삭제
+  자체에서는 누락). 회원권 쪽도 같은 상태라 이번에 같이 고치지 않고 기록만 남김.
+
+---
+
+## 11. 역할별 접근 요약
 
 | 리소스 | OWNER | MANAGER | STAFF |
 |---|:---:|:---:|:---:|
@@ -1011,12 +1172,14 @@ Response `201`
 | booking (생성/조회/수정/삭제) | RW | RW | RW |
 | membership 상품 관리(`membership-plans` 생성/수정/삭제) | RW | RW | R |
 | membership 고객 구매/조회 | RW | RW | RW |
+| subscription 상품 관리(`subscription-plans` 생성/수정/삭제) | RW | RW | R |
+| subscription 고객 구매/조회 | RW | RW | RW |
 | revenue 목록 / 통계 `[미구현]` | ✓ | ✓ | 본인 실적만 |
 | 환불 `[미구현]` | ✓ | ✓ | ✕ |
 
 ---
 
-## 11. 엔드포인트 전체 목록
+## 12. 엔드포인트 전체 목록
 
 ```
 POST   /auth/signup                          public          [구현됨]
@@ -1045,11 +1208,20 @@ POST   /customers/{id}/memberships           all             [구현됨]
 GET    /customers/{id}/memberships           all             [구현됨]
 GET    /customers/{id}/memberships/{id}/transactions
                                               all             [구현됨]
+POST   /customers/{id}/subscriptions         all             [구현됨]
+GET    /customers/{id}/subscriptions         all             [구현됨]
+GET    /customers/{id}/subscriptions/{id}/items/{id}/transactions
+                                              all             [구현됨]
 
 POST   /membership-plans                     OWNER, MANAGER  [구현됨]
 GET    /membership-plans                     all             [구현됨]
 PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨]
 DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨]
+
+POST   /subscription-plans                   OWNER, MANAGER  [구현됨]
+GET    /subscription-plans                   all             [구현됨]
+PATCH  /subscription-plans/{id}              OWNER, MANAGER  [구현됨]
+DELETE /subscription-plans/{id}              OWNER, MANAGER  [구현됨]
 
 POST   /staff                                OWNER           [구현됨]
 GET    /staff                                OWNER, MANAGER  [구현됨]
@@ -1074,8 +1246,9 @@ GET    /revenues/summary                     OWNER, MANAGER  [미구현]
 GET    /dashboard                            all             [미구현]
 ```
 
-구현 32 / 미구현 12, 총 44개.
+구현 39 / 미구현 12, 총 51개.
 (Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
 Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고. 2026-10-02: 크레딧 장부
-(`credit-transactions`) + 회원권 상품/구매/조회(`membership-plans`, `memberships`) 7개 엔드포인트 추가.)
+(`credit-transactions`) + 회원권 상품/구매/조회(`membership-plans`, `memberships`) 7개 엔드포인트 추가.
+2026-10-03: 정기구독 상품/구매/조회(`subscription-plans`, `subscriptions`) 7개 엔드포인트 추가.)
