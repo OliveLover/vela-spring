@@ -52,7 +52,7 @@ public enum ErrorCode {
     SUBSCRIPTION_PLAN_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 구독 상품만 삭제할 수 있습니다."),
     SUBSCRIPTION_PLAN_INACTIVE(HttpStatus.CONFLICT, "판매 중단된 구독 상품입니다."),
     SUBSCRIPTION_EXPIRED(HttpStatus.CONFLICT, "만료된 구독입니다."),
-    SUBSCRIPTION_NO_REMAINING(HttpStatus.CONFLICT, "남은 횟수가 없는 구독입니다."),
+    SUBSCRIPTION_NO_REMAINING(HttpStatus.CONFLICT, "남은 금액/횟수가 없는 구독입니다."),
     SUBSCRIPTION_SERVICE_MISMATCH(HttpStatus.CONFLICT, "이 예약의 시술에 쓸 수 없는 구독입니다."),
 
     // 422

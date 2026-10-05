@@ -41,13 +41,13 @@ public class CustomerMembershipController {
 
     @PatchMapping("/{membershipId}")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
-    public ResponseEntity<ApiResponse<CustomerMembershipOverviewResponse>> updateExpiry(
+    public ResponseEntity<ApiResponse<CustomerMembershipOverviewResponse>> adjust(
             @AuthenticationPrincipal CustomUserDetails principal,
             @PathVariable UUID membershipId,
             @Valid @RequestBody UpdateCustomerMembershipRequest request
     ) {
         CustomerMembershipOverviewResponse response =
-                customerMembershipService.updateExpiry(principal.getShopId(), membershipId, request);
+                customerMembershipService.adjust(principal.getShopId(), membershipId, request);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

@@ -8,6 +8,7 @@ import com.olivelover.vela.domain.subscription.dto.CreateSubscriptionPlanRequest
 import com.olivelover.vela.domain.subscription.dto.SubscriptionPlanItemRequest;
 import com.olivelover.vela.domain.subscription.dto.SubscriptionPlanResponse;
 import com.olivelover.vela.domain.subscription.dto.UpdateSubscriptionPlanRequest;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlan;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlanItem;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanItemRepository;
@@ -87,21 +88,79 @@ public class SubscriptionPlanService {
     private List<SubscriptionPlanItem> createItems(UUID shopId, SubscriptionPlan plan, List<SubscriptionPlanItemRequest> requests) {
         return requests.stream()
                 .map(itemRequest -> {
-                    Service service = serviceRepository.findById(itemRequest.serviceId())
-                            .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
-                    if (!service.getShop().getId().equals(shopId)) {
-                        throw new BusinessException(ErrorCode.SERVICE_NOT_FOUND);
-                    }
+                    validateItemValues(itemRequest);
+                    Service service = resolveService(shopId, itemRequest.type(), itemRequest.serviceId());
 
                     SubscriptionPlanItem item = SubscriptionPlanItem.builder()
                             .subscriptionPlan(plan)
                             .service(service)
+                            .name(itemRequest.type() == SubscriptionItemType.AMOUNT ? itemRequest.name() : null)
+                            .type(itemRequest.type())
                             .countPerCycle(itemRequest.countPerCycle())
+                            .amountPerCycle(itemRequest.amountPerCycle())
                             .cycleUnit(itemRequest.cycleUnit())
+                            .allowRollover(Boolean.TRUE.equals(itemRequest.allowRollover()))
+                            .rolloverCapAmount(itemRequest.rolloverCapAmount())
                             .build();
                     return subscriptionPlanItemRepository.save(item);
                 })
                 .toList();
+    }
+
+    // 회원권 상품과 같은 패턴 — 횟수형은 서비스 필수(아무 시술에나 못 씀), 금액형은 서비스에
+    // 안 묶여서(포인트처럼 아무 시술에나 씀) 서비스를 지정하면 안 되고 대신 이름을 직접 지음
+    private Service resolveService(UUID shopId, SubscriptionItemType type, UUID serviceId) {
+        if (type == SubscriptionItemType.COUNT) {
+            Service service = serviceRepository.findById(serviceId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
+            if (!service.getShop().getId().equals(shopId)) {
+                throw new BusinessException(ErrorCode.SERVICE_NOT_FOUND);
+            }
+            return service;
+        }
+        return null;
+    }
+
+    // 타입에 맞는 값만 입력받고 반대쪽은 비워야 함. 이월 설정은 금액형에서만 의미 있음(횟수형은
+    // 항상 이월 없음). allowRollover가 null이면 안 보낸 걸로 보고 false 취급
+    private void validateItemValues(SubscriptionPlanItemRequest request) {
+        boolean allowRollover = Boolean.TRUE.equals(request.allowRollover());
+        if (request.type() == SubscriptionItemType.AMOUNT) {
+            if (request.serviceId() != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "금액형은 서비스를 지정할 수 없습니다.");
+            }
+            if (request.name() == null || request.name().isBlank()) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "금액형은 이름을 입력해주세요.");
+            }
+            if (request.amountPerCycle() == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "금액형은 주기당 금액을 입력해주세요.");
+            }
+            if (request.countPerCycle() != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "금액형은 주기당 횟수를 입력할 수 없습니다.");
+            }
+            if (allowRollover && request.rolloverCapAmount() == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "이월을 허용하면 이월 한도를 입력해주세요.");
+            }
+            if (!allowRollover && request.rolloverCapAmount() != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "이월을 허용하지 않으면 이월 한도를 입력할 수 없습니다.");
+            }
+        } else {
+            if (request.serviceId() == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "횟수형은 서비스를 선택해주세요.");
+            }
+            if (request.name() != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "횟수형은 이름을 입력할 수 없습니다.");
+            }
+            if (request.countPerCycle() == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "횟수형은 주기당 횟수를 입력해주세요.");
+            }
+            if (request.amountPerCycle() != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "횟수형은 주기당 금액을 입력할 수 없습니다.");
+            }
+            if (allowRollover || request.rolloverCapAmount() != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT, "횟수형은 이월을 설정할 수 없습니다.");
+            }
+        }
     }
 
     private SubscriptionPlan findOwnedPlan(UUID shopId, UUID planId) {

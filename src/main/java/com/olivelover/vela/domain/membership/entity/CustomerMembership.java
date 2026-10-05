@@ -117,6 +117,17 @@ public class CustomerMembership extends BaseTimeEntity {
         }
     }
 
+    // "회원권·구독 조정" 화면에서 직원이 남은 금액/횟수를 직접 원하는 값으로 바꿀 때 씀(상한 없음
+    // — 예약 차감용 adjustRemaining()과 달리 의도적인 관리자 보정이라 원래 충전량을 넘겨도 됨)
+    public void setRemainingValue(int newValue) {
+        int clamped = Math.max(newValue, 0);
+        if (this.type == MembershipType.AMOUNT) {
+            this.remainingAmount = clamped;
+        } else {
+            this.remainingCount = clamped;
+        }
+    }
+
     public int getRemainingValue() {
         return this.type == MembershipType.AMOUNT
                 ? (remainingAmount == null ? 0 : remainingAmount)

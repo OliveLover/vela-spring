@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface CustomerSubscriptionRepository extends JpaRepository<CustomerSubscription, UUID> {
 
     List<CustomerSubscription> findByCustomerIdOrderByPurchasedAtDesc(UUID customerId);
+
+    List<CustomerSubscription> findByCustomer_Shop_IdOrderByPurchasedAtDesc(UUID shopId);
 }

@@ -108,8 +108,10 @@ public class CustomerMembershipService {
                 .toList();
     }
 
-    // 회원권 현황 페이지에서 유효기간만 조정 — 금액/횟수/구매정보 등은 스냅샷이라 안 건드림
-    public CustomerMembershipOverviewResponse updateExpiry(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request) {
+    // "회원권·구독 조정" 화면에서 유효기간 + 남은 금액/횟수를 직접 조정 — 이름/가격/충전량 등
+    // 나머지 스냅샷 필드는 안 건드림. 남은 값이 바뀌면 다른 조정과 똑같이 membership_transactions에
+    // 기록을 남겨서 장부에서 추적 가능하게 함
+    public CustomerMembershipOverviewResponse adjust(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request) {
         CustomerMembership membership = customerMembershipRepository.findById(membershipId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND));
         if (!membership.getCustomer().getShop().getId().equals(shopId)) {
@@ -117,6 +119,21 @@ public class CustomerMembershipService {
         }
 
         membership.updateExpiresAt(request.expiresAt());
+
+        if (request.remainingValue() != null) {
+            int before = membership.getRemainingValue();
+            membership.setRemainingValue(request.remainingValue());
+            int delta = membership.getRemainingValue() - before;
+            if (delta != 0) {
+                membershipTransactionRepository.save(MembershipTransaction.builder()
+                        .customerMembership(membership)
+                        .amount(delta)
+                        .balanceAfter(membership.getRemainingValue())
+                        .note("직원 조정")
+                        .build());
+            }
+        }
+
         return CustomerMembershipOverviewResponse.from(membership);
     }
 

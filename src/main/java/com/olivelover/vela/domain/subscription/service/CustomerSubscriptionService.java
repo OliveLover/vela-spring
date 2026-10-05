@@ -4,9 +4,13 @@ import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemResponse;
+import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionOverviewResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionResponse;
 import com.olivelover.vela.domain.subscription.dto.PurchaseSubscriptionRequest;
 import com.olivelover.vela.domain.subscription.dto.SubscriptionTransactionResponse;
+import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionItemRequest;
+import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionRequest;
 import com.olivelover.vela.domain.subscription.entity.CustomerSubscription;
 import com.olivelover.vela.domain.subscription.entity.CustomerSubscriptionItem;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlan;
@@ -96,6 +100,30 @@ public class CustomerSubscriptionService {
 
         List<CustomerSubscription> subscriptions = customerSubscriptionRepository
                 .findByCustomerIdOrderByPurchasedAtDesc(customerId);
+        Map<UUID, List<CustomerSubscriptionItem>> itemsBySubscriptionId = refillDueItems(subscriptions);
+
+        return subscriptions.stream()
+                .map(subscription -> CustomerSubscriptionResponse.from(subscription,
+                        itemsBySubscriptionId.getOrDefault(subscription.getId(), List.of())))
+                .toList();
+    }
+
+    // 정기구독 현황 페이지용 — 고객 하나가 아니라 매장 전체 구독을 구매일 최신순으로 전부 보여줌.
+    // 한 구독에 서비스별 항목이 여러 개일 수 있어서 결제 모달의 구독 차감 피커와 같은 방식으로
+    // 항목 하나당 한 줄로 평탄화함
+    public List<CustomerSubscriptionOverviewResponse> listAllForShop(UUID shopId) {
+        List<CustomerSubscription> subscriptions = customerSubscriptionRepository
+                .findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId);
+        Map<UUID, List<CustomerSubscriptionItem>> itemsBySubscriptionId = refillDueItems(subscriptions);
+
+        return subscriptions.stream()
+                .flatMap(subscription -> itemsBySubscriptionId.getOrDefault(subscription.getId(), List.of()).stream()
+                        .map(item -> CustomerSubscriptionOverviewResponse.from(subscription, item)))
+                .toList();
+    }
+
+    // 넘겨준 구독들의 항목을 한 번에 불러와서 지난 주기 리필을 반영하고, 구독 id별로 묶어서 돌려줌
+    private Map<UUID, List<CustomerSubscriptionItem>> refillDueItems(List<CustomerSubscription> subscriptions) {
         List<UUID> subscriptionIds = subscriptions.stream().map(CustomerSubscription::getId).toList();
 
         Map<UUID, List<CustomerSubscriptionItem>> itemsBySubscriptionId = customerSubscriptionItemRepository
@@ -108,11 +136,47 @@ public class CustomerSubscriptionService {
                 refillAndLog(item, subscription.getExpiresAt(), now);
             }
         }
+        return itemsBySubscriptionId;
+    }
 
-        return subscriptions.stream()
-                .map(subscription -> CustomerSubscriptionResponse.from(subscription,
-                        itemsBySubscriptionId.getOrDefault(subscription.getId(), List.of())))
-                .toList();
+    // "회원권·구독 조정" 화면에서 구독의 유효기간을 직접 조정 — 이름/가격 등 나머지 스냅샷
+    // 필드는 안 건드림. 회원권과 달리 구독엔 무기한이 없어서 expiresAt은 항상 값이 있어야 함
+    public CustomerSubscriptionResponse updateExpiry(UUID shopId, UUID subscriptionId, UpdateCustomerSubscriptionRequest request) {
+        CustomerSubscription subscription = customerSubscriptionRepository.findById(subscriptionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND));
+        if (!subscription.getCustomer().getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
+        }
+
+        subscription.updateExpiresAt(request.expiresAt());
+
+        List<CustomerSubscriptionItem> items = customerSubscriptionItemRepository
+                .findByCustomerSubscriptionId(subscriptionId);
+        return CustomerSubscriptionResponse.from(subscription, items);
+    }
+
+    // "회원권·구독 조정" 화면에서 구독 항목 하나의 남은 금액/횟수를 직접 조정 — 회원권 조정과
+    // 같은 패턴으로 변화가 있으면 subscription_transactions에 기록을 남김
+    public CustomerSubscriptionItemResponse adjustItemRemaining(UUID shopId, UUID itemId, UpdateCustomerSubscriptionItemRequest request) {
+        CustomerSubscriptionItem item = customerSubscriptionItemRepository.findById(itemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND));
+        if (!item.getCustomerSubscription().getCustomer().getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
+        }
+
+        int before = item.getRemainingValue();
+        item.setRemainingValue(request.remainingValue());
+        int delta = item.getRemainingValue() - before;
+        if (delta != 0) {
+            subscriptionTransactionRepository.save(SubscriptionTransaction.builder()
+                    .customerSubscriptionItem(item)
+                    .amount(delta)
+                    .balanceAfter(item.getRemainingValue())
+                    .note("직원 조정")
+                    .build());
+        }
+
+        return CustomerSubscriptionItemResponse.from(item);
     }
 
     @Transactional(readOnly = true)
@@ -134,32 +198,37 @@ public class CustomerSubscriptionService {
         CustomerSubscriptionItem item = CustomerSubscriptionItem.builder()
                 .customerSubscription(subscription)
                 .service(planItem.getService())
-                .serviceName(planItem.getService().getName())
+                .serviceName(planItem.getDisplayName())
+                .type(planItem.getType())
                 .countPerCycle(planItem.getCountPerCycle())
+                .amountPerCycle(planItem.getAmountPerCycle())
                 .cycleUnit(planItem.getCycleUnit())
+                .allowRollover(planItem.isAllowRollover())
+                .rolloverCapAmount(planItem.getRolloverCapAmount())
                 .purchasedAt(subscription.getPurchasedAt())
                 .build();
         CustomerSubscriptionItem saved = customerSubscriptionItemRepository.save(item);
 
         subscriptionTransactionRepository.save(SubscriptionTransaction.builder()
                 .customerSubscriptionItem(saved)
-                .amount(saved.getRemainingCount())
-                .balanceAfter(saved.getRemainingCount())
+                .amount(saved.getRemainingValue())
+                .balanceAfter(saved.getRemainingValue())
                 .note("구독 구매")
                 .build());
 
         return saved;
     }
 
-    // 조회 시점에 지난 주기가 있으면 리필(이월 없이 초기화) 후 변화가 있으면 이력 남김
+    // 조회 시점에 지난 주기가 있으면 리필(횟수형은 항상 초기화, 금액형은 이월 설정에 따라) 후
+    // 변화가 있으면 이력 남김
     private void refillAndLog(CustomerSubscriptionItem item, OffsetDateTime subscriptionExpiresAt, OffsetDateTime now) {
-        int before = item.getRemainingCount();
+        int before = item.getRemainingValue();
         boolean refilled = item.refillIfDue(now, subscriptionExpiresAt);
         if (!refilled) {
             return;
         }
 
-        int delta = item.getRemainingCount() - before;
+        int delta = item.getRemainingValue() - before;
         if (delta == 0) {
             return;
         }
@@ -167,7 +236,7 @@ public class CustomerSubscriptionService {
         subscriptionTransactionRepository.save(SubscriptionTransaction.builder()
                 .customerSubscriptionItem(item)
                 .amount(delta)
-                .balanceAfter(item.getRemainingCount())
+                .balanceAfter(item.getRemainingValue())
                 .note("정기 리필")
                 .build());
     }

@@ -73,4 +73,10 @@ public class CustomerSubscription extends BaseTimeEntity {
         LocalDate today = OffsetDateTime.now().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
         return expiryDate.isBefore(today);
     }
+
+    // "회원권·구독 조정" 화면에서 직원이 직접 유효기간을 조정할 때 씀(연장/단축) — 회원권과 달리
+    // 구독은 무기한이 없어서 null 불가
+    public void updateExpiresAt(OffsetDateTime expiresAt) {
+        this.expiresAt = expiresAt;
+    }
 }

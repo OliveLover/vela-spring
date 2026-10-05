@@ -26,6 +26,7 @@ import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
 import com.olivelover.vela.domain.subscription.entity.CustomerSubscriptionItem;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionTransaction;
 import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionItemRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionTransactionRepository;
@@ -506,18 +507,21 @@ public class BookingService {
     }
 
     // 이 예약이 전에 사용했던 구독 항목(booking.subscriptionItemId/subscriptionDelta)이 있으면
-    // 그 반영분을 먼저 되돌림 — 회원권 되돌리기와 같은 '리버스 후 재적용' 패턴. 구독은 항상 1회
-    // 고정 차감이라 복구도 항상 +1(단, countPerCycle을 넘지 않게 restore() 내부에서 clamp)
+    // 그 반영분을 먼저 되돌림 — 회원권 되돌리기와 같은 '리버스 후 재적용' 패턴. 횟수형은 항상 1회
+    // 고정 차감이라 복구도 항상 +1, 금액형은 실제 차감됐던 금액(subscriptionDelta)만큼 복구
+    // (단, adjustRemaining() 내부에서 이번 주기 한도를 넘지 않게 clamp)
     private void reverseSubscriptionUsage(Booking booking) {
         if (booking.getSubscriptionItemId() == null || booking.getSubscriptionDelta() == 0) return;
         customerSubscriptionItemRepository.findById(booking.getSubscriptionItemId()).ifPresent(item -> {
-            item.restore();
-            logSubscriptionChange(item, booking, 1, "결제 수정으로 복구");
+            int restoreAmount = item.getType() == SubscriptionItemType.COUNT ? 1 : booking.getSubscriptionDelta();
+            item.adjustRemaining(restoreAmount);
+            logSubscriptionChange(item, booking, restoreAmount, "결제 수정으로 복구");
         });
     }
 
-    // 직원이 선택한 구독 항목을 검증하고 차감 — 회원권 횟수형과 같은 고정 1회 차감으로 남은
-    // 청구액 전부를 커버(항목은 특정 서비스에만 묶여 있어서 그 예약의 시술과 일치해야 함)
+    // 직원이 선택한 구독 항목을 검증하고 차감 — 회원권과 같은 패턴: 금액형은 남은 청구액과 잔액 중
+    // 작은 만큼만, 횟수형은 고정 1회 차감으로 남은 청구액 전부를 커버(항목은 특정 서비스에만
+    // 묶여 있어서 그 예약의 시술과 일치해야 함)
     private SubscriptionUsageResult applySubscriptionUsage(Customer customer, Booking booking, BookingItem item,
                                                              UUID requestedSubscriptionItemId, UUID previousSubscriptionItemId, int remainingDue) {
         if (requestedSubscriptionItemId == null || remainingDue <= 0) return SubscriptionUsageResult.NONE;
@@ -535,26 +539,37 @@ public class BookingService {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_EXPIRED);
         }
 
-        UUID bookingServiceId = item.getService() != null ? item.getService().getId() : null;
-        UUID subscriptionServiceId = subscriptionItem.getService() != null ? subscriptionItem.getService().getId() : null;
-        if (bookingServiceId == null || !bookingServiceId.equals(subscriptionServiceId)) {
-            throw new BusinessException(ErrorCode.SUBSCRIPTION_SERVICE_MISMATCH);
+        // 금액형(서비스 없음)은 회원권 금액형처럼 아무 시술에나 쓸 수 있어서 서비스 일치 검증을
+        // 건너뜀 — 횟수형만 특정 서비스에 묶여 있어서 예약 시술과 맞는지 확인
+        if (subscriptionItem.getService() != null) {
+            UUID bookingServiceId = item.getService() != null ? item.getService().getId() : null;
+            UUID subscriptionServiceId = subscriptionItem.getService().getId();
+            if (bookingServiceId == null || !bookingServiceId.equals(subscriptionServiceId)) {
+                throw new BusinessException(ErrorCode.SUBSCRIPTION_SERVICE_MISMATCH);
+            }
         }
 
         // 조회 때와 같은 지연 리필 — 결제 시점에 이미 다음 주기로 넘어가 있었다면 반영 후 검사
-        int beforeRefill = subscriptionItem.getRemainingCount();
+        int beforeRefill = subscriptionItem.getRemainingValue();
         boolean refilled = subscriptionItem.refillIfDue(OffsetDateTime.now(), subscriptionItem.getCustomerSubscription().getExpiresAt());
         if (refilled) {
-            logSubscriptionChange(subscriptionItem, null, subscriptionItem.getRemainingCount() - beforeRefill, "정기 리필");
+            logSubscriptionChange(subscriptionItem, null, subscriptionItem.getRemainingValue() - beforeRefill, "정기 리필");
         }
 
-        if (!isSameAsBefore && subscriptionItem.getRemainingCount() <= 0) {
+        if (!isSameAsBefore && subscriptionItem.getRemainingValue() <= 0) {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_NO_REMAINING);
         }
 
-        subscriptionItem.use();
-        logSubscriptionChange(subscriptionItem, booking, -1, "예약 결제에 사용");
-        return new SubscriptionUsageResult(subscriptionItem.getId(), remainingDue);
+        if (subscriptionItem.getType() == SubscriptionItemType.COUNT) {
+            subscriptionItem.adjustRemaining(-1);
+            logSubscriptionChange(subscriptionItem, booking, -1, "예약 결제에 사용");
+            return new SubscriptionUsageResult(subscriptionItem.getId(), remainingDue);
+        }
+
+        int amountCovered = Math.min(subscriptionItem.getRemainingValue(), remainingDue);
+        subscriptionItem.adjustRemaining(-amountCovered);
+        logSubscriptionChange(subscriptionItem, booking, -amountCovered, "예약 결제에 사용");
+        return new SubscriptionUsageResult(subscriptionItem.getId(), amountCovered);
     }
 
     // amount가 0이면 장부에 안 남김
@@ -564,7 +579,7 @@ public class BookingService {
                 .customerSubscriptionItem(item)
                 .booking(booking)
                 .amount(amount)
-                .balanceAfter(item.getRemainingCount())
+                .balanceAfter(item.getRemainingValue())
                 .note(note)
                 .build());
     }
