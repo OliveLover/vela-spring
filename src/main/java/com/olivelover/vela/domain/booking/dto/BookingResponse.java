@@ -57,7 +57,11 @@ public record BookingResponse(
         // "예약 이력" 화면 맨 끝 컬럼용(2026-10-06) — 담당자(shopUser, 시술 맡는 직원)와 달리
         // 이 예약을 실제로 시스템에 등록/수정한 사람. 기존 예약은 소급 기록이 없어 둘 다 null일 수 있음
         String createdByName,
-        String updatedByName
+        String updatedByName,
+        // "수납 이력" 화면용(2026-10-07) — 결제가 처리된 시각과 처리한 사람. updatedByName은 메모
+        // 수정 등으로도 바뀌어서 결제 처리자를 못 가리키므로 별도 필드로 분리
+        OffsetDateTime paidAt,
+        String paidByName
 ) {
     public static BookingResponse from(Booking booking, BookingItem item, Customer customer, ShopUser shopUser) {
         return from(booking, item, customer, shopUser, List.of());
@@ -96,7 +100,9 @@ public record BookingResponse(
                 booking.getSubscriptionDelta(),
                 booking.getCreditDelta(),
                 booking.getCreatedBy() != null ? booking.getCreatedBy().getUser().getName() : null,
-                booking.getUpdatedBy() != null ? booking.getUpdatedBy().getUser().getName() : null
+                booking.getUpdatedBy() != null ? booking.getUpdatedBy().getUser().getName() : null,
+                booking.getPaymentConfirmedAt() != null ? toLocalZone(booking.getPaymentConfirmedAt()) : null,
+                booking.getPaidBy() != null ? booking.getPaidBy().getUser().getName() : null
         );
     }
 

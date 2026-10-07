@@ -25,7 +25,8 @@ public record CustomerMembershipOverviewResponse(
         String paymentMethod,
         OffsetDateTime purchasedAt,
         OffsetDateTime expiresAt,
-        boolean isExpired
+        boolean isExpired,
+        String updatedByName
 ) {
     public static CustomerMembershipOverviewResponse from(CustomerMembership membership) {
         return new CustomerMembershipOverviewResponse(
@@ -45,7 +46,8 @@ public record CustomerMembershipOverviewResponse(
                 membership.getPaymentMethod() != null ? membership.getPaymentMethod().name() : null,
                 membership.getPurchasedAt(),
                 membership.getExpiresAt(),
-                membership.isExpired()
+                membership.isExpired(),
+                membership.getUpdatedBy() != null ? membership.getUpdatedBy().getUser().getName() : null
         );
     }
 }

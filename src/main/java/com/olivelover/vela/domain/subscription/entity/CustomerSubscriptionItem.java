@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.subscription.entity;
 
 import com.olivelover.vela.domain.service.entity.Service;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -69,6 +70,12 @@ public class CustomerSubscriptionItem extends BaseTimeEntity {
 
     @Column(name = "next_refill_at", nullable = false)
     private OffsetDateTime nextRefillAt;
+
+    // 남은 금액/횟수를 수동 조정했을 때 누가 고쳤는지 — 자동 리필(refillIfDue)/예약 사용(adjustRemaining)은
+    // 추적 안 함
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
 
     @Builder
     private CustomerSubscriptionItem(CustomerSubscription customerSubscription, Service service, String serviceName,
@@ -144,6 +151,10 @@ public class CustomerSubscriptionItem extends BaseTimeEntity {
         } else {
             this.remainingAmount = clamped;
         }
+    }
+
+    public void markUpdatedBy(ShopUser updatedBy) {
+        this.updatedBy = updatedBy;
     }
 
     private int clamp(int value, int min, int max) {

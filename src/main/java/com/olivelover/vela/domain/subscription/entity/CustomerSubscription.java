@@ -2,6 +2,7 @@ package com.olivelover.vela.domain.subscription.entity;
 
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -54,6 +55,11 @@ public class CustomerSubscription extends BaseTimeEntity {
     @Column(name = "expires_at", nullable = false)
     private OffsetDateTime expiresAt;
 
+    // 유효기간을 수동 조정했을 때 누가 고쳤는지(등록자는 범위 밖 — 구매 플로우는 액터를 안 받음)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
     private CustomerSubscription(Customer customer, SubscriptionPlan plan, String name, int pricePaid,
                                   PaymentMethod paymentMethod, OffsetDateTime expiresAt) {
@@ -78,5 +84,9 @@ public class CustomerSubscription extends BaseTimeEntity {
     // 구독은 무기한이 없어서 null 불가
     public void updateExpiresAt(OffsetDateTime expiresAt) {
         this.expiresAt = expiresAt;
+    }
+
+    public void markUpdatedBy(ShopUser updatedBy) {
+        this.updatedBy = updatedBy;
     }
 }

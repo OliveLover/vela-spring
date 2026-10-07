@@ -47,7 +47,7 @@ public class CustomerMembershipController {
             @Valid @RequestBody UpdateCustomerMembershipRequest request
     ) {
         CustomerMembershipOverviewResponse response =
-                customerMembershipService.adjust(principal.getShopId(), membershipId, request);
+                customerMembershipService.adjust(principal.getShopId(), membershipId, request, principal.getUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

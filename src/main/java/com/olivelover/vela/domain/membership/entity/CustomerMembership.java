@@ -3,6 +3,7 @@ package com.olivelover.vela.domain.membership.entity;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.service.entity.Service;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -74,6 +75,12 @@ public class CustomerMembership extends BaseTimeEntity {
     @Column(name = "expires_at")
     private OffsetDateTime expiresAt;
 
+    // 회원권 현황에서 만료일/잔여량을 수동 조정했을 때 누가 고쳤는지(등록자는 범위 밖 — 구매 플로우는
+    // 따로 액터를 안 받음). 예약 사용으로 인한 자동 차감(adjustRemaining)은 추적 안 함
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
     private CustomerMembership(Customer customer, MembershipPlan plan, String name, MembershipType type,
                                 Service service, Integer totalAmount, Integer totalCount, int pricePaid,
@@ -126,6 +133,10 @@ public class CustomerMembership extends BaseTimeEntity {
         } else {
             this.remainingCount = clamped;
         }
+    }
+
+    public void markUpdatedBy(ShopUser updatedBy) {
+        this.updatedBy = updatedBy;
     }
 
     public int getRemainingValue() {

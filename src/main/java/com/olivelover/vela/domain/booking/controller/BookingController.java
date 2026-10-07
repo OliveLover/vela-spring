@@ -63,6 +63,17 @@ public class BookingController {
                 .ok(ApiResponse.success(response));
     }
 
+    // "수납 이력" 페이지용 — 결제 확인을 한 번이라도 누른 예약만 전부 반환(결제 처리 시점 최근순)
+    @GetMapping("/payment-history")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<List<BookingResponse>>> listPaymentHistory(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        List<BookingResponse> response = bookingService.listPaymentHistoryForShop(principal.getShopId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
     @PatchMapping("/{bookingId}")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
     public ResponseEntity<ApiResponse<BookingResponse>> update(

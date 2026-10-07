@@ -101,6 +101,12 @@ public class Booking extends BaseTimeEntity {
     @JoinColumn(name = "updated_by_shop_user_id")
     private ShopUser updatedBy;
 
+    // "수납 이력" 화면용(2026-10-07) — updatedBy는 메모 수정 등으로도 덮어써져서 결제 처리자를
+    // 못 가리키므로 분리. processPayment()에서만 채워지고, 결제 확인을 되돌리면(resetPaymentConfirmation) null로 비움
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "paid_by_shop_user_id")
+    private ShopUser paidBy;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
                      OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy) {
@@ -156,6 +162,7 @@ public class Booking extends BaseTimeEntity {
         this.note = note;
         this.paymentConfirmedAt = OffsetDateTime.now();
         this.updatedBy = updatedBy;
+        this.paidBy = updatedBy;
     }
 
     // 결제 정보 모달의 '결제 삭제'로 결제 내역을 전부 지울 때 씀 — "예약 상태로 돌아갑니다"라고
@@ -175,6 +182,7 @@ public class Booking extends BaseTimeEntity {
         this.paymentStatus = paymentStatus;
         this.note = note;
         this.paymentConfirmedAt = null;
+        this.paidBy = null;
         if (this.status == BookingStatus.IN_PROGRESS) {
             this.status = BookingStatus.CONFIRMED;
         }

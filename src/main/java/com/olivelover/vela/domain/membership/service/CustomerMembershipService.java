@@ -15,6 +15,8 @@ import com.olivelover.vela.domain.membership.entity.MembershipTransaction;
 import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ public class CustomerMembershipService {
     private final MembershipTransactionRepository membershipTransactionRepository;
     private final CustomerRepository customerRepository;
     private final MembershipPlanRepository membershipPlanRepository;
+    private final ShopUserRepository shopUserRepository;
 
     public CustomerMembershipResponse purchase(UUID shopId, UUID customerId, PurchaseMembershipRequest request) {
         Customer customer = customerRepository.findById(customerId)
@@ -111,14 +114,16 @@ public class CustomerMembershipService {
     // "회원권·구독 조정" 화면에서 유효기간 + 남은 금액/횟수를 직접 조정 — 이름/가격/충전량 등
     // 나머지 스냅샷 필드는 안 건드림. 남은 값이 바뀌면 다른 조정과 똑같이 membership_transactions에
     // 기록을 남겨서 장부에서 추적 가능하게 함
-    public CustomerMembershipOverviewResponse adjust(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request) {
+    public CustomerMembershipOverviewResponse adjust(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request, UUID actorUserId) {
         CustomerMembership membership = customerMembershipRepository.findById(membershipId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND));
         if (!membership.getCustomer().getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
         }
 
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
         membership.updateExpiresAt(request.expiresAt());
+        membership.markUpdatedBy(actor);
 
         if (request.remainingValue() != null) {
             int before = membership.getRemainingValue();

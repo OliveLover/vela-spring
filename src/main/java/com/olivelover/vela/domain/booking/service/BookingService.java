@@ -180,6 +180,30 @@ public class BookingService {
                 .toList();
     }
 
+    // "수납 이력" 페이지용 — 결제 확인을 한 번이라도 누른 예약만, 결제 처리 시점 최근순. 결제수단
+    // 내역(payments)도 같이 보여줘야 해서 listAllForShop과 달리 BookingPayment도 배치 조회함
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listPaymentHistoryForShop(UUID shopId) {
+        List<Booking> bookings = bookingRepository.findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId);
+        if (bookings.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
+        Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(bookingIds).stream()
+                .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+        Map<UUID, List<BookingPayment>> paymentsByBookingId = bookingPaymentRepository.findByBookingIdInOrderByCreatedAtAsc(bookingIds).stream()
+                .collect(Collectors.groupingBy(p -> p.getBooking().getId()));
+
+        return bookings.stream()
+                .map(b -> {
+                    BookingItem item = itemByBookingId.get(b.getId());
+                    List<BookingPayment> payments = paymentsByBookingId.getOrDefault(b.getId(), List.of());
+                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser(), payments);
+                })
+                .toList();
+    }
+
     // 고객 상세/수납 화면에서 이 고객의 예약 이력을 조회할 때 씀 (미수금 수납 대상 찾기 등)
     @Transactional(readOnly = true)
     public List<BookingResponse> listBookingsByCustomer(UUID shopId, UUID customerId) {

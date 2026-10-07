@@ -21,6 +21,8 @@ import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionRe
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanItemRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionTransactionRepository;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +48,7 @@ public class CustomerSubscriptionService {
     private final CustomerRepository customerRepository;
     private final SubscriptionPlanRepository subscriptionPlanRepository;
     private final SubscriptionPlanItemRepository subscriptionPlanItemRepository;
+    private final ShopUserRepository shopUserRepository;
 
     public CustomerSubscriptionResponse purchase(UUID shopId, UUID customerId, PurchaseSubscriptionRequest request) {
         Customer customer = customerRepository.findById(customerId)
@@ -141,14 +144,16 @@ public class CustomerSubscriptionService {
 
     // "회원권·구독 조정" 화면에서 구독의 유효기간을 직접 조정 — 이름/가격 등 나머지 스냅샷
     // 필드는 안 건드림. 회원권과 달리 구독엔 무기한이 없어서 expiresAt은 항상 값이 있어야 함
-    public CustomerSubscriptionResponse updateExpiry(UUID shopId, UUID subscriptionId, UpdateCustomerSubscriptionRequest request) {
+    public CustomerSubscriptionResponse updateExpiry(UUID shopId, UUID subscriptionId, UpdateCustomerSubscriptionRequest request, UUID actorUserId) {
         CustomerSubscription subscription = customerSubscriptionRepository.findById(subscriptionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND));
         if (!subscription.getCustomer().getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
         subscription.updateExpiresAt(request.expiresAt());
+        subscription.markUpdatedBy(actor);
 
         List<CustomerSubscriptionItem> items = customerSubscriptionItemRepository
                 .findByCustomerSubscriptionId(subscriptionId);
@@ -157,15 +162,17 @@ public class CustomerSubscriptionService {
 
     // "회원권·구독 조정" 화면에서 구독 항목 하나의 남은 금액/횟수를 직접 조정 — 회원권 조정과
     // 같은 패턴으로 변화가 있으면 subscription_transactions에 기록을 남김
-    public CustomerSubscriptionItemResponse adjustItemRemaining(UUID shopId, UUID itemId, UpdateCustomerSubscriptionItemRequest request) {
+    public CustomerSubscriptionItemResponse adjustItemRemaining(UUID shopId, UUID itemId, UpdateCustomerSubscriptionItemRequest request, UUID actorUserId) {
         CustomerSubscriptionItem item = customerSubscriptionItemRepository.findById(itemId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND));
         if (!item.getCustomerSubscription().getCustomer().getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
         }
 
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
         int before = item.getRemainingValue();
         item.setRemainingValue(request.remainingValue());
+        item.markUpdatedBy(actor);
         int delta = item.getRemainingValue() - before;
         if (delta != 0) {
             subscriptionTransactionRepository.save(SubscriptionTransaction.builder()

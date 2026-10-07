@@ -50,7 +50,7 @@ public class CustomerSubscriptionController {
             @Valid @RequestBody UpdateCustomerSubscriptionRequest request
     ) {
         CustomerSubscriptionResponse response =
-                customerSubscriptionService.updateExpiry(principal.getShopId(), subscriptionId, request);
+                customerSubscriptionService.updateExpiry(principal.getShopId(), subscriptionId, request, principal.getUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -62,7 +62,7 @@ public class CustomerSubscriptionController {
             @Valid @RequestBody UpdateCustomerSubscriptionItemRequest request
     ) {
         CustomerSubscriptionItemResponse response =
-                customerSubscriptionService.adjustItemRemaining(principal.getShopId(), itemId, request);
+                customerSubscriptionService.adjustItemRemaining(principal.getShopId(), itemId, request, principal.getUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

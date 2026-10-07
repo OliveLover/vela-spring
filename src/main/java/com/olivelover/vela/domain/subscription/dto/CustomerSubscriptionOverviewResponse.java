@@ -33,8 +33,17 @@ public record CustomerSubscriptionOverviewResponse(
         String paymentMethod,
         OffsetDateTime purchasedAt,
         OffsetDateTime expiresAt,
-        boolean isExpired
+        boolean isExpired,
+        String updatedByName
 ) {
+    // 만료일(구독 단위)과 남은 금액/횟수(항목 단위) 조정이 서로 다른 엔티티에서 일어나서, 한 줄로
+    // 평탄화된 이 응답에선 둘 중 더 최근에 바뀐 쪽의 수정자를 보여줌
+    private static String resolveLatestUpdatedByName(CustomerSubscription subscription, CustomerSubscriptionItem item) {
+        boolean subscriptionIsLatest = !item.getUpdatedAt().isAfter(subscription.getUpdatedAt());
+        var latest = subscriptionIsLatest ? subscription.getUpdatedBy() : item.getUpdatedBy();
+        return latest != null ? latest.getUser().getName() : null;
+    }
+
     public static CustomerSubscriptionOverviewResponse from(CustomerSubscription subscription, CustomerSubscriptionItem item) {
         return new CustomerSubscriptionOverviewResponse(
                 subscription.getId(),
@@ -58,7 +67,8 @@ public record CustomerSubscriptionOverviewResponse(
                 subscription.getPaymentMethod() != null ? subscription.getPaymentMethod().name() : null,
                 subscription.getPurchasedAt(),
                 subscription.getExpiresAt(),
-                subscription.isExpired()
+                subscription.isExpired(),
+                resolveLatestUpdatedByName(subscription, item)
         );
     }
 }

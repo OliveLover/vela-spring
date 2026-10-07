@@ -38,4 +38,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     // "서비스 이력" 페이지용 — 매장 전체 예약(취소/노쇼 포함 전부, 최근순). 날짜 범위 제한 없이
     // 전체를 내려주고 검색/필터/페이지네이션은 회원권/구독 현황 페이지와 같은 방식으로 프론트에서 처리
     List<Booking> findByShopIdOrderByStartsAtDesc(UUID shopId);
+
+    // "수납 이력" 페이지용 — 결제 확인을 한 번이라도 누른(0원이어도) 예약만, 결제 처리 시점 최근순
+    List<Booking> findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(UUID shopId);
 }
