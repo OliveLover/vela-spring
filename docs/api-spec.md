@@ -558,7 +558,7 @@ Response `200`은 `POST /staff`와 동일한 형태.
 
 ---
 
-## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
+## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
 
 역할 구분 없이 `OWNER`, `MANAGER`, `STAFF` 전체가 모든 예약을 조회/생성/수정/삭제 가능.
 
@@ -628,8 +628,12 @@ Response `200`은 `POST /staff`와 동일한 형태.
     "booking_id": "uuid",
     "customer_id": "uuid",
     "customer_name": "김민지",
+    "customer_phone": "010-1234-5678",
+    "customer_birth_date": "1990-05-01",
+    "customer_gender": "FEMALE",
     "shop_user_id": "uuid",
     "staff_name": "김매니저",
+    "staff_role": "MANAGER",
     "service_id": "uuid",
     "service_name": "커트",
     "date": "2026-05-27",
@@ -646,12 +650,24 @@ Response `200`은 `POST /staff`와 동일한 형태.
     "membership_amount": 0,
     "subscription_item_id": null,
     "subscription_amount": 0,
-    "credit_delta": 0
+    "credit_delta": 0,
+    "created_by_name": "테스트사장",
+    "updated_by_name": "테스트사장"
   }
 ]
 ```
 `status`는 `confirmed` / `in_progress` / `paid` / `unpaid` / `cancelled` / `noshow` 중 하나 (변경 4, 4-1 참고).
-`shop_user_id`/`staff_name`은 담당자 미지정 예약이면 `null`.
+`shop_user_id`/`staff_name`/`staff_role`은 담당자 미지정 예약이면 `null`.
+`customer_phone`/`customer_birth_date`/`customer_gender`(2026-10-06 추가)는 "예약 이력" 화면에서
+동명이인을 구별하는 용도 — `customer_phone`은 고객 필수값이라 항상 있고, 나머지 둘은 고객 선택
+입력이라 `null`일 수 있음. `staff_role`(2026-10-06 추가)은 담당자 이름 앞에 직급(OWNER/MANAGER/
+STAFF) 배지를 붙이는 용도.
+`created_by_name`/`updated_by_name`(2026-10-06 추가)은 이 예약을 **실제로 시스템에 등록/수정한
+사람** — `shop_user_id`/`staff_name`(담당자, 시술을 맡는 직원)과는 다른 개념으로, 그 시점에 로그인해서
+API를 호출한 사람(`bookings.created_by_shop_user_id`/`updated_by_shop_user_id`, V14 마이그레이션).
+예약 생성 시 둘 다 생성자로 채워지고, 이후 `PATCH /bookings/{id}` 또는 `POST /bookings/{id}/payments`를
+호출할 때마다 `updated_by_name`만 그 호출자로 갱신됨. 마이그레이션 이전 예약은 소급 기록이 없어서
+둘 다 `null`.
 `membership_id`/`membership_amount`(2026-10-02 추가)는 이 예약이 현재 사용 중인 회원권과 그게 커버한
 금액(money 단위, 횟수형도 money로 환산된 값) — `booking_payments`엔 안 남는 회원권 차감을 결제 모달
 재조회 시 다시 보여주고(기존 카드/현금 내역처럼 한 줄로) 삭제(=리버스)도 가능하게 하려고 노출함.
@@ -667,6 +683,16 @@ Response `200`은 `POST /staff`와 동일한 형태.
 (음수면 적립이라 복원할 "쓴 줄"이 없으므로 복원 안 함).
 `payments`는 결제 내역(`payment_id`/`method`/`amount`/`paid_at`) 배열 — N+1 쿼리를 피하려고 **목록 조회에서는
 항상 빈 배열**이고, 생성/수정/`POST /payments` 같은 단건 응답에서만 실제로 채워집니다.
+
+### `GET /bookings/history` — `OWNER`, `MANAGER` — 신규 (2026-10-06)
+
+**매장 전체** 예약을 날짜 범위 없이 전부 반환(취소/노쇼 포함, 최근순) — 프론트 "예약 이력"
+페이지용("서비스 이력"이라는 이름으로 먼저 만들었다가, 취소/노쇼까지 포함된 예약 생명주기 전체를
+보여주는 화면이라 "예약 이력"으로 다시 정리함, 2026-10-06). 응답 형태는 위 `GET /bookings`와
+완전히 동일한 `BookingResponse` 배열(`payments`는 여기서도 항상 빈 배열). 회원권/구독 현황
+(`GET /memberships`, `GET /subscriptions`)과 같은 패턴으로 날짜 필터 없이 통째로 내려주고
+검색/상태 필터/페이지네이션은 프론트에서 처리. STAFF는 권한 없음(예약 생성/조회는 되지만 전체
+이력 조회는 OWNER/MANAGER만 — 서비스 관리가 STAFF 메뉴에 없는 것과 같은 기준).
 
 ### `POST /bookings` — `OWNER`, `MANAGER`, `STAFF`
 ```json
@@ -1294,6 +1320,7 @@ Response `201`
 | staff 목록 조회(`GET /staff`) | R | R | ✕ |
 | staff 예약담당자용 조회(`GET /staff/bookable`) | R | R | R |
 | booking (생성/조회/수정/삭제) | RW | RW | RW |
+| booking 매장 전체 이력(`GET /bookings/history`) | R | R | ✕ |
 | membership 상품 관리(`membership-plans` 생성/수정/삭제) | RW | RW | R |
 | membership 고객 구매/조회 | RW | RW | RW |
 | membership 매장 전체 현황 조회(`GET /memberships`) | R | R | R |
@@ -1363,6 +1390,7 @@ PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨]
 DELETE /staff/{id}                           OWNER, MANAGER  [구현됨]
 
 GET    /bookings                             all             [구현됨]
+GET    /bookings/history                     OWNER, MANAGER  [구현됨]
 POST   /bookings                             all             [구현됨]
 PATCH  /bookings/{id}                        all             [구현됨]
 DELETE /bookings/{id}                        all             [구현됨]
@@ -1379,7 +1407,7 @@ GET    /revenues/summary                     OWNER, MANAGER  [미구현]
 GET    /dashboard                            all             [미구현]
 ```
 
-구현 44 / 미구현 12, 총 56개.
+구현 45 / 미구현 12, 총 57개.
 (Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
 Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고. 2026-10-02: 크레딧 장부
@@ -1390,4 +1418,11 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 (엔드포인트 추가 없이 기존 구독 상품/구매 API의 요청·응답 필드만 확장).
 2026-10-05: 회원권 조정(`PATCH /memberships/{id}`)에 `remaining_value` 추가(기존 엔드포인트 필드
 확장, 신규 엔드포인트 아님) + 구독 조정 `PATCH /subscriptions/{id}`·`PATCH /subscriptions/items/{id}`
-2개 엔드포인트 신규 추가, 고객 상세 모달에 "회원권"/"정기구독" 탭으로 프론트 연동 완료.)
+2개 엔드포인트 신규 추가, 고객 상세 모달에 "회원권"/"정기구독" 탭으로 프론트 연동 완료.
+2026-10-06: 매장 전체 "예약 이력" 조회 `GET /bookings/history` 1개 엔드포인트 추가(처음엔 "서비스
+이력"으로 설계했다가 취소/노쇼까지 포함하는 예약 생명주기 전체를 보여주는 화면이라 "예약 이력"으로
+재정리), 사이드바 "예약" 메뉴를 "예약 관리"/"예약 이력" 하위메뉴를 가진 상위메뉴로 재구성(서비스
+메뉴는 원래 플랫 구조로 유지). 이어서 같은 날 `BookingResponse`에 `customer_phone`/
+`customer_birth_date`/`customer_gender`/`staff_role`/`created_by_name`/`updated_by_name` 필드 추가
+(엔드포인트 추가 없이 기존 `GET /bookings`·`GET /bookings/history`·예약 생성/수정/결제 응답 전부에
+반영, V14 마이그레이션으로 `bookings.created_by_shop_user_id`/`updated_by_shop_user_id` 추가).)

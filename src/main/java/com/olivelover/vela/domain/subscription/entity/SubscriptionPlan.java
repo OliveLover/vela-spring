@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.subscription.entity;
 
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -43,21 +44,32 @@ public class SubscriptionPlan extends BaseTimeEntity {
     @Column(name = "is_deleted", nullable = false)
     private boolean isDeleted;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_shop_user_id")
+    private ShopUser createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
-    private SubscriptionPlan(Shop shop, String name, int price, int durationMonths) {
+    private SubscriptionPlan(Shop shop, String name, int price, int durationMonths, ShopUser createdBy) {
         this.shop = shop;
         this.name = name;
         this.price = price;
         this.durationMonths = durationMonths;
         this.isActive = true;
         this.isDeleted = false;
+        this.createdBy = createdBy;
+        this.updatedBy = createdBy;
     }
 
-    public void update(String name, int price, int durationMonths, boolean isActive) {
+    public void update(String name, int price, int durationMonths, boolean isActive, ShopUser updatedBy) {
         this.name = name;
         this.price = price;
         this.durationMonths = durationMonths;
         this.isActive = isActive;
+        this.updatedBy = updatedBy;
     }
 
     // 이미 판매된 구독(customer_subscriptions)엔 스냅샷이 남아있어 이력은 보존됨

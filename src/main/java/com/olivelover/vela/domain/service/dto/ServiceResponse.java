@@ -11,7 +11,9 @@ public record ServiceResponse(
         int price,
         int durationMinutes,
         boolean isActive,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String createdByName,
+        String updatedByName
 ) {
     public static ServiceResponse from(Service service) {
         return new ServiceResponse(
@@ -20,7 +22,9 @@ public record ServiceResponse(
                 service.getPrice(),
                 service.getDurationMinutes(),
                 service.isActive(),
-                service.getCreatedAt()
+                service.getCreatedAt(),
+                service.getCreatedBy() != null ? service.getCreatedBy().getUser().getName() : null,
+                service.getUpdatedBy() != null ? service.getUpdatedBy().getUser().getName() : null
         );
     }
 }

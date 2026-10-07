@@ -5,6 +5,10 @@ import com.olivelover.vela.domain.booking.entity.BookingItem;
 import com.olivelover.vela.domain.booking.entity.BookingPayment;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
+import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.customer.entity.Gender;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
+import com.olivelover.vela.domain.user.entity.Role;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -17,8 +21,16 @@ public record BookingResponse(
         UUID bookingId,
         UUID customerId,
         String customerName,
+        // "예약 이력" 화면에서 동명이인을 구별하는 용도로 추가(2026-10-06) — phone은 고객 필수값이라
+        // 항상 있고, birthDate/gender는 고객 선택 입력이라 null일 수 있음
+        String customerPhone,
+        LocalDate customerBirthDate,
+        Gender customerGender,
         UUID shopUserId,
         String staffName,
+        // 담당자 이름 앞에 직급(OWNER/MANAGER/STAFF) 배지를 붙이는 용도로 추가(2026-10-06) —
+        // shopUser가 없으면(담당자 미지정) null
+        Role staffRole,
         UUID serviceId,
         String serviceName,
         LocalDate date,
@@ -41,23 +53,31 @@ public record BookingResponse(
         int subscriptionAmount,
         // 이 예약이 고객 선결제 크레딧에 끼친 순영향(양수=소비) — 같은 이유로 노출. 결제 모달을
         // 다시 열었을 때 '선결제 차감'도 회원권처럼 한 줄로 복원해서 보여주고 삭제 가능하게 함
-        int creditDelta
+        int creditDelta,
+        // "예약 이력" 화면 맨 끝 컬럼용(2026-10-06) — 담당자(shopUser, 시술 맡는 직원)와 달리
+        // 이 예약을 실제로 시스템에 등록/수정한 사람. 기존 예약은 소급 기록이 없어 둘 다 null일 수 있음
+        String createdByName,
+        String updatedByName
 ) {
-    public static BookingResponse from(Booking booking, BookingItem item, String customerName, String staffName) {
-        return from(booking, item, customerName, staffName, List.of());
+    public static BookingResponse from(Booking booking, BookingItem item, Customer customer, ShopUser shopUser) {
+        return from(booking, item, customer, shopUser, List.of());
     }
 
     public static BookingResponse from(
-            Booking booking, BookingItem item, String customerName, String staffName, List<BookingPayment> payments
+            Booking booking, BookingItem item, Customer customer, ShopUser shopUser, List<BookingPayment> payments
     ) {
         OffsetDateTime localStartsAt = toLocalZone(booking.getStartsAt());
         OffsetDateTime localEndsAt = toLocalZone(booking.getEndsAt());
         return new BookingResponse(
                 booking.getId(),
-                booking.getCustomer().getId(),
-                customerName,
-                booking.getShopUser() != null ? booking.getShopUser().getId() : null,
-                staffName,
+                customer.getId(),
+                customer.getName(),
+                customer.getPhone(),
+                customer.getBirthDate(),
+                customer.getGender(),
+                shopUser != null ? shopUser.getId() : null,
+                shopUser != null ? shopUser.getUser().getName() : null,
+                shopUser != null ? shopUser.getRole() : null,
                 item.getService() != null ? item.getService().getId() : null,
                 item.getName(),
                 localStartsAt.toLocalDate(),
@@ -74,7 +94,9 @@ public record BookingResponse(
                 booking.getMembershipDelta(),
                 booking.getSubscriptionItemId(),
                 booking.getSubscriptionDelta(),
-                booking.getCreditDelta()
+                booking.getCreditDelta(),
+                booking.getCreatedBy() != null ? booking.getCreatedBy().getUser().getName() : null,
+                booking.getUpdatedBy() != null ? booking.getUpdatedBy().getUser().getName() : null
         );
     }
 

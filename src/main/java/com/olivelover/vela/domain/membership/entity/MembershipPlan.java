@@ -2,6 +2,7 @@ package com.olivelover.vela.domain.membership.entity;
 
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -58,9 +59,17 @@ public class MembershipPlan extends BaseTimeEntity {
     @Column(name = "is_deleted", nullable = false)
     private boolean isDeleted;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_shop_user_id")
+    private ShopUser createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
     private MembershipPlan(Shop shop, String name, MembershipType type, Service service, int price,
-                            Integer grantedAmount, Integer grantedCount, Integer validDays) {
+                            Integer grantedAmount, Integer grantedCount, Integer validDays, ShopUser createdBy) {
         this.shop = shop;
         this.name = name;
         this.type = type;
@@ -71,10 +80,12 @@ public class MembershipPlan extends BaseTimeEntity {
         this.validDays = validDays;
         this.isActive = true;
         this.isDeleted = false;
+        this.createdBy = createdBy;
+        this.updatedBy = createdBy;
     }
 
     public void update(String name, Service service, int price, Integer grantedAmount, Integer grantedCount,
-                        Integer validDays, boolean isActive) {
+                        Integer validDays, boolean isActive, ShopUser updatedBy) {
         this.name = name;
         this.service = service;
         this.price = price;
@@ -82,6 +93,7 @@ public class MembershipPlan extends BaseTimeEntity {
         this.grantedCount = grantedCount;
         this.validDays = validDays;
         this.isActive = isActive;
+        this.updatedBy = updatedBy;
     }
 
     // 이미 판매된 회원권(customer_memberships)엔 스냅샷이 남아있어 이력은 보존됨

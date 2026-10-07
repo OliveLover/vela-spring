@@ -6,7 +6,9 @@ import com.olivelover.vela.domain.service.dto.UpdateServiceRequest;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -23,16 +25,19 @@ public class ServiceService {
 
     private final ServiceRepository serviceRepository;
     private final ShopRepository shopRepository;
+    private final ShopUserRepository shopUserRepository;
 
-    public ServiceResponse createService(UUID shopId, CreateServiceRequest request) {
+    public ServiceResponse createService(UUID shopId, CreateServiceRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         Service service = Service.builder()
                 .shop(shop)
                 .name(request.name())
                 .price(request.price())
                 .durationMinutes(request.durationMinutes())
+                .createdBy(actor)
                 .build();
         serviceRepository.save(service);
 
@@ -46,10 +51,11 @@ public class ServiceService {
                 .toList();
     }
 
-    public ServiceResponse updateService(UUID shopId, UUID serviceId, UpdateServiceRequest request) {
+    public ServiceResponse updateService(UUID shopId, UUID serviceId, UpdateServiceRequest request, UUID actorUserId) {
         Service service = findOwnedService(shopId, serviceId);
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
-        service.update(request.name(), request.price(), request.durationMinutes(), request.isActive());
+        service.update(request.name(), request.price(), request.durationMinutes(), request.isActive(), actor);
 
         return ServiceResponse.from(service);
     }

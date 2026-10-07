@@ -14,7 +14,9 @@ public record StaffResponse(
         String phone,
         Role role,
         boolean isActive,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String createdByName,
+        String updatedByName
 ) {
     public static StaffResponse from(ShopUser shopUser) {
         return new StaffResponse(
@@ -25,7 +27,9 @@ public record StaffResponse(
                 shopUser.getUser().getPhone(),
                 shopUser.getRole(),
                 shopUser.isActive(),
-                shopUser.getCreatedAt()
+                shopUser.getCreatedAt(),
+                shopUser.getCreatedBy() != null ? shopUser.getCreatedBy().getUser().getName() : null,
+                shopUser.getUpdatedBy() != null ? shopUser.getUpdatedBy().getUser().getName() : null
         );
     }
 }

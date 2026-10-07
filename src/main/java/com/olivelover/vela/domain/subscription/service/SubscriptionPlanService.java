@@ -3,7 +3,9 @@ package com.olivelover.vela.domain.subscription.service;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.subscription.dto.CreateSubscriptionPlanRequest;
 import com.olivelover.vela.domain.subscription.dto.SubscriptionPlanItemRequest;
 import com.olivelover.vela.domain.subscription.dto.SubscriptionPlanResponse;
@@ -33,16 +35,19 @@ public class SubscriptionPlanService {
     private final SubscriptionPlanItemRepository subscriptionPlanItemRepository;
     private final ShopRepository shopRepository;
     private final ServiceRepository serviceRepository;
+    private final ShopUserRepository shopUserRepository;
 
-    public SubscriptionPlanResponse createPlan(UUID shopId, CreateSubscriptionPlanRequest request) {
+    public SubscriptionPlanResponse createPlan(UUID shopId, CreateSubscriptionPlanRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         SubscriptionPlan plan = SubscriptionPlan.builder()
                 .shop(shop)
                 .name(request.name())
                 .price(request.price())
                 .durationMonths(request.durationMonths())
+                .createdBy(actor)
                 .build();
         subscriptionPlanRepository.save(plan);
 
@@ -65,9 +70,10 @@ public class SubscriptionPlanService {
                 .toList();
     }
 
-    public SubscriptionPlanResponse updatePlan(UUID shopId, UUID planId, UpdateSubscriptionPlanRequest request) {
+    public SubscriptionPlanResponse updatePlan(UUID shopId, UUID planId, UpdateSubscriptionPlanRequest request, UUID actorUserId) {
         SubscriptionPlan plan = findOwnedPlan(shopId, planId);
-        plan.update(request.name(), request.price(), request.durationMonths(), request.isActive());
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        plan.update(request.name(), request.price(), request.durationMonths(), request.isActive(), actor);
 
         subscriptionPlanItemRepository.deleteBySubscriptionPlanId(planId);
         List<SubscriptionPlanItem> items = createItems(shopId, plan, request.items());

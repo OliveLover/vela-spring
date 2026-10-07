@@ -46,7 +46,7 @@ public class CustomerController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateCustomerRequest request
     ) {
-        CustomerResponse response = customerService.createCustomer(principal.getShopId(), request);
+        CustomerResponse response = customerService.createCustomer(principal.getShopId(), request, principal.getUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -69,7 +69,7 @@ public class CustomerController {
             @PathVariable UUID customerId,
             @Valid @RequestBody UpdateCustomerRequest request
     ) {
-        CustomerResponse response = customerService.updateCustomer(principal.getShopId(), customerId, request);
+        CustomerResponse response = customerService.updateCustomer(principal.getShopId(), customerId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -81,7 +81,7 @@ public class CustomerController {
             @PathVariable UUID customerId,
             @RequestBody BlacklistCustomerRequest request
     ) {
-        CustomerResponse response = customerService.updateBlacklist(principal.getShopId(), customerId, request);
+        CustomerResponse response = customerService.updateBlacklist(principal.getShopId(), customerId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

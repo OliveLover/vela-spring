@@ -90,9 +90,20 @@ public class Booking extends BaseTimeEntity {
     @Column(name = "subscription_delta", nullable = false)
     private int subscriptionDelta;
 
+    // "예약 이력" 화면의 접수자/변경자 컬럼용(2026-10-06). shopUser(담당자, 시술을 맡는 직원)와는
+    // 다른 개념 — 이건 그 시점에 로그인해서 API를 호출한 사람. 기존 예약엔 소급 적용 안 해서 둘 다
+    // null일 수 있음
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_shop_user_id")
+    private ShopUser createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
-                     OffsetDateTime endsAt, int totalAmount, String note) {
+                     OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy) {
         this.shop = shop;
         this.customer = customer;
         this.shopUser = shopUser;
@@ -105,10 +116,12 @@ public class Booking extends BaseTimeEntity {
         this.paidAmount = 0;
         this.unpaidAmount = totalAmount;
         this.paymentStatus = PaymentStatus.UNPAID;
+        this.createdBy = createdBy;
+        this.updatedBy = createdBy;
     }
 
     public void update(ShopUser shopUser, OffsetDateTime startsAt, OffsetDateTime endsAt, BookingStatus status,
-                        PaymentStatus paymentStatus, int totalAmount, int paidAmount, String note) {
+                        PaymentStatus paymentStatus, int totalAmount, int paidAmount, String note, ShopUser updatedBy) {
         this.shopUser = shopUser;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
@@ -119,6 +132,7 @@ public class Booking extends BaseTimeEntity {
         this.unpaidAmount = Math.max(totalAmount - this.discountAmount - paidAmount - Math.max(this.creditDelta, 0)
                 - Math.max(this.membershipDelta, 0) - Math.max(this.subscriptionDelta, 0), 0);
         this.note = note;
+        this.updatedBy = updatedBy;
     }
 
     // 결제 처리 전용 — 일정/담당자/예약상태(취소·노쇼 등)는 건드리지 않고 금액·결제상태·메모만 갱신
@@ -127,7 +141,7 @@ public class Booking extends BaseTimeEntity {
     // subscriptionDelta는 회원권/구독 사용이 커버한 금액 — unpaidAmount는 이 세 소비분까지 합쳐서 계산
     public void processPayment(int totalAmount, int discountAmount, int paidAmount, int creditDelta,
                                 UUID membershipId, int membershipDelta, UUID subscriptionItemId, int subscriptionDelta,
-                                PaymentStatus paymentStatus, String note) {
+                                PaymentStatus paymentStatus, String note, ShopUser updatedBy) {
         this.totalAmount = totalAmount;
         this.discountAmount = discountAmount;
         this.paidAmount = paidAmount;
@@ -141,13 +155,14 @@ public class Booking extends BaseTimeEntity {
         this.paymentStatus = paymentStatus;
         this.note = note;
         this.paymentConfirmedAt = OffsetDateTime.now();
+        this.updatedBy = updatedBy;
     }
 
     // 결제 정보 모달의 '결제 삭제'로 결제 내역을 전부 지울 때 씀 — "예약 상태로 돌아갑니다"라고
     // 안내하는 동작이라, '결제 확인을 한 번이라도 눌렀다'는 표시(paymentConfirmedAt)뿐 아니라
     // 시술중 상태였다면 그것도 예약(CONFIRMED)으로 같이 되돌림(취소·노쇼는 안 건드림). 크레딧/회원권/
     // 구독 잔액에 끼쳤던 영향은 호출 전에 BookingService가 이미 되돌려놨으므로 여기선 0으로 리셋만 함
-    public void resetPaymentConfirmation(int totalAmount, int discountAmount, int paidAmount, PaymentStatus paymentStatus, String note) {
+    public void resetPaymentConfirmation(int totalAmount, int discountAmount, int paidAmount, PaymentStatus paymentStatus, String note, ShopUser updatedBy) {
         this.totalAmount = totalAmount;
         this.discountAmount = discountAmount;
         this.paidAmount = paidAmount;
@@ -163,5 +178,6 @@ public class Booking extends BaseTimeEntity {
         if (this.status == BookingStatus.IN_PROGRESS) {
             this.status = BookingStatus.CONFIRMED;
         }
+        this.updatedBy = updatedBy;
     }
 }

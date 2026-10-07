@@ -13,7 +13,9 @@ import com.olivelover.vela.domain.customer.entity.CreditTransaction;
 import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -31,14 +33,16 @@ public class CustomerService {
     private final CustomerRepository customerRepository;
     private final CreditTransactionRepository creditTransactionRepository;
     private final ShopRepository shopRepository;
+    private final ShopUserRepository shopUserRepository;
 
-    public CustomerResponse createCustomer(UUID shopId, CreateCustomerRequest request) {
+    public CustomerResponse createCustomer(UUID shopId, CreateCustomerRequest request, UUID actorUserId) {
         if (customerRepository.existsByShopIdAndPhone(shopId, request.phone())) {
             throw new BusinessException(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         Customer customer = Customer.builder()
                 .shop(shop)
@@ -47,6 +51,7 @@ public class CustomerService {
                 .memo(request.memo())
                 .birthDate(request.birthDate())
                 .gender(request.gender())
+                .createdBy(actor)
                 .build();
         customerRepository.save(customer);
 
@@ -60,7 +65,7 @@ public class CustomerService {
                 .toList();
     }
 
-    public CustomerResponse updateCustomer(UUID shopId, UUID customerId, UpdateCustomerRequest request) {
+    public CustomerResponse updateCustomer(UUID shopId, UUID customerId, UpdateCustomerRequest request, UUID actorUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
 
@@ -73,12 +78,13 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
-        customer.updateProfile(request.name(), request.phone(), request.memo(), request.birthDate(), request.gender());
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        customer.updateProfile(request.name(), request.phone(), request.memo(), request.birthDate(), request.gender(), actor);
 
         return CustomerResponse.from(customer);
     }
 
-    public CustomerResponse updateBlacklist(UUID shopId, UUID customerId, BlacklistCustomerRequest request) {
+    public CustomerResponse updateBlacklist(UUID shopId, UUID customerId, BlacklistCustomerRequest request, UUID actorUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
 
@@ -86,10 +92,11 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
         if (request.isBlacklisted()) {
-            customer.blacklist(request.reason());
+            customer.blacklist(request.reason(), actor);
         } else {
-            customer.unblacklist();
+            customer.unblacklist(actor);
         }
 
         return CustomerResponse.from(customer);

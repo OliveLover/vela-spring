@@ -74,9 +74,10 @@ public class BookingService {
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
 
-    public BookingResponse createBooking(UUID shopId, CreateBookingRequest request) {
+    public BookingResponse createBooking(UUID shopId, CreateBookingRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -119,6 +120,7 @@ public class BookingService {
                 .endsAt(endsAt)
                 .totalAmount(service.getPrice())
                 .note(request.note())
+                .createdBy(actor)
                 .build();
         bookingRepository.save(booking);
 
@@ -132,8 +134,7 @@ public class BookingService {
         bookingItemRepository.save(item);
         recalculateUnpaidStats(customer);
 
-        String staffName = shopUser != null ? shopUser.getUser().getName() : null;
-        return BookingResponse.from(booking, item, customer.getName(), staffName);
+        return BookingResponse.from(booking, item, customer, shopUser);
     }
 
     @Transactional(readOnly = true)
@@ -153,8 +154,28 @@ public class BookingService {
         return bookings.stream()
                 .map(b -> {
                     BookingItem item = itemByBookingId.get(b.getId());
-                    String staffName = b.getShopUser() != null ? b.getShopUser().getUser().getName() : null;
-                    return BookingResponse.from(b, item, b.getCustomer().getName(), staffName);
+                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser());
+                })
+                .toList();
+    }
+
+    // "예약 이력" 페이지(매장 전체)에서 씀 — 회원권/구독 현황(GET /memberships, GET /subscriptions)과
+    // 같은 패턴으로 날짜 범위 없이 전부 내려주고 프론트에서 검색/필터/페이지네이션 처리
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listAllForShop(UUID shopId) {
+        List<Booking> bookings = bookingRepository.findByShopIdOrderByStartsAtDesc(shopId);
+        if (bookings.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
+        Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(bookingIds).stream()
+                .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+
+        return bookings.stream()
+                .map(b -> {
+                    BookingItem item = itemByBookingId.get(b.getId());
+                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser());
                 })
                 .toList();
     }
@@ -180,16 +201,16 @@ public class BookingService {
         return bookings.stream()
                 .map(b -> {
                     BookingItem item = itemByBookingId.get(b.getId());
-                    String staffName = b.getShopUser() != null ? b.getShopUser().getUser().getName() : null;
-                    return BookingResponse.from(b, item, customer.getName(), staffName);
+                    return BookingResponse.from(b, item, customer, b.getShopUser());
                 })
                 .toList();
     }
 
-    public BookingResponse updateBooking(UUID shopId, UUID bookingId, UpdateBookingRequest request) {
+    public BookingResponse updateBooking(UUID shopId, UUID bookingId, UpdateBookingRequest request, UUID actorUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         Service service = serviceRepository.findById(request.serviceId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
@@ -231,20 +252,20 @@ public class BookingService {
                 + Math.max(booking.getMembershipDelta(), 0) + Math.max(booking.getSubscriptionDelta(), 0);
         PaymentStatus paymentStatus = toPaymentStatus(status, billedAmount, effectiveCovered);
 
-        booking.update(shopUser, startsAt, endsAt, status, paymentStatus, totalAmount, paidAmount, request.note());
+        booking.update(shopUser, startsAt, endsAt, status, paymentStatus, totalAmount, paidAmount, request.note(), actor);
         item.update(service, service.getName(), service.getPrice(), service.getDurationMinutes());
         adjustCustomerStatusCounters(booking.getCustomer(), previousStatus, status);
         recalculateUnpaidStats(booking.getCustomer());
 
-        String staffName = shopUser != null ? shopUser.getUser().getName() : null;
-        return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName);
+        return BookingResponse.from(booking, item, booking.getCustomer(), shopUser);
     }
 
     // 카드/현금 등으로 나눠 결제한 내역을 추가하고 총 결제액을 다시 계산 (일정/담당자/예약상태는 건드리지 않음)
-    public BookingResponse processPayment(UUID shopId, UUID bookingId, ProcessPaymentRequest request) {
+    public BookingResponse processPayment(UUID shopId, UUID bookingId, ProcessPaymentRequest request, UUID actorUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         // 저장돼 있던 결제 내역의 삭제/수정을 먼저 반영 (같은 예약의 내역만 허용)
         List<UUID> deletedIds = request.deletedPaymentIds() != null ? request.deletedPaymentIds() : List.of();
@@ -327,17 +348,16 @@ public class BookingService {
         PaymentStatus paymentStatus = toPaymentStatus(booking.getStatus(), billedAmount, effectiveCovered);
 
         if (isFullReset) {
-            booking.resetPaymentConfirmation(totalAmount, discountAmount, realPaidAmount, paymentStatus, request.note());
+            booking.resetPaymentConfirmation(totalAmount, discountAmount, realPaidAmount, paymentStatus, request.note(), actor);
         } else {
             booking.processPayment(totalAmount, discountAmount, realPaidAmount, creditDelta,
                     membershipUsage.membershipId(), membershipUsage.amountCovered(),
-                    subscriptionUsage.subscriptionItemId(), subscriptionUsage.amountCovered(), paymentStatus, request.note());
+                    subscriptionUsage.subscriptionItemId(), subscriptionUsage.amountCovered(), paymentStatus, request.note(), actor);
         }
         adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
         recalculateUnpaidStats(customer);
 
-        String staffName = booking.getShopUser() != null ? booking.getShopUser().getUser().getName() : null;
-        return BookingResponse.from(booking, item, booking.getCustomer().getName(), staffName, payments);
+        return BookingResponse.from(booking, item, booking.getCustomer(), booking.getShopUser(), payments);
     }
 
     @Transactional(readOnly = true)

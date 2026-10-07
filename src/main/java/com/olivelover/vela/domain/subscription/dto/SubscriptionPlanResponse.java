@@ -14,7 +14,9 @@ public record SubscriptionPlanResponse(
         int durationMonths,
         List<SubscriptionPlanItemResponse> items,
         boolean isActive,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String createdByName,
+        String updatedByName
 ) {
     public static SubscriptionPlanResponse from(SubscriptionPlan plan, List<SubscriptionPlanItem> items) {
         return new SubscriptionPlanResponse(
@@ -24,7 +26,9 @@ public record SubscriptionPlanResponse(
                 plan.getDurationMonths(),
                 items.stream().map(SubscriptionPlanItemResponse::from).toList(),
                 plan.isActive(),
-                plan.getCreatedAt()
+                plan.getCreatedAt(),
+                plan.getCreatedBy() != null ? plan.getCreatedBy().getUser().getName() : null,
+                plan.getUpdatedBy() != null ? plan.getUpdatedBy().getUser().getName() : null
         );
     }
 }

@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.service.entity;
 
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -41,21 +42,32 @@ public class Service extends BaseTimeEntity {
     @Column(name = "is_deleted", nullable = false)
     private boolean isDeleted;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_shop_user_id")
+    private ShopUser createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
-    private Service(Shop shop, String name, int price, int durationMinutes) {
+    private Service(Shop shop, String name, int price, int durationMinutes, ShopUser createdBy) {
         this.shop = shop;
         this.name = name;
         this.price = price;
         this.durationMinutes = durationMinutes;
         this.isActive = true;
         this.isDeleted = false;
+        this.createdBy = createdBy;
+        this.updatedBy = createdBy;
     }
 
-    public void update(String name, int price, int durationMinutes, boolean isActive) {
+    public void update(String name, int price, int durationMinutes, boolean isActive, ShopUser updatedBy) {
         this.name = name;
         this.price = price;
         this.durationMinutes = durationMinutes;
         this.isActive = isActive;
+        this.updatedBy = updatedBy;
     }
 
     // 예약 이력이 있을 수 있어 하드 삭제 대신 is_deleted 플래그 처리 (booking_services에 이름/가격 스냅샷이 남아 이력은 보존됨)

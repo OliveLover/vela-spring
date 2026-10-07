@@ -30,7 +30,7 @@ public class StaffService {
     private final ShopUserRepository shopUserRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public StaffResponse createStaff(UUID shopId, CreateStaffRequest request) {
+    public StaffResponse createStaff(UUID shopId, CreateStaffRequest request, UUID actorUserId) {
         if (request.role() == Role.OWNER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
@@ -40,6 +40,7 @@ public class StaffService {
 
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         User user = User.builder()
                 .email(request.email())
@@ -54,6 +55,7 @@ public class StaffService {
                 .shop(shop)
                 .user(user)
                 .role(request.role())
+                .createdBy(actor)
                 .build();
         shopUserRepository.save(shopUser);
 
@@ -77,17 +79,19 @@ public class StaffService {
                 .toList();
     }
 
-    public StaffResponse updateStaff(UUID shopId, UUID shopUserId, UpdateStaffRequest request) {
+    public StaffResponse updateStaff(UUID shopId, UUID shopUserId, UpdateStaffRequest request, UUID actorUserId) {
         if (request.role() == Role.OWNER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
         ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         shopUser.changeRole(request.role());
         shopUser.getUser().changeRole(request.role());
         shopUser.getUser().changeName(request.name());
         shopUser.getUser().updatePhone(request.phone());
+        shopUser.markUpdatedBy(actor);
 
         if (request.isActive() && !shopUser.isActive()) {
             shopUser.activate();

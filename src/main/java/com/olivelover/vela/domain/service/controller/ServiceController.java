@@ -30,7 +30,7 @@ public class ServiceController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateServiceRequest request
     ) {
-        ServiceResponse response = serviceService.createService(principal.getShopId(), request);
+        ServiceResponse response = serviceService.createService(principal.getShopId(), request, principal.getUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -53,7 +53,7 @@ public class ServiceController {
             @PathVariable UUID serviceId,
             @Valid @RequestBody UpdateServiceRequest request
     ) {
-        ServiceResponse response = serviceService.updateService(principal.getShopId(), serviceId, request);
+        ServiceResponse response = serviceService.updateService(principal.getShopId(), serviceId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

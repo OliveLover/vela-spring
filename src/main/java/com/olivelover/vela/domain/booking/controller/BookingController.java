@@ -34,7 +34,7 @@ public class BookingController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateBookingRequest request
     ) {
-        BookingResponse response = bookingService.createBooking(principal.getShopId(), request);
+        BookingResponse response = bookingService.createBooking(principal.getShopId(), request, principal.getUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -52,6 +52,17 @@ public class BookingController {
                 .ok(ApiResponse.success(response));
     }
 
+    // "서비스 이력" 페이지용 — 매장 전체 예약을 날짜 범위 없이 전부 반환(최근순)
+    @GetMapping("/history")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<List<BookingResponse>>> listHistory(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        List<BookingResponse> response = bookingService.listAllForShop(principal.getShopId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
     @PatchMapping("/{bookingId}")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
     public ResponseEntity<ApiResponse<BookingResponse>> update(
@@ -59,7 +70,7 @@ public class BookingController {
             @PathVariable UUID bookingId,
             @Valid @RequestBody UpdateBookingRequest request
     ) {
-        BookingResponse response = bookingService.updateBooking(principal.getShopId(), bookingId, request);
+        BookingResponse response = bookingService.updateBooking(principal.getShopId(), bookingId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -71,7 +82,7 @@ public class BookingController {
             @PathVariable UUID bookingId,
             @Valid @RequestBody ProcessPaymentRequest request
     ) {
-        BookingResponse response = bookingService.processPayment(principal.getShopId(), bookingId, request);
+        BookingResponse response = bookingService.processPayment(principal.getShopId(), bookingId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

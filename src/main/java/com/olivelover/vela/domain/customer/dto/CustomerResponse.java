@@ -23,7 +23,9 @@ public record CustomerResponse(
         OffsetDateTime lastVisitedAt,
         boolean isBlacklisted,
         String blacklistReason,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String createdByName,
+        String updatedByName
 ) {
     public static CustomerResponse from(Customer customer) {
         return new CustomerResponse(
@@ -42,7 +44,9 @@ public record CustomerResponse(
                 customer.getLastVisitedAt(),
                 customer.isBlacklisted(),
                 customer.getBlacklistReason(),
-                customer.getCreatedAt()
+                customer.getCreatedAt(),
+                customer.getCreatedBy() != null ? customer.getCreatedBy().getUser().getName() : null,
+                customer.getUpdatedBy() != null ? customer.getUpdatedBy().getUser().getName() : null
         );
     }
 }

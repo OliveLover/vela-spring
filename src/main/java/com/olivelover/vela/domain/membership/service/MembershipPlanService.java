@@ -9,7 +9,9 @@ import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -27,10 +29,12 @@ public class MembershipPlanService {
     private final MembershipPlanRepository membershipPlanRepository;
     private final ShopRepository shopRepository;
     private final ServiceRepository serviceRepository;
+    private final ShopUserRepository shopUserRepository;
 
-    public MembershipPlanResponse createPlan(UUID shopId, CreateMembershipPlanRequest request) {
+    public MembershipPlanResponse createPlan(UUID shopId, CreateMembershipPlanRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         Service service = resolveService(shopId, request.type(), request.serviceId());
         validateGrantedValues(request.type(), request.grantedAmount(), request.grantedCount());
@@ -44,6 +48,7 @@ public class MembershipPlanService {
                 .grantedAmount(request.grantedAmount())
                 .grantedCount(request.grantedCount())
                 .validDays(request.validDays())
+                .createdBy(actor)
                 .build();
         membershipPlanRepository.save(plan);
 
@@ -57,13 +62,14 @@ public class MembershipPlanService {
                 .toList();
     }
 
-    public MembershipPlanResponse updatePlan(UUID shopId, UUID planId, UpdateMembershipPlanRequest request) {
+    public MembershipPlanResponse updatePlan(UUID shopId, UUID planId, UpdateMembershipPlanRequest request, UUID actorUserId) {
         MembershipPlan plan = findOwnedPlan(shopId, planId);
         Service service = resolveService(shopId, plan.getType(), request.serviceId());
         validateGrantedValues(plan.getType(), request.grantedAmount(), request.grantedCount());
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         plan.update(request.name(), service, request.price(), request.grantedAmount(), request.grantedCount(),
-                request.validDays(), request.isActive());
+                request.validDays(), request.isActive(), actor);
 
         return MembershipPlanResponse.from(plan);
     }

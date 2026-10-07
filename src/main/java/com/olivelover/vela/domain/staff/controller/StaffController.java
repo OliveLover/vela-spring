@@ -30,7 +30,7 @@ public class StaffController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateStaffRequest request
     ) {
-        StaffResponse response = staffService.createStaff(principal.getShopId(), request);
+        StaffResponse response = staffService.createStaff(principal.getShopId(), request, principal.getUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -64,7 +64,7 @@ public class StaffController {
             @PathVariable UUID shopUserId,
             @Valid @RequestBody UpdateStaffRequest request
     ) {
-        StaffResponse response = staffService.updateStaff(principal.getShopId(), shopUserId, request);
+        StaffResponse response = staffService.updateStaff(principal.getShopId(), shopUserId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

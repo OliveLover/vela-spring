@@ -30,7 +30,7 @@ public class MembershipPlanController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateMembershipPlanRequest request
     ) {
-        MembershipPlanResponse response = membershipPlanService.createPlan(principal.getShopId(), request);
+        MembershipPlanResponse response = membershipPlanService.createPlan(principal.getShopId(), request, principal.getUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -53,7 +53,7 @@ public class MembershipPlanController {
             @PathVariable UUID planId,
             @Valid @RequestBody UpdateMembershipPlanRequest request
     ) {
-        MembershipPlanResponse response = membershipPlanService.updatePlan(principal.getShopId(), planId, request);
+        MembershipPlanResponse response = membershipPlanService.updatePlan(principal.getShopId(), planId, request, principal.getUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

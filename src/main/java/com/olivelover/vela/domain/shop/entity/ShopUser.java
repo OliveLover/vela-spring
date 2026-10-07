@@ -48,18 +48,29 @@ public class ShopUser extends BaseTimeEntity {
     @Column(name = "is_deleted", nullable = false)
     private boolean isDeleted;
 
+    // 매장 생성 시 자동으로 만들어지는 사장 본인의 행은 등록한 사람이 없어 null로 남음(소급 적용 안 함)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_shop_user_id")
+    private ShopUser createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @PrePersist
     void prePersist() {
         this.joinedAt = OffsetDateTime.now();
     }
 
     @Builder
-    private ShopUser(Shop shop, User user, Role role) {
+    private ShopUser(Shop shop, User user, Role role, ShopUser createdBy) {
         this.shop = shop;
         this.user = user;
         this.role = role;
         this.isActive = true;
         this.isDeleted = false;
+        this.createdBy = createdBy;
+        this.updatedBy = createdBy;
     }
 
     public void deactivate() {
@@ -74,6 +85,10 @@ public class ShopUser extends BaseTimeEntity {
 
     public void changeRole(Role role) {
         this.role = role;
+    }
+
+    public void markUpdatedBy(ShopUser updatedBy) {
+        this.updatedBy = updatedBy;
     }
 
     // 예약/매출 이력이 shop_user_id를 참조하므로 하드 삭제 대신 is_deleted 플래그 처리

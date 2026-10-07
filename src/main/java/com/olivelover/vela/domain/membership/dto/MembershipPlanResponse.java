@@ -17,7 +17,9 @@ public record MembershipPlanResponse(
         Integer grantedCount,
         Integer validDays,
         boolean isActive,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String createdByName,
+        String updatedByName
 ) {
     public static MembershipPlanResponse from(MembershipPlan plan) {
         return new MembershipPlanResponse(
@@ -31,7 +33,9 @@ public record MembershipPlanResponse(
                 plan.getGrantedCount(),
                 plan.getValidDays(),
                 plan.isActive(),
-                plan.getCreatedAt()
+                plan.getCreatedAt(),
+                plan.getCreatedBy() != null ? plan.getCreatedBy().getUser().getName() : null,
+                plan.getUpdatedBy() != null ? plan.getUpdatedBy().getUser().getName() : null
         );
     }
 }

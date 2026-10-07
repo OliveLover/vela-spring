@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.customer.entity;
 
 import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -78,14 +79,24 @@ public class Customer extends BaseTimeEntity {
     @Column(name = "gender", length = 10)
     private Gender gender;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_shop_user_id")
+    private ShopUser createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by_shop_user_id")
+    private ShopUser updatedBy;
+
     @Builder
-    private Customer(Shop shop, String name, String phone, String memo, LocalDate birthDate, Gender gender) {
+    private Customer(Shop shop, String name, String phone, String memo, LocalDate birthDate, Gender gender, ShopUser createdBy) {
         this.shop = shop;
         this.name = name;
         this.phone = phone;
         this.memo = memo;
         this.birthDate = birthDate;
         this.gender = gender;
+        this.createdBy = createdBy;
+        this.updatedBy = createdBy;
         this.visitCount = 0;
         this.noShowCount = 0;
         this.cancelCount = 0;
@@ -96,24 +107,27 @@ public class Customer extends BaseTimeEntity {
         this.isActive = true;
     }
 
-    public void updateProfile(String name, String phone, String memo, LocalDate birthDate, Gender gender) {
+    public void updateProfile(String name, String phone, String memo, LocalDate birthDate, Gender gender, ShopUser updatedBy) {
         this.name = name;
         this.phone = phone;
         this.memo = memo;
         this.birthDate = birthDate;
         this.gender = gender;
+        this.updatedBy = updatedBy;
     }
 
-    public void blacklist(String reason) {
+    public void blacklist(String reason, ShopUser updatedBy) {
         this.isBlacklisted = true;
         this.blacklistReason = reason;
         this.blacklistedAt = OffsetDateTime.now();
+        this.updatedBy = updatedBy;
     }
 
-    public void unblacklist() {
+    public void unblacklist(ShopUser updatedBy) {
         this.isBlacklisted = false;
         this.blacklistReason = null;
         this.blacklistedAt = null;
+        this.updatedBy = updatedBy;
     }
 
     public void deactivate() {
