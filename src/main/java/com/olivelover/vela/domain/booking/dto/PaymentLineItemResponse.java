@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.booking.dto;
 
+import com.olivelover.vela.domain.booking.entity.BookingGroupPayment;
 import com.olivelover.vela.domain.booking.entity.BookingPayment;
 
 import java.time.OffsetDateTime;
@@ -13,6 +14,15 @@ public record PaymentLineItemResponse(
         OffsetDateTime paidAt
 ) {
     public static PaymentLineItemResponse from(BookingPayment payment) {
+        return new PaymentLineItemResponse(
+                payment.getId(),
+                payment.getMethod().name(),
+                payment.getAmount(),
+                payment.getCreatedAt().atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime()
+        );
+    }
+
+    public static PaymentLineItemResponse from(BookingGroupPayment payment) {
         return new PaymentLineItemResponse(
                 payment.getId(),
                 payment.getMethod().name(),

@@ -107,9 +107,16 @@ public class Booking extends BaseTimeEntity {
     @JoinColumn(name = "paid_by_shop_user_id")
     private ShopUser paidBy;
 
+    // 한 방문에 서로 다른 시간/서비스/담당자로 여러 건 예약했을 때 묶어서 한 번에 결제하기 위한
+    // 꼬리표(2026-10-07) — 단건 예약은 계속 null. 그룹 자체엔 금액 필드가 없고, 결제는 그룹에 속한
+    // 각 Booking에 기존 로직 그대로 적용된 뒤 결제수단만 그룹 합계 기준으로 한 번에 나눠 들어감
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_group_id")
+    private BookingGroup bookingGroup;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
-                     OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy) {
+                     OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy, BookingGroup bookingGroup) {
         this.shop = shop;
         this.customer = customer;
         this.shopUser = shopUser;
@@ -117,6 +124,7 @@ public class Booking extends BaseTimeEntity {
         this.endsAt = endsAt;
         this.totalAmount = totalAmount;
         this.note = note;
+        this.bookingGroup = bookingGroup;
         // 관리자가 직접 등록하는 예약이라 바로 확정 상태로 시작 (대기 승인 절차 없음)
         this.status = BookingStatus.CONFIRMED;
         this.paidAmount = 0;

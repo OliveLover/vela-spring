@@ -1,0 +1,80 @@
+package com.olivelover.vela.domain.booking.controller;
+
+import com.olivelover.vela.domain.booking.dto.BookingGroupNoteResponse;
+import com.olivelover.vela.domain.booking.dto.BookingGroupResponse;
+import com.olivelover.vela.domain.booking.dto.CreateBookingGroupRequest;
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
+import com.olivelover.vela.domain.booking.dto.ProcessGroupPaymentRequest;
+import com.olivelover.vela.domain.booking.dto.UpdateBookingGroupNoteRequest;
+import com.olivelover.vela.domain.booking.service.BookingService;
+import com.olivelover.vela.global.common.ApiResponse;
+import com.olivelover.vela.global.security.CustomUserDetails;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+// 한 고객이 한 번 방문해서 시간/서비스/담당자가 각각 다른 여러 건을 예약하고, 결제는 한 번에
+// 묶어서 처리하기 위한 엔드포인트(2026-10-07). 단건 예약(/bookings)과 권한은 동일하게 맞춤
+@RestController
+@RequestMapping("/api/v1/booking-groups")
+@RequiredArgsConstructor
+public class BookingGroupController {
+
+    private final BookingService bookingService;
+
+    @PostMapping
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<BookingGroupResponse>> create(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @Valid @RequestBody CreateBookingGroupRequest request
+    ) {
+        BookingGroupResponse response = bookingService.createBookingGroup(principal.getShopId(), request, principal.getUserId());
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response));
+    }
+
+    @PostMapping("/{groupId}/payments")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<BookingGroupResponse>> processPayment(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId,
+            @Valid @RequestBody ProcessGroupPaymentRequest request
+    ) {
+        BookingGroupResponse response = bookingService.processGroupPayment(principal.getShopId(), groupId, request, principal.getUserId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{groupId}/payments")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<PaymentLineItemResponse>>> listPayments(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId
+    ) {
+        List<PaymentLineItemResponse> response = bookingService.listGroupPayments(principal.getShopId(), groupId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    // 서비스별로 메모를 따로 적기보다 방문(그룹) 전체에 메모 하나만 남기는 게 자연스럽다는
+    // 판단으로 추가(2026-10-08) — 결제/금액 로직과 완전히 분리된 메모 전용 엔드포인트
+    @PatchMapping("/{groupId}")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<BookingGroupNoteResponse>> updateNote(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId,
+            @RequestBody UpdateBookingGroupNoteRequest request
+    ) {
+        BookingGroupNoteResponse response = bookingService.updateGroupNote(principal.getShopId(), groupId, request.note());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+}

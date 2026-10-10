@@ -28,6 +28,16 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             UUID shopUserId, List<BookingStatus> excludedStatuses, OffsetDateTime startsAtUpperBound, OffsetDateTime endsAtLowerBound, UUID excludedBookingId
     );
 
+    // 같은 고객의 시간대 겹침 체크 (담당자가 다르거나 미배정이어도, 한 고객이 동시에 두 자리에 있을 수는 없음)
+    Optional<Booking> findFirstByCustomerIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
+            UUID customerId, List<BookingStatus> excludedStatuses, OffsetDateTime startsAtUpperBound, OffsetDateTime endsAtLowerBound
+    );
+
+    // 수정 시 자기 자신은 겹침 체크에서 제외
+    Optional<Booking> findFirstByCustomerIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThanAndIdNot(
+            UUID customerId, List<BookingStatus> excludedStatuses, OffsetDateTime startsAtUpperBound, OffsetDateTime endsAtLowerBound, UUID excludedBookingId
+    );
+
     // 고객의 미수금 합계/건수를 다시 계산할 때 씀 — 취소/노쇼된 예약은 빚으로 안 침
     List<Booking> findByCustomerIdAndStatusNotIn(UUID customerId, List<BookingStatus> excludedStatuses);
 
