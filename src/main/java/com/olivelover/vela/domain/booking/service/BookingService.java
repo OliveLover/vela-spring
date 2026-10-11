@@ -12,20 +12,30 @@ import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemUpdateRequest;
 import com.olivelover.vela.domain.booking.dto.ProcessGroupPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.ProcessPaymentRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
+import com.olivelover.vela.domain.booking.dto.RefundLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
 import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingGroup;
 import com.olivelover.vela.domain.booking.entity.BookingGroupPayment;
+import com.olivelover.vela.domain.booking.entity.BookingGroupRefund;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
 import com.olivelover.vela.domain.booking.entity.BookingPayment;
+import com.olivelover.vela.domain.booking.entity.BookingRefund;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
 import com.olivelover.vela.domain.booking.repository.BookingGroupPaymentRepository;
+import com.olivelover.vela.domain.booking.repository.BookingGroupRefundRepository;
 import com.olivelover.vela.domain.booking.repository.BookingGroupRepository;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
+import com.olivelover.vela.domain.booking.repository.BookingNumberCounterRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPaymentRepository;
+import com.olivelover.vela.domain.booking.repository.BookingRefundRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
+import com.olivelover.vela.domain.booking.repository.ReceiptNumberCounterRepository;
+import com.olivelover.vela.domain.consultation.entity.Consultation;
+import com.olivelover.vela.domain.consultation.repository.ConsultationRepository;
 import com.olivelover.vela.domain.customer.entity.CreditTransaction;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
@@ -78,7 +88,12 @@ public class BookingService {
     private final BookingGroupRepository bookingGroupRepository;
     private final BookingItemRepository bookingItemRepository;
     private final BookingPaymentRepository bookingPaymentRepository;
+    private final BookingRefundRepository bookingRefundRepository;
     private final BookingGroupPaymentRepository bookingGroupPaymentRepository;
+    private final BookingGroupRefundRepository bookingGroupRefundRepository;
+    private final ConsultationRepository consultationRepository;
+    private final ReceiptNumberCounterRepository receiptNumberCounterRepository;
+    private final BookingNumberCounterRepository bookingNumberCounterRepository;
     private final ShopRepository shopRepository;
     private final CustomerRepository customerRepository;
     private final CreditTransactionRepository creditTransactionRepository;
@@ -100,8 +115,17 @@ public class BookingService {
             throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        Consultation consultation = null;
+        if (request.consultationId() != null) {
+            consultation = consultationRepository.findById(request.consultationId())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.CONSULTATION_NOT_FOUND));
+            if (!consultation.getShop().getId().equals(shopId)) {
+                throw new BusinessException(ErrorCode.CONSULTATION_NOT_FOUND);
+            }
+        }
+
         BookingCreationResult created = createSingleBooking(shopId, shop, customer, request.serviceId(),
-                request.shopUserId(), request.date(), request.startTime(), request.note(), actor, null);
+                request.shopUserId(), request.date(), request.startTime(), request.note(), actor, null, consultation);
         recalculateUnpaidStats(customer);
 
         return BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser());
@@ -125,12 +149,13 @@ public class BookingService {
                 .customer(customer)
                 .createdBy(actor)
                 .build();
+        group.assignBookingNumber(issueBookingNumber(shopId));
         bookingGroupRepository.save(group);
 
         List<BookingResponse> responses = new ArrayList<>();
         for (CreateBookingGroupVisitRequest visit : request.visits()) {
             BookingCreationResult created = createSingleBooking(shopId, shop, customer, visit.serviceId(),
-                    visit.shopUserId(), visit.date(), visit.startTime(), visit.note(), actor, group);
+                    visit.shopUserId(), visit.date(), visit.startTime(), visit.note(), actor, group, null);
             responses.add(BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser()));
         }
         recalculateUnpaidStats(customer);
@@ -157,7 +182,7 @@ public class BookingService {
     // 양쪽에서 재사용. group이 null이면 기존 단건 예약과 완전히 동일하게 동작
     private BookingCreationResult createSingleBooking(UUID shopId, Shop shop, Customer customer, UUID serviceId,
                                                         UUID shopUserId, LocalDate date, LocalTime startTime,
-                                                        String note, ShopUser actor, BookingGroup group) {
+                                                        String note, ShopUser actor, BookingGroup group, Consultation consultation) {
         Service service = serviceRepository.findById(serviceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
         if (!service.getShop().getId().equals(shopId)) {
@@ -192,6 +217,8 @@ public class BookingService {
             throw customerConflictException(customer, customerConflict.get());
         }
 
+        checkConsultationOverlap(shopUser, customer, startsAt, endsAt);
+
         Booking booking = Booking.builder()
                 .shop(shop)
                 .customer(customer)
@@ -202,7 +229,13 @@ public class BookingService {
                 .note(note)
                 .createdBy(actor)
                 .bookingGroup(group)
+                .consultation(consultation)
                 .build();
+        // 그룹에 속한 예약이면 번호는 그룹(createBookingGroup)에서 한 번만 발급하고 공유함 —
+        // 개별 예약마다 따로 발급하면 그룹 안에서 서비스 수만큼 번호가 따로 생겨버림
+        if (group == null) {
+            booking.assignBookingNumber(issueBookingNumber(shopId));
+        }
         bookingRepository.save(booking);
 
         BookingItem item = BookingItem.builder()
@@ -335,6 +368,9 @@ public class BookingService {
 
     public BookingResponse updateBooking(UUID shopId, UUID bookingId, UpdateBookingRequest request, UUID actorUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
+        if (booking.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
+        }
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
@@ -373,6 +409,8 @@ public class BookingService {
             throw customerConflictException(booking.getCustomer(), customerConflict.get());
         }
 
+        checkConsultationOverlap(shopUser, booking.getCustomer(), startsAt, endsAt);
+
         int totalAmount = request.totalAmount();
         int paidAmount = request.paidAmount();
         int billedAmount = Math.max(totalAmount - booking.getDiscountAmount(), 0);
@@ -397,6 +435,9 @@ public class BookingService {
     // 카드/현금 등으로 나눠 결제한 내역을 추가하고 총 결제액을 다시 계산 (일정/담당자/예약상태는 건드리지 않음)
     public BookingResponse processPayment(UUID shopId, UUID bookingId, ProcessPaymentRequest request, UUID actorUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
+        if (booking.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
+        }
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
@@ -487,11 +528,174 @@ public class BookingService {
             booking.processPayment(totalAmount, discountAmount, realPaidAmount, creditDelta,
                     membershipUsage.membershipId(), membershipUsage.amountCovered(),
                     subscriptionUsage.subscriptionItemId(), subscriptionUsage.amountCovered(), paymentStatus, request.note(), actor);
+            // 결제 확인을 처음 누른 순간에만 수납번호 발급 — 재수정이면 이미 번호가 있으니 유지
+            if (!wasConfirmed) {
+                booking.assignReceiptNumber(issueReceiptNumber(shopId));
+            }
         }
         adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
         recalculateUnpaidStats(customer);
 
         return BookingResponse.from(booking, item, booking.getCustomer(), booking.getShopUser(), payments);
+    }
+
+    // 예약 결제 환불(2026-10-10) — 서비스는 이미 제공된 거라 방문 횟수/회원권/구독 사용 이력은
+    // 그대로 두고, 실제로 받은 돈만 돌려줌. 카드/현금/계좌이체는 직원이 결제수단·금액을 직접 골라서
+    // booking_refunds에 새 줄로 남김(원래 낸 수단과 다르게, 또는 일부만 돌려줄 수도 있음 — 단
+    // 합계는 그 예약이 실제로 받은 금액을 못 넘음). 선결제(크레딧)는 요청의 creditRefundAmount만큼
+    // (생략하면 그 예약이 썼던 크레딧 전액) customer.credit_amount로 되돌리고 credit_transactions에
+    // 기록. 그룹 예약은 결제수단이 예약별로 안 쪼개져 있어서 여기선 제외하고 refundBookingGroup()으로
+    // 그룹 전체를 한 번에 환불함(서비스 하나만 부분 환불하는 건 여전히 지원 안 함)
+    public BookingResponse refundBooking(UUID shopId, UUID bookingId, ProcessRefundRequest request, UUID actorUserId) {
+        Booking booking = findOwnedBooking(shopId, bookingId);
+        BookingItem item = bookingItemRepository.findByBookingId(bookingId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+
+        if (booking.getBookingGroup() != null) {
+            throw new BusinessException(ErrorCode.BOOKING_GROUP_REFUND_NOT_SUPPORTED);
+        }
+        if (booking.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
+        }
+        if (booking.getPaymentConfirmedAt() == null) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_REFUNDABLE);
+        }
+
+        List<BookingPayment> payments = bookingPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
+        int totalPaid = payments.stream().mapToInt(BookingPayment::getAmount).sum();
+        if (payments.isEmpty() && Math.max(booking.getCreditDelta(), 0) == 0) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_REFUNDABLE);
+        }
+
+        List<PaymentLineItemRequest> requestedRefunds = request.refunds() != null ? request.refunds() : List.of();
+        int totalRequestedRefund = requestedRefunds.stream().mapToInt(PaymentLineItemRequest::amount).sum();
+        if (totalRequestedRefund > totalPaid) {
+            throw new BusinessException(ErrorCode.BOOKING_REFUND_EXCEEDS_PAID);
+        }
+
+        for (PaymentLineItemRequest line : requestedRefunds) {
+            bookingRefundRepository.save(BookingRefund.builder()
+                    .booking(booking)
+                    .method(toPaymentMethod(line.method()))
+                    .amount(line.amount())
+                    .refundedBy(actor)
+                    .note(request.note())
+                    .build());
+        }
+
+        Customer customer = booking.getCustomer();
+        int maxCreditRefund = Math.max(booking.getCreditDelta(), 0);
+        int creditRefundAmount = request.creditRefundAmount() != null
+                ? Math.min(Math.max(request.creditRefundAmount(), 0), maxCreditRefund)
+                : maxCreditRefund;
+        if (creditRefundAmount > 0) {
+            int creditBefore = customer.getCreditAmount();
+            // adjustCredit(delta)는 "잔액에 더할 값"을 그대로 받음(Booking.creditDelta처럼 부호가
+            // 뒤집힌 필드가 아님) — 환불은 잔액을 늘려야 하니 양수 그대로 넘겨야 함
+            customer.adjustCredit(creditRefundAmount);
+            logCreditChange(customer, booking, creditBefore, "환불로 선결제 잔액 적립");
+        }
+
+        booking.markRefunded(creditRefundAmount, actor);
+        recalculateUnpaidStats(customer);
+
+        List<BookingRefund> refunds = bookingRefundRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
+        return BookingResponse.from(booking, item, customer, booking.getShopUser(), payments, refunds);
+    }
+
+    // 그룹(묶음 크기 2+) 전체 환불(2026-10-11) — "서비스 하나만 부분 환불"은 지원 안 하고, 그룹에
+    // 속한 예약 전부를 한 번에 REFUNDED로 바꾸는 원자적 동작으로만 지원함(그룹 결제 확인이 항상
+    // 그룹 전체를 한 번에 처리하는 것과 대칭). 카드/현금/계좌이체는 그룹 결제가 예약별로 안
+    // 쪼개져 있던 것과 같은 이유로 booking_group_refunds에 그룹 단위로 남김. 선결제(크레딧)는
+    // 각 예약 자신의 creditDelta(그 예약이 쓴 선결제 몫)만큼만 되돌림 — BookingGroup.creditDelta는
+    // "그룹 결제 재수정용 내부 집계값"(그룹 초과분-적용분 순영향)이라 이미 sum(booking.creditDelta)와
+    // 겹치는 값이라서 환불 대상에서 더하지 않음(겹쳐서 이중으로 돌려주는 걸 방지)
+    public BookingGroupResponse refundBookingGroup(UUID shopId, UUID groupId, ProcessRefundRequest request, UUID actorUserId) {
+        BookingGroup group = bookingGroupRepository.findById(groupId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+        if (!group.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
+        }
+
+        List<Booking> bookings = bookingRepository.findByBookingGroupIdOrderByStartsAtAsc(groupId);
+        if (bookings.isEmpty()) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
+        }
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+
+        if (bookings.stream().anyMatch(b -> b.getPaymentStatus() == PaymentStatus.REFUNDED)) {
+            throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
+        }
+        if (bookings.stream().anyMatch(b -> b.getPaymentConfirmedAt() == null)) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_REFUNDABLE);
+        }
+
+        List<BookingGroupPayment> payments = bookingGroupPaymentRepository.findByBookingGroupIdOrderByCreatedAtAsc(groupId);
+        int totalPaid = payments.stream().mapToInt(BookingGroupPayment::getAmount).sum();
+        int maxCreditRefund = bookings.stream().mapToInt(b -> Math.max(b.getCreditDelta(), 0)).sum();
+        if (payments.isEmpty() && maxCreditRefund == 0) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_REFUNDABLE);
+        }
+
+        List<PaymentLineItemRequest> requestedRefunds = request.refunds() != null ? request.refunds() : List.of();
+        int totalRequestedRefund = requestedRefunds.stream().mapToInt(PaymentLineItemRequest::amount).sum();
+        if (totalRequestedRefund > totalPaid) {
+            throw new BusinessException(ErrorCode.BOOKING_REFUND_EXCEEDS_PAID);
+        }
+
+        for (PaymentLineItemRequest line : requestedRefunds) {
+            bookingGroupRefundRepository.save(BookingGroupRefund.builder()
+                    .bookingGroup(group)
+                    .method(toPaymentMethod(line.method()))
+                    .amount(line.amount())
+                    .refundedBy(actor)
+                    .note(request.note())
+                    .build());
+        }
+
+        Customer customer = bookings.get(0).getCustomer();
+        int creditRefundAmount = request.creditRefundAmount() != null
+                ? Math.min(Math.max(request.creditRefundAmount(), 0), maxCreditRefund)
+                : maxCreditRefund;
+        if (creditRefundAmount > 0) {
+            int creditBefore = customer.getCreditAmount();
+            customer.adjustCredit(creditRefundAmount);
+            logCreditChange(customer, null, creditBefore, "그룹 환불로 선결제 잔액 적립");
+        }
+
+        // 요청된 크레딧 환불 총액을 각 예약 자신의 creditDelta 몫까지 순서대로 돌려줌(결제 워터풀과
+        // 같은 패턴) — 전액이면 각 예약이 썼던 만큼 그대로, 일부만 돌려주면 앞 예약부터 채움
+        int leftCredit = creditRefundAmount;
+        for (Booking booking : bookings) {
+            int bookingShare = Math.max(booking.getCreditDelta(), 0);
+            int take = Math.min(leftCredit, bookingShare);
+            booking.markRefunded(take, actor);
+            leftCredit -= take;
+        }
+
+        recalculateUnpaidStats(customer);
+
+        Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(
+                        bookings.stream().map(Booking::getId).toList()).stream()
+                .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+        List<BookingResponse> responses = bookings.stream()
+                .map(b -> BookingResponse.from(b, itemByBookingId.get(b.getId()), customer, b.getShopUser()))
+                .toList();
+        List<PaymentLineItemResponse> groupPayments = payments.stream().map(PaymentLineItemResponse::from).toList();
+        return new BookingGroupResponse(group.getId(), responses, groupPayments);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RefundLineItemResponse> listGroupRefunds(UUID shopId, UUID groupId) {
+        BookingGroup group = bookingGroupRepository.findById(groupId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+        if (!group.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
+        }
+        return bookingGroupRefundRepository.findByBookingGroupIdOrderByCreatedAtAsc(groupId).stream()
+                .map(RefundLineItemResponse::from)
+                .toList();
     }
 
     // 그룹(한 방문·여러 서비스)에 속한 예약들을 한 번에 결제 — 할인/회원권/구독 차감은 기존 로직
@@ -534,6 +738,9 @@ public class BookingService {
         }
 
         if (isFullReset) {
+            // BookingResponse.from()이 booking.getBookingGroup().getReceiptNumber()를 그대로 읽어서
+            // 응답에 싣기 때문에, 아래 루프가 돌기 전에 먼저 비워둬야 응답에도 null로 내려감
+            group.clearReceiptNumber();
             List<BookingResponse> responses = new ArrayList<>(n);
             for (int i = 0; i < n; i++) {
                 Booking booking = bookings.get(i);
@@ -682,6 +889,12 @@ public class BookingService {
         customer.adjustCredit(-netGroupCreditDelta);
         group.updateCreditDelta(netGroupCreditDelta);
 
+        // 그룹 결제 확인을 처음 누른 순간에만 수납번호 발급(그룹 전체가 하나를 공유) — 재수정이면
+        // 이미 번호가 있으니 유지
+        if (group.getReceiptNumber() == null) {
+            group.assignReceiptNumber(issueReceiptNumber(shopId));
+        }
+
         List<BookingResponse> responses = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             Booking booking = bookings.get(i);
@@ -720,6 +933,14 @@ public class BookingService {
     }
 
     @Transactional(readOnly = true)
+    public List<RefundLineItemResponse> listRefunds(UUID shopId, UUID bookingId) {
+        findOwnedBooking(shopId, bookingId);
+        return bookingRefundRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream()
+                .map(RefundLineItemResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<PaymentLineItemResponse> listGroupPayments(UUID shopId, UUID groupId) {
         BookingGroup group = bookingGroupRepository.findById(groupId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
@@ -729,6 +950,21 @@ public class BookingService {
         return bookingGroupPaymentRepository.findByBookingGroupIdOrderByCreatedAtAsc(groupId).stream()
                 .map(PaymentLineItemResponse::from)
                 .toList();
+    }
+
+    // 결제 확인을 처음 누른 순간에만 호출 — 매장·오늘 날짜 기준 순번을 원자적으로 하나 받아와서
+    // "YYYYMMDD순번"(순번은 3자리 0패딩, 999건 넘어가면 자연히 자릿수 늘어남) 형태로 포맷
+    private String issueReceiptNumber(UUID shopId) {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        int seq = receiptNumberCounterRepository.incrementAndGet(shopId, today);
+        return today.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + String.format("%03d", seq);
+    }
+
+    // 예약 생성 직후에만 호출 — 수납번호와 완전히 별개 순번(booking_number_counters)을 씀
+    private String issueBookingNumber(UUID shopId) {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        int seq = bookingNumberCounterRepository.incrementAndGet(shopId, today);
+        return today.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + String.format("%03d", seq);
     }
 
     private PaymentMethod toPaymentMethod(String method) {
@@ -741,6 +977,13 @@ public class BookingService {
 
     public void deleteBooking(UUID shopId, UUID bookingId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
+        // 결제 확인(수납 확인)을 한 번이라도 거친 예약(완납/미수금 둘 다 paymentConfirmedAt이 찍힘)은
+        // 하드 삭제를 막음 — 결제·수납번호·회원권/구독 차감 기록이 통째로 사라지는 사고를 방지.
+        // 지우려면 수납 정보에서 '삭제'(수납 확인 되돌리기)로 먼저 미확정 상태로 되돌려야 함
+        if (booking.getPaymentConfirmedAt() != null) {
+            throw new BusinessException(ErrorCode.BOOKING_PAYMENT_CONFIRMED);
+        }
+        BookingGroup group = booking.getBookingGroup();
         Customer customer = booking.getCustomer();
         // 삭제되는 예약이 고객 집계(방문/취소/노쇼/크레딧)에 반영돼 있었다면 같이 되돌려 놓음
         adjustCustomerStatusCounters(customer, booking.getStatus(), BookingStatus.CONFIRMED);
@@ -750,6 +993,15 @@ public class BookingService {
         logCreditChange(customer, booking, creditBefore, "예약 삭제로 선결제 잔액 반영분 되돌림");
         bookingItemRepository.deleteByBookingId(bookingId);
         bookingRepository.delete(booking);
+        // 그룹에 속한 예약이었고 이게 그 그룹의 마지막 예약이었다면 그룹 자체도 같이 정리(의미 없는
+        // 고아 방지) — booking_group_payments는 FK가 ON DELETE CASCADE라 자동으로 같이 지워짐.
+        // flush로 방금 지운 예약을 먼저 반영해야 count가 정확함(안 그러면 방금 지운 것까지 세어버림)
+        if (group != null) {
+            bookingRepository.flush();
+            if (bookingRepository.countByBookingGroupId(group.getId()) == 0) {
+                bookingGroupRepository.delete(group);
+            }
+        }
         recalculateUnpaidStats(customer);
     }
 
@@ -1022,6 +1274,50 @@ public class BookingService {
                 customer.getName(),
                 conflictStart.getHour(), conflictStart.getMinute(),
                 conflictEnd.getHour(), conflictEnd.getMinute()
+        );
+        return new BusinessException(ErrorCode.BOOKING_TIME_CONFLICT, message);
+    }
+
+    // 예약 생성/수정 시 같은 상담자/고객이 같은 시간에 "상담"도 잡혀 있는지 교차 검사(2026-10-11,
+    // 사용자가 명시적으로 선택한 범위 — 상담↔예약 둘 다 교차 검사). AndIdNot이 필요 없는 이유:
+    // 지금 만들거나 고치는 건 Booking이라 Consultation 테이블엔 제외할 자기 자신이 존재할 수 없음
+    private void checkConsultationOverlap(ShopUser shopUser, Customer customer, OffsetDateTime startsAt, OffsetDateTime endsAt) {
+        if (shopUser != null) {
+            Optional<Consultation> conflict = consultationRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
+                    shopUser.getId(), OVERLAP_EXCLUDED_STATUSES, endsAt, startsAt
+            );
+            if (conflict.isPresent()) {
+                throw conflictException(shopUser, conflict.get().getStartsAt(), conflict.get().getEndsAt(), "상담");
+            }
+        }
+        Optional<Consultation> customerConflict = consultationRepository.findFirstByCustomerIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
+                customer.getId(), OVERLAP_EXCLUDED_STATUSES, endsAt, startsAt
+        );
+        if (customerConflict.isPresent()) {
+            throw customerConflictException(customer, customerConflict.get().getStartsAt(), customerConflict.get().getEndsAt(), "상담");
+        }
+    }
+
+    private BusinessException conflictException(ShopUser shopUser, OffsetDateTime conflictStartsAt, OffsetDateTime conflictEndsAt, String conflictTypeLabel) {
+        OffsetDateTime conflictStart = conflictStartsAt.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
+        OffsetDateTime conflictEnd = conflictEndsAt.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
+        String message = String.format(
+                "%s 담당자는 %02d:%02d~%02d:%02d에 이미 다른 %s이 있어요.",
+                shopUser.getUser().getName(),
+                conflictStart.getHour(), conflictStart.getMinute(),
+                conflictEnd.getHour(), conflictEnd.getMinute(), conflictTypeLabel
+        );
+        return new BusinessException(ErrorCode.BOOKING_TIME_CONFLICT, message);
+    }
+
+    private BusinessException customerConflictException(Customer customer, OffsetDateTime conflictStartsAt, OffsetDateTime conflictEndsAt, String conflictTypeLabel) {
+        OffsetDateTime conflictStart = conflictStartsAt.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
+        OffsetDateTime conflictEnd = conflictEndsAt.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
+        String message = String.format(
+                "%s 고객님은 %02d:%02d~%02d:%02d에 이미 다른 %s이 있어요.",
+                customer.getName(),
+                conflictStart.getHour(), conflictStart.getMinute(),
+                conflictEnd.getHour(), conflictEnd.getMinute(), conflictTypeLabel
         );
         return new BusinessException(ErrorCode.BOOKING_TIME_CONFLICT, message);
     }

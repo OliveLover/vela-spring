@@ -4,6 +4,8 @@ import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingRequest;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.ProcessPaymentRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
+import com.olivelover.vela.domain.booking.dto.RefundLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
 import com.olivelover.vela.domain.booking.service.BookingService;
 import com.olivelover.vela.global.common.ApiResponse;
@@ -105,6 +107,30 @@ public class BookingController {
             @PathVariable UUID bookingId
     ) {
         List<PaymentLineItemResponse> response = bookingService.listPayments(principal.getShopId(), bookingId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    // 결제된 예약을 환불 처리 — 돈이 나가는 민감한 액션이라 STAFF는 제외(OWNER/MANAGER만)
+    @PostMapping("/{bookingId}/refund")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<BookingResponse>> refund(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID bookingId,
+            @Valid @RequestBody ProcessRefundRequest request
+    ) {
+        BookingResponse response = bookingService.refundBooking(principal.getShopId(), bookingId, request, principal.getUserId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{bookingId}/refunds")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<RefundLineItemResponse>>> listRefunds(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID bookingId
+    ) {
+        List<RefundLineItemResponse> response = bookingService.listRefunds(principal.getShopId(), bookingId);
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

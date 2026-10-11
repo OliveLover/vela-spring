@@ -5,6 +5,8 @@ import com.olivelover.vela.domain.booking.dto.BookingGroupResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingGroupRequest;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.ProcessGroupPaymentRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
+import com.olivelover.vela.domain.booking.dto.RefundLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingGroupNoteRequest;
 import com.olivelover.vela.domain.booking.service.BookingService;
 import com.olivelover.vela.global.common.ApiResponse;
@@ -74,6 +76,31 @@ public class BookingGroupController {
             @RequestBody UpdateBookingGroupNoteRequest request
     ) {
         BookingGroupNoteResponse response = bookingService.updateGroupNote(principal.getShopId(), groupId, request.note());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    // 그룹 전체 환불(2026-10-11) — 서비스 하나만 부분 환불은 지원 안 하고, 그룹에 속한 예약
+    // 전부를 한 번에 환불함. 단건 환불(POST /bookings/{id}/refund)과 권한을 동일하게 맞춤
+    @PostMapping("/{groupId}/refund")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<BookingGroupResponse>> refund(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId,
+            @Valid @RequestBody ProcessRefundRequest request
+    ) {
+        BookingGroupResponse response = bookingService.refundBookingGroup(principal.getShopId(), groupId, request, principal.getUserId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{groupId}/refunds")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<RefundLineItemResponse>>> listRefunds(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId
+    ) {
+        List<RefundLineItemResponse> response = bookingService.listGroupRefunds(principal.getShopId(), groupId);
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

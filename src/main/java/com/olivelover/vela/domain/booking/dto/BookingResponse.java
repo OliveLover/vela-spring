@@ -4,6 +4,7 @@ import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingGroupPayment;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
 import com.olivelover.vela.domain.booking.entity.BookingPayment;
+import com.olivelover.vela.domain.booking.entity.BookingRefund;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
 import com.olivelover.vela.domain.customer.entity.Customer;
@@ -24,6 +25,10 @@ import java.util.stream.Collectors;
 
 public record BookingResponse(
         UUID bookingId,
+        // 예약을 처음 등록한 시점에 발급되는 "YYYYMMDD-순번" 예약번호(2026-10-10) — 수납번호와는
+        // 별개 순번이고, 결제 여부/재수정과 무관하게 계속 유지됨. 그룹 예약이면 그룹
+        // (BookingGroup.bookingNumber)이 발급한 번호를 그대로 씀
+        String bookingNumber,
         UUID customerId,
         String customerName,
         // "예약 이력" 화면에서 동명이인을 구별하는 용도로 추가(2026-10-06) — phone은 고객 필수값이라
@@ -48,6 +53,9 @@ public record BookingResponse(
         int paidAmount,
         int unpaidAmount,
         List<PaymentLineItemResponse> payments,
+        // 환불 내역(2026-10-10) — 결제 내역과 마찬가지로 N+1 피하려고 목록 조회에서는 항상 빈
+        // 배열이고, 환불 처리 응답/단건 환불 내역 조회(GET /bookings/{id}/refunds)에서만 채워짐
+        List<RefundLineItemResponse> refunds,
         // 이 예약이 현재 사용 중인 회원권(있으면) — booking_payments엔 안 남는 회원권 차감을
         // 결제 모달 재조회 시 다시 보여주고(기존 카드/현금 내역처럼) 삭제도 가능하게 하기 위함.
         // 이름/타입 등은 프론트가 이미 불러온 고객 회원권 목록에서 이 id로 찾아서 조합
@@ -67,6 +75,9 @@ public record BookingResponse(
         // 수정 등으로도 바뀌어서 결제 처리자를 못 가리키므로 별도 필드로 분리
         OffsetDateTime paidAt,
         String paidByName,
+        // 결제 확인을 처음 누른 시점에 발급되는 "YYYYMMDD-순번" 수납번호(2026-10-10) — 그룹 예약이면
+        // 그룹(BookingGroup.receiptNumber)이 발급한 번호를 그대로 씀. 아직 결제 전이면 null
+        String receiptNumber,
         // 한 방문·여러 서비스 그룹 예약용(2026-10-07) — 이 값이 있으면 그룹 결제 화면으로 안내 가능.
         // 단건 예약은 계속 null
         UUID bookingGroupId,
@@ -77,7 +88,10 @@ public record BookingResponse(
         // (2026-10-09) — true면 금액/서비스명 등은 그룹 전체 합산값이고, 상세보기는
         // groupBookingIds에 담긴 예약들을 전부 대상으로 해야 함. 일반 예약 응답은 항상 false
         boolean isGroupRow,
-        List<UUID> groupBookingIds
+        List<UUID> groupBookingIds,
+        // 이 예약이 어느 상담에서 나왔는지(2026-10-11) — 상담에서 "예약 잡기"로 만든 예약만 값이
+        // 있고, 그 외엔 null. 그룹 합산 행(fromGroup)도 null로 내려감
+        UUID consultationId
 ) {
     public static BookingResponse from(Booking booking, BookingItem item, Customer customer, ShopUser shopUser) {
         return from(booking, item, customer, shopUser, List.of());
@@ -86,10 +100,18 @@ public record BookingResponse(
     public static BookingResponse from(
             Booking booking, BookingItem item, Customer customer, ShopUser shopUser, List<BookingPayment> payments
     ) {
+        return from(booking, item, customer, shopUser, payments, List.of());
+    }
+
+    public static BookingResponse from(
+            Booking booking, BookingItem item, Customer customer, ShopUser shopUser,
+            List<BookingPayment> payments, List<BookingRefund> refunds
+    ) {
         OffsetDateTime localStartsAt = toLocalZone(booking.getStartsAt());
         OffsetDateTime localEndsAt = toLocalZone(booking.getEndsAt());
         return new BookingResponse(
                 booking.getId(),
+                booking.getBookingGroup() != null ? booking.getBookingGroup().getBookingNumber() : booking.getBookingNumber(),
                 customer.getId(),
                 customer.getName(),
                 customer.getPhone(),
@@ -110,6 +132,7 @@ public record BookingResponse(
                 booking.getPaidAmount(),
                 booking.getUnpaidAmount(),
                 payments.stream().map(PaymentLineItemResponse::from).toList(),
+                refunds.stream().map(RefundLineItemResponse::from).toList(),
                 booking.getMembershipId(),
                 booking.getMembershipDelta(),
                 booking.getSubscriptionItemId(),
@@ -119,10 +142,12 @@ public record BookingResponse(
                 booking.getUpdatedBy() != null ? booking.getUpdatedBy().getUser().getName() : null,
                 booking.getPaymentConfirmedAt() != null ? toLocalZone(booking.getPaymentConfirmedAt()) : null,
                 booking.getPaidBy() != null ? booking.getPaidBy().getUser().getName() : null,
+                booking.getBookingGroup() != null ? booking.getBookingGroup().getReceiptNumber() : booking.getReceiptNumber(),
                 booking.getBookingGroup() != null ? booking.getBookingGroup().getId() : null,
                 booking.getBookingGroup() != null ? booking.getBookingGroup().getNote() : null,
                 false,
-                List.of()
+                List.of(),
+                booking.getConsultation() != null ? booking.getConsultation().getId() : null
         );
     }
 
@@ -148,10 +173,13 @@ public record BookingResponse(
                 .stream().toList();
         String staffName = staffNames.isEmpty() ? null : String.join(", ", staffNames);
 
-        // 노쇼/취소는 이미 금액이 0으로 처리돼 있어서 합산에 영향 없음(수납 화면과 동일한 전제)
+        // 노쇼/취소는 이미 금액이 0으로 처리돼 있어서 합산에 영향 없음(수납 화면과 동일한 전제).
+        // 그룹 환불은 항상 소속 예약 전체를 한 번에 REFUNDED로 바꾸는 원자적 동작이라, 하나라도
+        // REFUNDED면 전부 REFUNDED인 게 정상이지만 혹시 몰라 anyMatch로 안전하게 판단
+        boolean anyRefunded = bookings.stream().anyMatch(b -> b.getPaymentStatus() == PaymentStatus.REFUNDED);
         boolean anyUnpaid = bookings.stream().anyMatch(b ->
                 "unpaid".equals(toFrontendStatus(b.getStatus(), b.getPaymentStatus(), b.getUnpaidAmount(), b.getPaymentConfirmedAt() != null)));
-        String status = anyUnpaid ? "unpaid" : "paid";
+        String status = anyRefunded ? "refunded" : (anyUnpaid ? "unpaid" : "paid");
 
         OffsetDateTime latestPaidAt = bookings.stream()
                 .map(Booking::getPaymentConfirmedAt)
@@ -167,6 +195,7 @@ public record BookingResponse(
 
         return new BookingResponse(
                 first.getId(),
+                first.getBookingGroup().getBookingNumber(),
                 customer.getId(),
                 customer.getName(),
                 customer.getPhone(),
@@ -187,6 +216,7 @@ public record BookingResponse(
                 bookings.stream().mapToInt(Booking::getPaidAmount).sum(),
                 bookings.stream().mapToInt(Booking::getUnpaidAmount).sum(),
                 groupPayments.stream().map(PaymentLineItemResponse::from).toList(),
+                List.of(),
                 null,
                 bookings.stream().mapToInt(Booking::getMembershipDelta).sum(),
                 null,
@@ -196,10 +226,12 @@ public record BookingResponse(
                 null,
                 latestPaidAt,
                 paidByName,
+                first.getBookingGroup().getReceiptNumber(),
                 first.getBookingGroup().getId(),
                 first.getBookingGroup().getNote(),
                 true,
-                bookings.stream().map(Booking::getId).toList()
+                bookings.stream().map(Booking::getId).toList(),
+                null
         );
     }
 
@@ -213,6 +245,7 @@ public record BookingResponse(
     private static String toFrontendStatus(
             BookingStatus status, PaymentStatus paymentStatus, int unpaidAmount, boolean paymentConfirmed
     ) {
+        if (paymentStatus == PaymentStatus.REFUNDED) return "refunded";
         if (status == BookingStatus.CANCELLED) return "cancelled";
         if (status == BookingStatus.NO_SHOW) return "noshow";
         if (paymentStatus == PaymentStatus.PAID) return "paid";

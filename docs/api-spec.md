@@ -67,18 +67,25 @@
 | HTTP | code | 설명 |
 |---|---|---|
 | 400 | `INVALID_INPUT` | 검증 실패 (`@Valid`, `@Validated`) |
-| 400 | `OVERPAYMENT` | 미수금을 초과하는 결제 금액 *(Revenue 미구현이라 아직 안 씀)* |
+| 400 | `OVERPAYMENT` | 미수금을 초과하는 결제 금액 *(아직 어디서도 던지지 않음)* |
 | 401 | `LOGIN_FAILED` | 이메일 또는 비밀번호 불일치 (구분 안 함) |
 | 401 | `INVALID_TOKEN` | 토큰 없음/변조 |
 | 401 | `EXPIRED_TOKEN` | Access 만료 → 재발급 필요 |
 | 401 | `REFRESH_TOKEN_REUSED` | 이미 로테이션되어 폐기된 refresh_token 재사용 → 탈취 의심, 해당 유저 세션 전체 무효화 |
 | 403 | `ACCESS_DENIED` | 역할 권한 부족 |
 | 403 | `FORBIDDEN_SHOP_ACCESS` | 타 매장 리소스 접근 *(정의만 되어있고 아직 던지는 곳 없음)* |
-| 404 | `USER_NOT_FOUND` / `SHOP_NOT_FOUND` / `STAFF_NOT_FOUND` / `SERVICE_NOT_FOUND` / `CUSTOMER_NOT_FOUND` / `BOOKING_NOT_FOUND` | |
+| 404 | `USER_NOT_FOUND` / `SHOP_NOT_FOUND` / `STAFF_NOT_FOUND` / `SERVICE_NOT_FOUND` / `CUSTOMER_NOT_FOUND` / `BOOKING_NOT_FOUND` / `CONSULTATION_NOT_FOUND` | |
 | 409 | `EMAIL_DUPLICATED` | 이메일 중복 |
 | 409 | `SLUG_DUPLICATED` | 매장 slug 중복 (현재는 서버가 자동 생성하는 값이라 실질적으로 발생 안 함) |
 | 409 | `CUSTOMER_PHONE_DUPLICATED` | 같은 매장 내 고객 전화번호 중복 |
-| 409 | `BOOKING_TIME_CONFLICT` | 담당자 시간대 겹침 (동적 메시지 — 담당자명 + 겹치는 시간대 포함) |
+| 409 | `BOOKING_TIME_CONFLICT` | 담당자/고객 시간대 겹침 — 예약을 만들거나 고치려는데 **예약 또는 상담**과 겹치면(상담↔예약 교차 검사, 2026-10-11) 던짐. 동적 메시지(담당자명/고객명 + 겹치는 시간대 + 충돌 대상이 "예약"/"상담" 중 뭔지) |
+| 409 | `BOOKING_PAYMENT_CONFIRMED` | 결제 확인된(`paid`/`unpaid`) 예약은 삭제 불가 (수납 삭제로 먼저 리셋 필요) |
+| 409 | `BOOKING_NOT_REFUNDABLE` | 환불할 결제 내역이 없음(결제 확인 전, 또는 결제 금액·크레딧 둘 다 0) — 2026-10-10 |
+| 409 | `BOOKING_ALREADY_REFUNDED` | 이미 환불된 예약/그룹 재환불 시도 — 2026-10-10 |
+| 409 | `BOOKING_GROUP_REFUND_NOT_SUPPORTED` | 그룹에 속한 예약을 단건 환불 엔드포인트(`POST /bookings/{id}/refund`)로 호출 — 그룹은 전용 엔드포인트(6-2장) 사용 — 2026-10-10 |
+| 409 | `BOOKING_REFUND_EXCEEDS_PAID` | 환불 요청 금액 합계가 실제로 받은 결제 금액을 초과 — 2026-10-10 |
+| 409 | `CONSULTATION_TIME_CONFLICT` | 상담자/고객 시간대 겹침 — 상담을 만들거나 고치려는데 **상담 또는 예약**과 겹치면 던짐(교차 검사) — 2026-10-11 |
+| 409 | `CONSULTATION_HAS_BOOKINGS` | 이 상담에서 생성된 예약(`consultation_id`로 연결)이 있어 삭제 불가 — 2026-10-11 |
 | 409 | `INVALID_STATUS_TRANSITION` | 허용되지 않은 상태 전이 *(상태 전이 API 미구현이라 아직 안 씀)* |
 | 409 | `SERVICE_STILL_ACTIVE` | 활성 상태인 서비스는 삭제 불가 (비활성화 먼저 필요) |
 | 409 | `STAFF_STILL_ACTIVE` | 활성 상태인 직원은 삭제 불가 (비활성화 먼저 필요) |
@@ -558,7 +565,7 @@ Response `200`은 `POST /staff`와 동일한 형태.
 
 ---
 
-## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
+## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력/수납 이력]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
 
 역할 구분 없이 `OWNER`, `MANAGER`, `STAFF` 전체가 모든 예약을 조회/생성/수정/삭제 가능.
 
@@ -607,12 +614,12 @@ Response `200`은 `POST /staff`와 동일한 형태.
 > 담당자 시간대 겹침 하나뿐입니다.
 >
 > **변경 6**: `GET /bookings/{bookingId}` 단건 상세 조회, `GET /bookings/available-slots` 예약
-> 가능 시간 조회, 환불(`POST /bookings/{id}/refunds`), `booking_histories` 기록—전부 아직
-> 없습니다. 단건 상세가 필요하면 지금은 `GET /bookings`로 받은 목록에서 프론트가 필터링해서
-> 씁니다.
+> 가능 시간 조회, `booking_histories` 기록—전부 아직 없습니다. 단건 상세가 필요하면 지금은
+> `GET /bookings`로 받은 목록에서 프론트가 필터링해서 씁니다. (환불은 2026-10-10에 구현됨 —
+> 6-2장 참고. 원 설계의 `POST /bookings/{id}/refunds`와는 경로가 다름.)
 >
-> **변경 7**: 결제 등록(`POST /bookings/{id}/payments`)은 구현했지만 원 설계(7장 Revenue)와
-> 모양이 다릅니다. 별도 `revenues` 테이블 대신 **`booking_payments` 테이블**에 카드/현금/계좌이체로
+> **변경 7**: 결제 등록(`POST /bookings/{id}/payments`)은 구현했지만 원 설계(옛 Revenue 장,
+> 2026-10-11 문서에서 삭제 — 아래 참고)와 모양이 다릅니다. 별도 `revenues` 테이블 대신 **`booking_payments` 테이블**에 카드/현금/계좌이체로
 > 나눠 낸 각 줄을 그대로 쌓고(호출마다 새 줄 추가 + 같은 요청 안에서 기존 줄 수정/삭제도 가능), 예약의 `paid_amount`는 그
 > 예약의 `booking_payments` 합계로 다시 계산합니다. 한 번의 요청에 여러 결제 수단 줄을 같이
 > 보낼 수 있어서(카드 2번 등 분할결제) 원 설계의 "한 번에 한 건" 모델보다 유연합니다. 초과결제
@@ -652,7 +659,17 @@ Response `200`은 `POST /staff`와 동일한 형태.
     "subscription_amount": 0,
     "credit_delta": 0,
     "created_by_name": "테스트사장",
-    "updated_by_name": "테스트사장"
+    "updated_by_name": "테스트사장",
+    "paid_at": null,
+    "paid_by_name": null,
+    "receipt_number": null,
+    "booking_number": "20261010001",
+    "booking_group_id": null,
+    "group_note": null,
+    "is_group_row": false,
+    "group_booking_ids": [],
+    "consultation_id": null,
+    "refunds": []
   }
 ]
 ```
@@ -683,6 +700,21 @@ API를 호출한 사람(`bookings.created_by_shop_user_id`/`updated_by_shop_user
 (음수면 적립이라 복원할 "쓴 줄"이 없으므로 복원 안 함).
 `payments`는 결제 내역(`payment_id`/`method`/`amount`/`paid_at`) 배열 — N+1 쿼리를 피하려고 **목록 조회에서는
 항상 빈 배열**이고, 생성/수정/`POST /payments` 같은 단건 응답에서만 실제로 채워집니다.
+`paid_at`/`paid_by_name`(2026-10-07 추가)은 "수납 이력" 화면용 — 결제가 처리된 시각과 처리한 사람.
+`updated_by_name`은 메모 수정 등으로도 바뀌어서 결제 처리자를 못 가리키므로 별도 필드로 분리.
+`receipt_number`(2026-10-10 추가)는 결제 확인을 **처음** 누른 시점에 한 번만 발급되는 "YYYYMMDD순번"
+수납번호(날짜 8자리 + 3자리 0패딩 순번, 매장·날짜별 카운터 — `receipt_number_counters` 테이블,
+999건 넘으면 자연히 자릿수 늘어남, 대쉬 없음). 재수정해도 그대로 유지되고, `reset_confirmation: true`로
+결제를 되돌리면 `null`로 비워졌다가 다음에 다시 결제하면 새 번호가 발급됨(영수증 취소 후 재발행과
+같은 개념). 아직 결제 전이면 `null`.
+`booking_number`(2026-10-10 추가)는 **예약을 생성한 시점**에 한 번만 발급되는 같은 형식의 번호 —
+수납번호와 완전히 별개 순번(`booking_number_counters`)이고, 결제 여부/재수정과 무관하게 그 예약이
+존재하는 한 계속 유지됨(삭제되지 않는 한 `null`이 되는 경우가 없음).
+`booking_group_id`/`group_note`/`is_group_row`/`group_booking_ids`는 그룹 예약용 필드 — 6-1장 참고.
+`refunds`(2026-10-10 추가)는 환불 내역 배열 — `payments`와 같은 이유로 **목록 조회에서는 항상 빈
+배열**이고, 환불 처리 응답/`GET /bookings/{id}/refunds` 조회에서만 채워짐(6-2장 참고).
+`consultation_id`(2026-10-11 추가)는 이 예약이 어느 상담에서 나왔는지 — 상담 상세에서 "예약
+잡기"로 생성한 예약만 값이 있고, 그 외엔 `null`(7장 참고).
 
 ### `GET /bookings/history` — `OWNER`, `MANAGER` — 신규 (2026-10-06)
 
@@ -694,6 +726,24 @@ API를 호출한 사람(`bookings.created_by_shop_user_id`/`updated_by_shop_user
 검색/상태 필터/페이지네이션은 프론트에서 처리. STAFF는 권한 없음(예약 생성/조회는 되지만 전체
 이력 조회는 OWNER/MANAGER만 — 서비스 관리가 STAFF 메뉴에 없는 것과 같은 기준).
 
+### `GET /bookings/payment-history` — `OWNER`, `MANAGER` — 신규 (2026-10-07)
+
+결제 확인을 **한 번이라도 누른**(`payment_confirmed_at IS NOT NULL`, 0원 확인 포함) 예약만 전부 반환,
+결제 처리 시점(`paid_at`) 최근순 — "수납 이력" 화면용. 응답 형태는 `GET /bookings`와 동일한
+`BookingResponse` 배열이되, 두 그룹으로 나눠 처리됨:
+- `booking_group_id IS NULL`인 예약(단건)은 지금처럼 한 줄씩 그대로.
+- `booking_group_id IS NOT NULL`인 예약들은 **같은 그룹끼리 묶어서 한 줄로 합친 행**(2026-10-09
+  추가, `BookingResponse.fromGroup()`)으로 내려감 — 서비스명은 ", "로 join, 담당자명은 중복
+  제거 후 join, 금액 필드(청구액/할인/수납액/미수금/회원권/구독 차감)는 전부 합산, 결제수단별
+  금액(`payments`)은 그 그룹 자신의 `booking_group_payments`를 그대로 매핑(예약별로 안 쪼개짐
+  — 6-1장 참고), 상태는 묶인 예약 중 하나라도 `unpaid`면 그룹도 `unpaid`, 날짜/시각은 가장
+  이른 예약 기준, `is_group_row: true` + `group_booking_ids`(그 그룹에 속한 모든 예약 id)로
+  표시됨. 단건 행은 `is_group_row: false`, `group_booking_ids: []`.
+- 최종 리스트는 그룹 합산 행과 단건 행을 합쳐서 `paid_at` 기준으로 다시 정렬(둘이 섞여서 최근순으로
+  나와야 하므로).
+
+STAFF는 권한 없음(예약 이력과 같은 기준).
+
 ### `POST /bookings` — `OWNER`, `MANAGER`, `STAFF`
 ```json
 {
@@ -702,10 +752,12 @@ API를 호출한 사람(`bookings.created_by_shop_user_id`/`updated_by_shop_user
   "service_id": "uuid",
   "date": "2026-05-27",
   "start_time": "10:00:00",
-  "note": "펌 상담 후 결정"
+  "note": "펌 상담 후 결정",
+  "consultation_id": null
 }
 ```
-`shop_user_id`는 선택(담당자 미지정 허용), 나머지는 필수.
+`shop_user_id`는 선택(담당자 미지정 허용), 나머지는 필수. `consultation_id`(2026-10-11 추가)는
+상담 상세에서 "예약 잡기"로 생성할 때만 보내는 선택 필드 — 7장 참고.
 
 서버 계산:
 - `ends_at` = (`date` + `start_time`을 KST로 합친 값) + 선택된 서비스의 `duration_minutes`
@@ -834,7 +886,25 @@ clamp하므로, 음수나 과도한 값을 보내도 안전합니다.
 
 하드 삭제 (`booking_services` 스냅샷도 함께 삭제, 취소 상태로 남기는 게 아니라 행 자체가 사라짐).
 
-에러: `BOOKING_NOT_FOUND`
+**결제 확인된 예약은 삭제 불가(2026-10-10 추가)**: `paymentConfirmedAt != null`(`status`가
+`paid`든 `unpaid`든 상관없이 — 결제 확인을 한 번이라도 눌렀으면 둘 다 이 값이 찍힘)이면
+`BOOKING_PAYMENT_CONFIRMED`(409)로 거부됨. 이미 결제·수납번호·회원권/구독 차감 기록이 남은
+예약을 그대로 하드 삭제해버리면 그 돈 기록이 통째로 사라지는 사고(매출 집계 누락, 회원권/구독
+차감분이 영영 안 돌아옴 등)를 막기 위함. 지우려면 먼저 `POST /bookings/{id}/payments`를
+`reset_confirmation: true`로 호출해서 결제 확정을 되돌린 뒤(이 과정에서 회원권/구독 사용분도
+기존 reverse 로직으로 정상 복구됨) 다시 삭제를 호출해야 함. 프론트도 `status`가 `paid`/`unpaid`인
+동안은 삭제 버튼을 `disabled` 처리해서 같은 기준으로 미리 막음(`BookingFormModal.tsx`).
+→ 이 가드 덕분에 바로 아래 "나중에 할 일"의 "예약 삭제 시 구독 복구" 이슈는 실질적으로 더 이상
+재현 불가능해짐(결제 확인된 예약을 지우려면 항상 리셋을 먼저 거쳐야 하고, 리셋 자체가 이미
+회원권/구독을 정상적으로 복구하므로).
+
+**그룹의 마지막 예약이면 `booking_groups`도 같이 정리(2026-10-10 추가)**: 삭제 후 그 그룹에
+남은 예약이 0건이면 `BookingGroup` 행도 함께 삭제(의미 없는 고아 방지). `booking_group_payments`는
+FK가 `ON DELETE CASCADE`라 자동으로 같이 지워짐. 그룹에 다른 예약이 남아있으면 그룹 행은
+그대로 둠(FK가 `ON DELETE`절 없는 기본 `RESTRICT`라서, 혹시 이 카운트 로직에 버그가 있어도
+DB가 참조 무결성으로 막아줌).
+
+에러: `BOOKING_NOT_FOUND`, `BOOKING_PAYMENT_CONFIRMED`
 
 ### `GET /bookings/{bookingId}` `[미구현]` — 상세 (+ `histories` 포함)
 
@@ -871,50 +941,386 @@ cancelled → (종료)
 
 ---
 
-## 7. Revenue `[미구현]`
+## 6-1. Booking Group (그룹 예약) `[구현됨: 생성/그룹 결제/그룹 결제내역 조회/메모]` — 신규 (2026-10-07~10-10)
 
-> 결제 등록 자체는 6장의 `POST /bookings/{id}/payments`로 구현했습니다(변경 7 참고). 여기 남은
-> `revenues` 테이블/리포팅(합계·직원별·방식별 집계)과 환불은 아직 없습니다.
+> **왜 생겼나**: 한 고객이 한 번 방문해서 서로 다른 시간/서비스/담당자로 여러 건을 예약하는 경우
+> (예: 14:00 커트@A직원 → 14:30 염색@B직원 → 15:30 네일@C직원), 원래 구조로는 세 건이 서로
+> 무관해서 결제를 세 번 따로 해야 했음. 이 건들을 "같은 방문"으로 묶어서 결제를 한 번에 끝낼 수
+> 있게 하려고 `booking_groups`(V18)를 추가함.
+>
+> **"단건 = 그룹 1개" 설계 원칙**: 그룹을 "DB에 반드시 있는 것"이 아니라 "결제 화면이 받는 예약
+> 묶음(1개 이상)"으로 봄 — 묶음 크기가 1이면 지금까지의 단건 로직과 100% 동일하게 동작(`bookings.
+> booking_group_id`가 계속 `null`), 2 이상이면 이 장의 그룹 로직을 탐. 그래서 **기존에 이미 쌓인
+> 모든 단건 예약은 전혀 손댈 필요가 없었음** — 백필 마이그레이션 없이 이 기능을 넣을 수 있었던
+> 이유. 프론트도 예약 생성/결제 화면을 `BookingFormModal`/`PaymentModal` 하나씩으로 통합해서
+> 쓰고(단건 전용 화면 따로 안 둠), 내부적으로 묶음 크기가 1이면 그대로 기존 단건 API(`POST
+> /bookings`, `POST /bookings/{id}/payments`)를 호출함 — 그래서 가장 많이 쓰이는 "서비스 1개"
+> 경로는 이 기능이 생겨도 1바이트도 안 바뀜.
 
-### `POST /bookings/{bookingId}/refunds` — `OWNER`, `MANAGER`
-`{ "amount": 30000, "reason": "고객 요청" }`
+### 스키마
 
-### `GET /revenues?from=2026-05-01&to=2026-05-31&staff_id=&page=0&size=20`
+```
+booking_groups
+  id                       UUID PK
+  shop_id, customer_id     FK
+  created_by_shop_user_id  FK (nullable)
+  credit_delta             INTEGER  — 그룹 레벨 초과결제가 크레딧에 끼친 순영향(아래 참고)
+  note                     TEXT     — 방문 전체 메모(서비스별 개별 메모 대신, 2026-10-08 V19)
+  receipt_number           VARCHAR(20)  — 수납번호(2026-10-10 V22, 아래 참고)
+  booking_number           VARCHAR(20)  — 예약번호(2026-10-10 V23, 아래 참고)
+
+bookings.booking_group_id  UUID FK → booking_groups.id (nullable, ON DELETE 절 없음=RESTRICT)
+
+booking_group_payments     — booking_payments(6장 변경7)와 완전히 같은 모양이지만 FK가
+  id, booking_group_id, method, amount, created_at, updated_at    booking_group_id (V20)
+  (ON DELETE CASCADE — 그룹이 지워지면 같이 지워짐)
+```
+
+### `POST /booking-groups` — `OWNER`, `MANAGER`, `STAFF`
 ```json
 {
-  "content": [
-    {
-      "revenue_id": "uuid",
-      "booking_id": "uuid",
-      "customer_name": "이수진",
-      "staff_name": "이스태프",
-      "service_names": ["염색"],
-      "amount": 80000,
-      "type": "payment",
-      "payment_method": "card",
-      "recorded_at": "2026-05-27T12:30:00"
-    }
+  "customer_id": "uuid",
+  "visits": [
+    { "service_id": "uuid", "shop_user_id": "uuid", "date": "2026-10-10", "start_time": "14:00", "note": "" },
+    { "service_id": "uuid", "shop_user_id": "uuid", "date": "2026-10-10", "start_time": "14:30", "note": "" }
   ]
 }
 ```
+`customer_id`/`visits`는 필수, `visits`는 최소 1개. 각 visit의 `service_id`/`date`/`start_time`은
+필수, `shop_user_id`(담당자 미지정 허용)/`note`는 선택 — 6장 `POST /bookings`와 같은 필수/선택
+기준. `BookingGroup` 하나를 만들고, `visits` 배열의 각 항목마다 6장 `POST /bookings`와 완전히 같은
+생성 로직(겹침 체크 포함, `createSingleBooking()` 공용 헬퍼로 재사용)을 돌려서 `booking_group_id`가
+채워진 `Booking`을 그만큼 만듦. 그룹 생성 직후 `booking_number`를 한 번 발급해서 그룹 전체가
+공유(아래 참고). 응답:
+```json
+{ "group_id": "uuid", "bookings": [ /* BookingResponse 배열 */ ], "payments": [] }
+```
+에러: `CUSTOMER_NOT_FOUND`, `SERVICE_NOT_FOUND`, `STAFF_NOT_FOUND`, `BOOKING_TIME_CONFLICT`(6장과 동일)
 
-### `GET /revenues/summary?from=2026-05-01&to=2026-05-31`
+### `POST /booking-groups/{groupId}/payments` — `OWNER`, `MANAGER`, `STAFF`
 ```json
 {
-  "total_revenue": 3240000,
-  "total_refund": 80000,
-  "net_revenue": 3160000,
-  "booking_count": 87,
-  "unpaid_amount": 210000,
-  "by_payment_method": { "cash": 800000, "card": 2200000, "transfer": 240000 },
-  "by_staff": [
-    { "staff_name": "김매니저", "revenue": 1800000, "booking_count": 48 }
+  "per_booking": [
+    { "booking_id": "uuid", "discount_amount": 5000, "use_membership_id": null, "use_subscription_item_id": null, "note": "" },
+    { "booking_id": "uuid", "discount_amount": 0 }
   ],
-  "daily": [
-    { "date": "2026-05-01", "revenue": 120000, "booking_count": 4 }
-  ]
+  "payments": [{ "method": "CARD", "amount": 70001 }],
+  "updated_payments": [{ "payment_id": "uuid", "method": "CASH", "amount": 20000 }],
+  "deleted_payment_ids": ["uuid"],
+  "apply_credit_amount": 0,
+  "note": "",
+  "reset_confirmation": false
 }
 ```
+`per_booking`은 필수(최소 1개) — 그룹에 속한 예약 전부를 안 보내도 되고, **지금 결제할 것만**
+보내면 됨(예: 일부가 취소/노쇼라 결제 대상에서 빠지는 경우). 각 줄의 `booking_id`만 필수,
+`discount_amount`/`use_membership_id`/`use_subscription_item_id`/`note`는 전부 선택(생략 시
+할인 0원·회원권/구독 미적용·메모 없음 — 6장 단건 결제와 같은 기준). `payments`/`updated_payments`/
+`deleted_payment_ids`도 전부 선택(생략/빈 배열 가능 — 금액/메모만 고칠 때는 안 보내도 됨).
+
+**핵심 설계**: 할인/회원권/구독처럼 "어느 서비스 몫인지 명확한 돈"은 지금처럼 예약
+(`Booking`) 하나하나에 그대로 적용하고(6장 `POST /bookings/{id}/payments`의 회원권/구독 적용
+로직을 예약마다 그대로 재사용), 카드/현금/계좌이체처럼 "어느 서비스 몫인지 안 가리는 돈"만
+그룹 전체 합계 기준으로 입력받아 **예약별로 쪼개지 않고 그룹(`BookingGroup`) 자신의
+`booking_group_payments`에 그대로 저장**함. `updated_payments`/`deleted_payment_ids`도 이제
+예약이 아니라 **그룹 레벨**로 한 번만 보냄(개별 `per_booking[i]`엔 더 이상 결제수단 필드 없음).
+
+처리 순서(한 트랜잭션): ① 그룹이 전에 썼던 회원권/구독/크레딧 반영분을 전부 리버스(그룹 레벨
+`credit_delta`도 같이) → ② `reset_confirmation: true`면 각 예약을 `resetPaymentConfirmation()`으로
+되돌리고 `booking_group_payments` 전체 삭제 + `receipt_number`도 `null`로 비우고 끝(아래
+"전체 삭제" 참고) → ③ 그룹 레벨 `deleted_payment_ids`/`updated_payments` 반영 → ④ 예약별
+할인 적용 후 청구액(`billedAmount`) 계산 → ⑤ **예약별로 회원권 → 구독 차감을 `billedAmount`
+전액 기준으로 먼저 계산**(이미 받은 카드/현금 금액과 무관하게) → ⑥ 그렇게 구한
+"회원권/구독 차감 후 남은 금액"(`remainingDue`)에, 그룹에 이미 저장돼 있던 결제줄 합계 →
+이번에 새로 받은 결제줄 순서로 하나의 연속된 워터폴을 채움(예약 순서대로) → ⑦ 그 워터폴을
+다 채우고도 돈이 남으면(예: 결제 후에 할인/구독을 늘려서 청구액이 줄어든 경우) 그룹 레벨
+초과분(`groupExcess`)으로 따로 떼서 고객 크레딧에 적립 → ⑧ 선결제 크레딧 차감도 같은 워터풀
+방식으로 남은 금액에 적용 → ⑨ 각 예약에 `processPayment()` 적용(기존 단건 로직 그대로) → ⑩
+그룹 결제 확인이 **처음**이면(`group.receipt_number == null`) 수납번호 발급.
+
+> **왜 ⑤·⑥번 순서가 중요한가** (2026-10-10 버그 수정): 처음엔 "그룹에 이미 저장된 결제줄
+> 합계를 예약 순서대로 billedAmount 용량만큼 채워서 existingPaid를 구한 다음, 그 나머지로
+> 회원권/구독 한도를 계산"하는 순서였음. 근데 이러면 이미 카드로 전액 결제된 그룹에 나중에
+> 회원권을 추가로 적용하려 할 때, 그 예약 몫이 "이미 카드로 다 받은 걸로" 계산돼서 회원권 적용
+> 한도가 0으로 막혀버리는 버그가 있었음(재수정 시나리오에서만 드러남 — 최초 결제 때는 문제
+> 없었음). 회원권/구독은 "이미 받은 돈과 무관하게 서비스 원가 기준으로 얼마나 깎을 수 있는지"를
+> 먼저 정하고, 그 다음에 "깎고 남은 금액을 기존+신규 결제수단이 메운다"는 순서로 바꿔서 해결함.
+> 같은 이유로 "그룹 결제수단 중 어느 예약 몫에도 안 들어가는 초과분"(⑦)을 놓치지 않고 그룹
+> 레벨 크레딧으로 챙기는 것도 이 수정에서 같이 들어감(전에는 조용히 누락돼서 "카드로 더
+> 받았는데 수납 금액은 적게 표시"되는 버그가 있었음).
+
+**전체 삭제**(`reset_confirmation: true`): 그룹에 속한 모든 예약을 `resetPaymentConfirmation()`으로
+되돌리고(결제 전 상태로), `booking_group_payments`를 통째로 지우고, 그룹 `credit_delta`를 0으로,
+`receipt_number`를 `null`로 비움. 다음에 다시 결제하면 새 수납번호가 발급됨(영수증 취소 후
+재발행과 같은 개념).
+
+**`note` 필드가 두 군데 있고 상황에 따라 쓰이는 쪽이 다름**: 일반 결제 확인(`reset_confirmation:
+false`)에서는 각 예약에 **`per_booking[i].note`**가 그 예약 각각의 메모로 저장되고(최상위
+`note`는 이 경로에서는 안 씀), **전체 삭제**(`reset_confirmation: true`)에서는 반대로 **최상위
+`note`** 하나가 그룹에 속한 모든 예약에 똑같이 적용됨(`per_booking[].note`는 이 경로에서는
+무시됨). 헷갈리기 쉬운 부분이라 명시: 평소엔 예약별 메모, 삭제할 땐 공통 메모 하나.
+
+응답: `POST /booking-groups`와 같은 모양, `payments`엔 그 시점 그룹의 저장된 결제줄이 그대로 담김.
+
+에러: `BOOKING_NOT_FOUND`(그룹/예약 소속 불일치 포함), `PAYMENT_NOT_FOUND`(그룹에 속하지 않는
+결제줄 id), 6장 `POST /bookings/{id}/payments`의 회원권/구독 관련 에러 전부(`MEMBERSHIP_EXPIRED` 등)
+
+### `GET /booking-groups/{groupId}/payments` — `OWNER`, `MANAGER`, `STAFF`
+
+그 그룹 자신의 결제 내역(`payment_id`/`method`/`amount`/`paid_at`, 예약별로 안 쪼개짐)을
+시간순으로 반환. 6장 `GET /bookings/{id}/payments`의 그룹 버전 — 결제 모달이 그룹 예약으로
+열릴 때 이 엔드포인트로 조회.
+
+에러: `BOOKING_NOT_FOUND`
+
+### `PATCH /booking-groups/{groupId}` — `OWNER`, `MANAGER`, `STAFF`
+```json
+{ "note": "이 방문 전체에 대한 메모" }
+```
+그룹 전체 메모만 갱신(결제/금액 로직과 완전히 분리된 단순 업데이트, 2026-10-08). 서비스별
+`Booking.note`와는 별개 필드.
+
+에러: `BOOKING_NOT_FOUND`
+
+### 수납번호 / 예약번호 (2026-10-10, V22/V23)
+
+둘 다 "YYYYMMDD순번"(날짜 8자리 + 순번 3자리 0패딩, 대쉬 없음 — 999건 넘으면 자릿수 자연히
+늘어남) 형식이지만 **완전히 독립된 두 순번**(`receipt_number_counters` / `booking_number_counters`,
+둘 다 `(shop_id, date)` 기준 매장·날짜별 카운터, `INSERT ... ON CONFLICT ... DO UPDATE ...
+RETURNING`으로 원자적 증가 — 동시 요청에도 번호가 안 겹침):
+
+- **예약번호**(`booking_number`): 예약(단건) 또는 그룹을 **생성한 시점**에 한 번만 발급, 결제
+  여부/재수정과 무관하게 그 예약/그룹이 삭제되기 전까지 계속 유지.
+- **수납번호**(`receipt_number`): 결제 확인을 **처음** 누른 시점에 한 번만 발급, 재수정해도
+  유지되지만 `reset_confirmation: true`로 결제를 되돌리면 `null`로 비워졌다가 다음 결제 때 새
+  번호가 발급됨.
+
+그룹이면 그룹(`BookingGroup`) 쪽에만 발급되고 그룹에 속한 개별 `Booking`의 `booking_number`/
+`receipt_number`는 계속 `null`로 남음 — `BookingResponse.from()`이 응답을 만들 때 "이 예약이
+그룹에 속해 있으면 그룹의 번호를, 아니면 자기 자신의 번호를" 조회해서 채워주므로, 그룹에 속한
+예약을 응답으로 받아도 `booking_number`/`receipt_number`가 `null`로 보이는 일은 없음.
+
+### 그룹의 마지막 예약이 지워지면 그룹도 같이 정리 (2026-10-10)
+
+`DELETE /bookings/{bookingId}`(6장)로 그룹에 속한 예약을 지울 때, 그 그룹에 남은 예약이 0건이
+되면 `BookingGroup` 행도 같이 지움(의미 없는 고아 방지) — `booking_group_payments`는 FK가
+`ON DELETE CASCADE`라 자동으로 같이 지워짐. 아직 남은 예약이 있으면 그룹 행은 그대로 둠
+(`bookings.booking_group_id`가 `ON DELETE` 절 없는 기본 `RESTRICT`라서, 이 카운트 로직에 버그가
+있어도 DB가 참조 무결성으로 막아줌).
+
+### 손 안 댄 것 (의도적으로 범위 밖)
+
+- 캘린더에서 그룹 블록끼리 시각적으로 묶어 보여주기(테두리 색 공유, 뱃지 등).
+- 기존에 이미 결제 확인됐던 그룹들의 `booking_payments`를 `booking_group_payments`로 백필 —
+  **V21에서 이미 함**(V20 적용 이전에 결제된 그룹들의 결제수단을 같은 그룹·같은 결제수단끼리
+  합쳐서 백필). 이후 새로 생기는 그룹은 처음부터 `booking_group_payments`에 바로 쌓이므로
+  추가 백필 불필요.
+- `DELETE /bookings/{id}`가 회원권/구독 사용분을 안 되돌리는 기존 버그 — 2026-10-10 가드
+  (6장 `DELETE /bookings/{bookingId}` 참고) 덕분에 사실상 도달 불가능해져서 실질적으로 해결됨.
+
+---
+
+## 6-2. 환불 (Refund) `[구현됨: 단건/그룹 전체]` — 신규 (2026-10-10~11)
+
+> **왜 생겼나**: 수납 이력 화면에서 돋보기(상세보기) → "환불 처리"를 누르면 그 결제를 환불할 수
+> 있어야 함. 서비스는 이미 제공된 거라 방문 횟수·회원권/구독 사용 이력은 그대로 두고, **실제로
+> 받은 돈만 돌려줌**. `PaymentStatus.REFUNDED`(기존에 선언만 돼 있고 안 쓰이던 enum 값)를 이제
+> 실제로 씀.
+>
+> **핵심 설계 원칙**:
+> - **되돌릴 수 없음**(재결제/재수정 불가 — 터미널 상태). 프론트는 "환불" 글자를 정확히 입력해야
+>   확인 버튼이 활성화되는 2차 확인을 거침.
+> - **돈만 건드림**: `totalAmount`/`discountAmount`/`paidAmount`/`membershipDelta`/`subscriptionDelta`
+>   등 "그 시점에 실제로 결제됐던 내역"은 전부 그대로 둠(이력 보존) — `unpaidAmount`만 0으로,
+>   `paymentStatus`만 `REFUNDED`로 바뀜.
+> - 카드/현금/계좌이체는 직원이 **결제수단·금액을 직접 고름**(원래 낸 수단과 다르게, 또는 일부만
+>   돌려줄 수도 있음 — 단 합계는 실제로 받은 금액을 못 넘음, 넘으면 `BOOKING_REFUND_EXCEEDS_PAID`).
+>   기본으로 자동 채워주는 금액은 없음(직원이 매번 명시적으로 입력).
+> - 선결제(크레딧)는 `credit_refund_amount`만큼(생략하면 썼던 크레딧 전액) `customers.credit_amount`로
+>   되돌리고 `credit_transactions`에 기록.
+> - 권한은 `OWNER`/`MANAGER`만(`STAFF`는 환불 처리 불가, 조회는 가능) — "돈이 나가는 민감한 액션"이라서.
+
+### `POST /bookings/{bookingId}/refund` — `OWNER`, `MANAGER` — 단건(그룹 아닌) 예약만
+```json
+{
+  "refunds": [{ "method": "CARD", "amount": 10000 }, { "method": "CASH", "amount": 5000 }],
+  "credit_refund_amount": 0,
+  "note": "고객 요청"
+}
+```
+`refunds`는 돌려줄 결제수단별 금액(생략/빈 배열 가능 — 크레딧만 돌려줄 때), `credit_refund_amount`는
+선택(생략 시 이 예약이 썼던 크레딧 전액), `note`는 선택.
+
+서버 동작: `refunds`의 각 줄을 `booking_refunds`(`booking_payments`와 같은 모양 + `refunded_by`/`note`)에
+새 줄로 저장 → `credit_refund_amount`를 `max(0, min(요청값, 이 예약의 creditDelta))`로 clamp해서
+고객 크레딧에 적립 → `booking.markRefunded()`(creditDelta만 그만큼 줄이고, `unpaidAmount=0`,
+`paymentStatus=REFUNDED`) → `recalculateUnpaidStats`.
+
+에러: `BOOKING_NOT_FOUND`, `BOOKING_GROUP_REFUND_NOT_SUPPORTED`(그룹에 속한 예약이면 — 그룹은
+바로 아래 그룹 전용 엔드포인트 사용), `BOOKING_ALREADY_REFUNDED`, `BOOKING_NOT_REFUNDABLE`
+(결제 확인 전, 또는 결제 금액·크레딧 둘 다 0), `BOOKING_REFUND_EXCEEDS_PAID`
+
+### `GET /bookings/{bookingId}/refunds` — `OWNER`, `MANAGER`, `STAFF`
+
+그 예약의 환불 내역(`refund_id`/`method`/`amount`/`refunded_by_name`/`note`/`refunded_at`)을
+시간순으로 반환. `GET /bookings/{id}/payments`의 환불 버전.
+
+에러: `BOOKING_NOT_FOUND`
+
+### `POST /booking-groups/{groupId}/refund` — `OWNER`, `MANAGER` — 그룹 전체를 한 번에 환불
+
+요청 모양은 단건과 완전히 동일(`refunds`/`credit_refund_amount`/`note`). **"서비스 하나만 부분
+환불"은 지원 안 함** — 그룹에 속한 예약 전부를 한 번에 `REFUNDED`로 바꾸는 원자적 동작만 지원
+(그룹 결제 확인이 항상 그룹 전체를 한 번에 처리하는 것과 대칭). 카드/현금/계좌이체는 그룹 결제가
+예약별로 안 쪼개져 있던 것과 같은 이유로 `booking_group_refunds`(`booking_group_payments`와 같은
+모양)에 그룹 단위로 저장.
+
+> **그룹 크레딧 환불 계산**: 환불 가능한 최대 크레딧 = **각 예약 자신의 `creditDelta`(양수만) 합계**.
+> `BookingGroup.creditDelta`(그룹 결제 재수정용 내부 집계값 — 그룹 레벨 초과분과 적용분의
+> 순영향)는 **더하지 않음** — 초과분이 없는 보통 케이스에서는 이미 `sum(booking.creditDelta)`와
+> 같은 값이라, 더하면 이중으로 돌려주게 됨. 요청한 크레딧 환불 총액은 각 예약의 `creditDelta` 몫까지
+> 예약 순서대로 워터폴로 분배해서 `markRefunded()` 호출(결제 워터풀과 같은 패턴).
+
+응답: `POST /booking-groups`와 같은 `BookingGroupResponse` 모양(`bookings` 전부 `status: "refunded"`,
+`payments`는 그 시점 그룹 결제 내역).
+
+에러: `BOOKING_NOT_FOUND`(그룹 소속 불일치), `BOOKING_ALREADY_REFUNDED`(그룹 내 예약 중 하나라도
+이미 환불됐으면), `BOOKING_NOT_REFUNDABLE`(그룹 내 예약 중 하나라도 결제 확인 전이면),
+`BOOKING_REFUND_EXCEEDS_PAID`
+
+### `GET /booking-groups/{groupId}/refunds` — `OWNER`, `MANAGER`, `STAFF`
+
+그 그룹 자신의 환불 내역을 시간순으로 반환. `GET /booking-groups/{id}/payments`의 환불 버전.
+
+에러: `BOOKING_NOT_FOUND`
+
+### 수납 이력 화면과의 연동
+
+`GET /bookings/payment-history`(6장)의 그룹 합산 행(`is_group_row: true`) 상태 계산도 `REFUNDED`를
+인식하도록 같이 수정됨(2026-10-11) — 그룹에 속한 예약 중 하나라도 `REFUNDED`면 합산 행도
+`"refunded"`(기존엔 `unpaid`/`paid` 둘만 구분했음). 프론트 `PaymentReceiptModal`은 `row.is_group_row`
+여부로 단건/그룹 환불 API를 자동으로 분기해서 호출(같은 확인 화면 UI 재사용).
+
+### 손 안 댄 것 (의도적으로 범위 밖)
+
+- 환불을 되돌려서 재결제하는 흐름(환불 자체가 터미널 상태라 "환불 취소"/"재결제" 개념 없음) —
+  필요성 제기됨(2026-10-11, "환불한 걸 재결제하는 경우도 있나") 하지만 보류, 설계 전.
+- 그룹 안 서비스 하나만 부분 환불 — 의도적으로 범위 밖(위 설계 원칙 참고, 워터폴 분배 모호성 문제
+  재발 방지).
+- 회원권/구독 구매 자체의 환불(잔여 사용량 비율로 환불 금액 산정) — 여전히 설계 전(10장 각주 참고).
+
+---
+
+## 7. Consultation (상담) `[구현됨: 생성/조회/수정/삭제]` — 신규 (2026-10-11)
+
+> **왜 생겼나**: 이 챕터 번호(7)는 원래 한 번도 구현되지 않았던 "Revenue"(결제/환불 리포팅) 설계가
+> 차지하고 있었습니다. 수납 이력(`GET /bookings/payment-history`, 6장)이 이미 그 역할을 실제로
+> 하고 있고, 프론트의 "매출" 화면도 원래 목업 데이터만 쓰던 죽은 화면이라 2026-10-11에 기능 자체를
+> 삭제했습니다(`revenues` 테이블도 V27로 드롭 — V1에서 만들어진 뒤 한 번도 안 쓰인 고아 테이블이었음).
+> 빈 챕터 번호를 새로 생긴 "상담" 기능에 재사용합니다.
+>
+> 상담은 예약과 구조가 비슷하지만 **서비스가 없어서** 소요시간을 자동으로 못 구하고, 대신 시작/
+> 종료 시간을 직접 입력받습니다. 결제 개념이 전혀 없고(`PaymentStatus` 없음), 상태는 예약과 같은
+> `BookingStatus`(`CONFIRMED`/`IN_PROGRESS`/`CANCELLED`/`NO_SHOW`)를 그대로 재사용합니다. 상담을
+> 진행하는 사람("상담자", `Consultation.shopUser`)은 나중에 그 상담에서 나온 예약의 담당자
+> ("시술담당자", `Booking.shopUser`)와 완전히 독립적인 배정입니다.
+
+### 스키마
+
+```
+consultations
+  id                       UUID PK
+  shop_id, customer_id     FK (not-null)
+  shop_user_id             FK (nullable, 상담자)
+  starts_at, ends_at       TIMESTAMPTZ (둘 다 직접 입력, 서비스 소요시간 파생 계산 없음)
+  status                   VARCHAR(20)  — BookingStatus 재사용(DB에는 lowercase 문자열로 저장)
+  note                     TEXT         — 상담일지, 자유 텍스트 하나
+  created_by/updated_by    FK (nullable, shop_user)
+
+bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절 없음=RESTRICT)
+  — 상담에서 "예약 잡기"로 생성한 예약만 값이 있음(한 상담 → 여러 예약 가능)
+```
+
+### `POST /consultations` — `OWNER`, `MANAGER`, `STAFF`
+```json
+{
+  "customer_id": "uuid",
+  "shop_user_id": "uuid",
+  "date": "2026-10-14",
+  "start_time": "14:00",
+  "end_time": "14:30",
+  "note": "펌 상담"
+}
+```
+`customer_id`/`date`/`start_time`/`end_time` 필수, `shop_user_id`(미지정 허용)/`note`는 선택.
+**`end_time`을 직접 받는 게 `POST /bookings`와의 핵심 차이**(서비스가 없어 소요시간을 못 구함) —
+`start_time < end_time` 검증(`INVALID_INPUT`).
+
+겹침 검사는 **상담↔예약 교차 검사**(2026-10-11, 범위를 명시적으로 이렇게 정함) — 상담자/고객
+기준으로 자기 테이블(`consultations`) 2번 + `bookings` 테이블 2번, 총 4번 검사. 같은 상담자가
+같은 시간에 상담과 예약 둘 다 잡혀 있는 걸 막기 위함(취소/노쇼는 검사 대상 제외).
+
+응답은 `ConsultationResponse`:
+```json
+{
+  "consultation_id": "uuid",
+  "customer_id": "uuid", "customer_name": "박회원", "customer_phone": "010-...",
+  "customer_birth_date": null, "customer_gender": null,
+  "shop_user_id": "uuid", "staff_name": "김매니저", "staff_role": "MANAGER",
+  "date": "2026-10-14", "start_time": "14:00:00", "end_time": "14:30:00",
+  "status": "confirmed", "note": "펌 상담",
+  "created_by_name": "테스트사장", "updated_by_name": "테스트사장"
+}
+```
+`status`는 `confirmed`/`in_progress`/`cancelled`/`noshow` 중 하나(결제 상태가 없어 예약처럼 합칠
+게 없음 — `BookingStatus`를 그냥 소문자로 직접 매핑).
+
+에러: `CUSTOMER_NOT_FOUND`, `STAFF_NOT_FOUND`, `INVALID_INPUT`(종료시간 ≤ 시작시간),
+`CONSULTATION_TIME_CONFLICT`(상담↔상담 또는 상담↔예약 겹침), `BOOKING_TIME_CONFLICT`(반대
+방향 — 예약을 만들다가 상담과 겹치면 이쪽 에러코드로 던져짐, 6장 참고)
+
+### `GET /consultations?from=2026-10-01&to=2026-10-31` — `OWNER`, `MANAGER`, `STAFF`
+
+기간 필수(`GET /bookings`와 같은 방식). `ConsultationResponse` 배열.
+
+### `PATCH /consultations/{consultationId}` — `OWNER`, `MANAGER`, `STAFF`
+```json
+{
+  "shop_user_id": "uuid",
+  "date": "2026-10-14", "start_time": "14:00", "end_time": "14:30",
+  "status": "cancelled",
+  "note": "펌 상담"
+}
+```
+`PATCH /bookings/{id}`와 같은 패턴 — 날짜/시간/담당자/메모/상태를 한 번에 덮어씀, 별도 상태
+전이 엔드포인트 없음. 겹침 재검증은 생성 때와 동일(자기 자신은 `AndIdNot`으로 제외, 교차 검사
+대상인 `bookings` 쪽엔 제외할 자기 자신이 있을 수 없어서 그냥 plain 겹침 메서드 사용).
+
+에러: `CONSULTATION_NOT_FOUND`, `STAFF_NOT_FOUND`, `INVALID_INPUT`, `CONSULTATION_TIME_CONFLICT`,
+`BOOKING_TIME_CONFLICT`
+
+### `DELETE /consultations/{consultationId}` — `OWNER`, `MANAGER`, `STAFF`
+
+하드 삭제. **이 상담에서 나온 예약이 있으면(`bookings.consultation_id`로 연결) 삭제 불가** —
+`409 CONSULTATION_HAS_BOOKINGS`. 결제 확인 가드(6장 `DELETE /bookings/{id}`)와 같은 이유로,
+연결된 예약이 고아 FK를 가리키게 되는 걸 막기 위함. 상담 자체는 결제 개념이 없어서 그 외엔
+가드 없음(예약과 달리 `BOOKING_PAYMENT_CONFIRMED` 같은 제약 없음).
+
+에러: `CONSULTATION_NOT_FOUND`, `CONSULTATION_HAS_BOOKINGS`
+
+### 상담 → 예약 전환 ("예약 잡기")
+
+전용 엔드포인트는 없음 — 상담 상세에서 "예약 잡기"를 누르면 프론트가 그 상담의 고객 정보를
+미리 채운 `POST /bookings` 생성 화면을 열고, 저장 시 평소와 같은 `POST /bookings` 요청에
+`consultation_id`(6장 참고)만 그 상담의 id로 채워서 보냄. 백엔드는 그 id가 있으면 shop 소속
+검증 후 `Booking.consultation` FK로 연결만 할 뿐, 상담자(`Consultation.shopUser`)와 예약
+담당자(`Booking.shopUser`) 사이에 아무 제약도 걸지 않음(완전히 독립).
+
+### 손 안 댄 것 (의도적으로 범위 밖)
+
+- 모바일 하단 리스트(날짜별 그룹 리스트)에 상담 포함 — 데스크톱 캘린더 타임라인만 대상.
+- 상담 자체에 결제/금액 개념 추가 — 전혀 없음, 상담에서 나온 예약만 결제 대상.
+- 상세 UI 다듬기 — 기능은 완성됐지만 사용자가 "디테일 UI는 나중에 잡을게"로 명시적으로 미룸(2026-10-11).
 
 ---
 
@@ -1295,9 +1701,13 @@ Response `201`
 - ~~프론트 전체~~ → **2026-10-02~10-04 해결**: "정기구독 관리" 상품 페이지(금액형/이월 설정 폼
   포함), 결제 모달 "구독 차감" 버튼/피커(금액형은 회원권처럼 편집 가능한 차감액 입력), 수납
   페이지 "구독 판매" 액션, "정기구독 이력" 페이지까지 전부 구축됨.
-- **예약 삭제 시 구독 복구**: 회원권과 같은 기존 미해결 이슈 — `deleteBooking()`은 크레딧만
-  되돌리고 회원권/구독 사용분은 안 되돌림(예약을 지우기 전에 결제를 리셋하면 되지만, 삭제
-  자체에서는 누락). 회원권 쪽도 같은 상태라 이번에 같이 고치지 않고 기록만 남김.
+- ~~예약 삭제 시 구독 복구~~ → **2026-10-10 사실상 해결**: `deleteBooking()` 자체는 여전히
+  크레딧만 되돌리고 회원권/구독 사용분을 안 되돌리는 코드지만, 이제 `paymentConfirmedAt != null`인
+  예약은 삭제 자체가 `BOOKING_PAYMENT_CONFIRMED`로 막혀서 이 경로를 탈 수가 없음 — 지우려면
+  반드시 먼저 결제를 리셋해야 하고, 리셋이 이미 회원권/구독을 정상 복구함. 회원권 쪽도 동일 전제로
+  막혀 있어서 같은 이유로 이제 안전함(코드 자체를 고친 게 아니라 도달 불가능하게 만든 것 — 코드는
+  여전히 미완성 상태로 남아있으니 나중에 `deleteBooking()`을 다른 용도로 재사용할 일이 생기면
+  주의할 것).
 - **환불 기능**: 아직 설계 전. 위 블록인용문에 적은 대로, AMOUNT 이월 잔액은 "어느 구매/주기에서
   온 돈인지" 추적이 안 돼서 이 기능을 만들 때 반드시 먼저 고민해야 함. 2026-10-05에 트리거 위치
   (수납 이력의 "환불 처리" — 아직 미구축)와 환불 금액 산정 방식(남은 사용량÷원 충전량 비율 ×
@@ -1329,8 +1739,9 @@ Response `201`
 | subscription 고객 구매/조회 | RW | RW | RW |
 | subscription 매장 전체 현황 조회(`GET /subscriptions`) | R | R | R |
 | subscription 유효기간/항목별 잔여량 조정(`PATCH /subscriptions/{id}`, `PATCH /subscriptions/items/{id}`) | RW | RW | ✕ |
-| revenue 목록 / 통계 `[미구현]` | ✓ | ✓ | 본인 실적만 |
-| 환불 `[미구현]` | ✓ | ✓ | ✕ |
+| 환불 처리(`POST /bookings/{id}/refund`, `POST /booking-groups/{id}/refund`) | RW | RW | ✕ |
+| 환불 내역 조회(`GET .../refunds`) | R | R | R |
+| consultation (생성/조회/수정/삭제) | RW | RW | RW |
 
 ---
 
@@ -1358,7 +1769,8 @@ PATCH  /customers/{id}                       all             [구현됨]
 DELETE /customers/{id}                       OWNER, MANAGER  [구현됨]
 PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨]
 GET    /customers/{id}/credit-transactions   all             [구현됨]
-GET    /customers/{id}/bookings              all             [미구현]
+POST   /customers/{id}/credit                all             [구현됨]
+GET    /customers/{id}/bookings              all             [구현됨]
 POST   /customers/{id}/memberships           all             [구현됨]
 GET    /customers/{id}/memberships           all             [구현됨]
 GET    /customers/{id}/memberships/{id}/transactions
@@ -1391,6 +1803,7 @@ DELETE /staff/{id}                           OWNER, MANAGER  [구현됨]
 
 GET    /bookings                             all             [구현됨]
 GET    /bookings/history                     OWNER, MANAGER  [구현됨]
+GET    /bookings/payment-history             OWNER, MANAGER  [구현됨]
 POST   /bookings                             all             [구현됨]
 PATCH  /bookings/{id}                        all             [구현됨]
 DELETE /bookings/{id}                        all             [구현됨]
@@ -1399,15 +1812,25 @@ PATCH  /bookings/{id}/status                 all             [미구현]
 GET    /bookings/available-slots             all             [미구현]
 POST   /bookings/{id}/payments               all             [구현됨]
 GET    /bookings/{id}/payments               all             [구현됨]
-POST   /bookings/{id}/refunds                OWNER, MANAGER  [미구현]
+POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨]
+GET    /bookings/{id}/refunds                all             [구현됨]
 
-GET    /revenues                             all             [미구현]
-GET    /revenues/summary                     OWNER, MANAGER  [미구현]
+POST   /booking-groups                       all             [구현됨]
+POST   /booking-groups/{id}/payments         all             [구현됨]
+GET    /booking-groups/{id}/payments         all             [구현됨]
+PATCH  /booking-groups/{id}                  all             [구현됨]
+POST   /booking-groups/{id}/refund           OWNER, MANAGER  [구현됨]
+GET    /booking-groups/{id}/refunds          all             [구현됨]
+
+POST   /consultations                        all             [구현됨]
+GET    /consultations                        all             [구현됨]
+PATCH  /consultations/{id}                   all             [구현됨]
+DELETE /consultations/{id}                   all             [구현됨]
 
 GET    /dashboard                            all             [미구현]
 ```
 
-구현 45 / 미구현 12, 총 57개.
+구현 60 / 미구현 8, 총 68개.
 (Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
 Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 — 6장 각주 참고. 2026-10-02: 크레딧 장부
@@ -1425,4 +1848,31 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 메뉴는 원래 플랫 구조로 유지). 이어서 같은 날 `BookingResponse`에 `customer_phone`/
 `customer_birth_date`/`customer_gender`/`staff_role`/`created_by_name`/`updated_by_name` 필드 추가
 (엔드포인트 추가 없이 기존 `GET /bookings`·`GET /bookings/history`·예약 생성/수정/결제 응답 전부에
-반영, V14 마이그레이션으로 `bookings.created_by_shop_user_id`/`updated_by_shop_user_id` 추가).)
+반영, V14 마이그레이션으로 `bookings.created_by_shop_user_id`/`updated_by_shop_user_id` 추가).
+2026-10-07: "수납 이력" 조회 `GET /bookings/payment-history` 1개 엔드포인트 추가(결제 확인을 한
+번이라도 누른 예약만, 결제 처리 시점 최근순). 2026-10-10: 그룹 예약(한 방문·여러 서비스를 묶어서
+한 번에 결제) `POST /booking-groups`·`POST /booking-groups/{id}/payments`·`GET
+/booking-groups/{id}/payments`·`PATCH /booking-groups/{id}` 4개 엔드포인트 신규 추가(6-1장 참고) +
+`GET /bookings/payment-history`가 그룹 예약들을 한 줄로 합쳐 보여주도록 확장(엔드포인트 추가 없이
+기존 응답 로직만 변경) + `BookingResponse`에 `receipt_number`/`booking_number`/`booking_group_id`/
+`group_note`/`is_group_row`/`group_booking_ids` 필드 추가(엔드포인트 추가 없이 기존 예약 관련
+응답 전부에 반영) + `DELETE /bookings/{id}`에 결제 확인된 예약 삭제 방지 가드 추가.
+이 목록 자체의 오류 2건도 같은 날 바로잡음(기능 변경 아님, 기록 누락): `GET
+/customers/{id}/bookings`는 실제로는 이미 구현돼 있었는데 `[미구현]`으로 잘못 표시돼 있었고,
+`POST /customers/{customerId}/credit`(6장에 이미 상세 문서화돼 있던 엔드포인트, 2026-10-02 추가)는
+이 목록에서 통째로 빠져 있었음 — 둘 다 반영해서 구현 52 / 미구현 11, 총 63개로 정정.)
+
+2026-10-10~11: **환불(Refund)** 단건/그룹 전체 신규 구현 — `POST /bookings/{id}/refund`·
+`GET /bookings/{id}/refunds`·`POST /booking-groups/{id}/refund`·`GET /booking-groups/{id}/refunds`
+4개 엔드포인트 추가(6-2장 참고, 그룹은 전체를 한 번에 환불하는 것만 지원·서비스 하나만 부분
+환불은 범위 밖). 원 설계에 있던 `POST /bookings/{id}/refunds`(미구현 placeholder, 경로도 다름)는
+이걸로 대체되어 목록에서 제거. **상담(Consultation)** 신규 구현 — `POST /consultations`·
+`GET /consultations`·`PATCH /consultations/{id}`·`DELETE /consultations/{id}` 4개 엔드포인트
+추가(7장 참고, 겹침 검사는 상담↔예약 교차 검사까지 포함) + `Booking`에 `consultation_id` FK
+추가(상담에서 "예약 잡기"로 생성한 예약을 추적). **매출(Revenue) 기능 완전 삭제** — 원래 한
+번도 구현되지 않았던 설계(옛 7장)였고, 프론트 "매출" 화면도 목업 데이터만 쓰던 죽은 화면이라
+수납 이력(`GET /bookings/payment-history`)으로 충분하다고 판단해 프론트 페이지/메뉴/라우트와
+백엔드 고아 테이블(`revenues`, V1에서 생성된 뒤 한 번도 안 쓰임, V27로 드롭)을 전부 삭제 —
+`GET /revenues`·`GET /revenues/summary`(둘 다 미구현 placeholder) 목록에서 제거, 그 챕터 번호(7)는
+상담 문서로 재사용. 합산: 환불 4개 + 상담 4개 = 구현됨 +8, 미구현이던 placeholder 3개(옛 환불
+경로 1개 + revenues 2개) 제거 = 미구현 −3 → **구현 60 / 미구현 8, 총 68개**.

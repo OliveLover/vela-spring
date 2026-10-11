@@ -49,6 +49,16 @@ public class BookingGroup extends BaseTimeEntity {
     @Column(name = "note", columnDefinition = "TEXT")
     private String note;
 
+    // 그룹 결제 확인을 처음 누른 시점에 한 번만 발급되는 "YYYYMMDD-순번" 수납번호(2026-10-10) —
+    // 그룹에 속한 예약 전체가 이 번호 하나를 공유함(개별 Booking.receiptNumber는 안 씀)
+    @Column(name = "receipt_number", length = 20)
+    private String receiptNumber;
+
+    // 그룹 생성 직후 한 번만 발급되는 "YYYYMMDD-순번" 예약번호(2026-10-10) — 수납번호와는 완전히
+    // 별개 순번. 그룹에 속한 예약 전체가 이 번호 하나를 공유함(개별 Booking.bookingNumber는 안 씀)
+    @Column(name = "booking_number", length = 20)
+    private String bookingNumber;
+
     @Builder
     private BookingGroup(Shop shop, Customer customer, ShopUser createdBy) {
         this.shop = shop;
@@ -63,5 +73,20 @@ public class BookingGroup extends BaseTimeEntity {
 
     public void updateNote(String note) {
         this.note = note;
+    }
+
+    // 그룹 결제 확인을 처음 누른 순간에만 BookingService가 호출(재수정 때는 이미 번호가 있으니 skip)
+    public void assignReceiptNumber(String receiptNumber) {
+        this.receiptNumber = receiptNumber;
+    }
+
+    // 그룹 결제 전체 삭제(되돌리기) 시 호출 — 다음에 다시 결제하면 새 번호가 발급됨
+    public void clearReceiptNumber() {
+        this.receiptNumber = null;
+    }
+
+    // 그룹 생성 직후 한 번만 BookingService가 호출
+    public void assignBookingNumber(String bookingNumber) {
+        this.bookingNumber = bookingNumber;
     }
 }

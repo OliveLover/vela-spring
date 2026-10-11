@@ -22,6 +22,9 @@ public record CreateBookingRequest(
         @NotNull(message = "시작 시간을 선택해주세요.")
         LocalTime startTime,
 
-        String note
+        String note,
+
+        // 상담 상세에서 "예약 잡기"로 생성할 때만 보냄 — 그 외엔 null(2026-10-11)
+        UUID consultationId
 ) {
 }

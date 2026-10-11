@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.booking.entity;
 
+import com.olivelover.vela.domain.consultation.entity.Consultation;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
@@ -114,9 +115,28 @@ public class Booking extends BaseTimeEntity {
     @JoinColumn(name = "booking_group_id")
     private BookingGroup bookingGroup;
 
+    // 결제 확인을 처음 누른 시점에 한 번만 발급되는 "YYYYMMDD-순번" 수납번호(2026-10-10) — 그룹에
+    // 속한 예약은 그룹(BookingGroup.receiptNumber) 쪽에만 발급되고 이 필드는 계속 null로 남음
+    @Column(name = "receipt_number", length = 20)
+    private String receiptNumber;
+
+    // 예약을 처음 등록한 시점에 한 번만 발급되는 "YYYYMMDD-순번" 예약번호(2026-10-10) — 수납번호와는
+    // 완전히 별개 순번. 그룹에 속한 예약은 그룹(BookingGroup.bookingNumber) 쪽에만 발급되고 이
+    // 필드는 계속 null로 남음. 결제 재수정/삭제와 무관하게 예약이 존재하는 한 계속 유지됨
+    @Column(name = "booking_number", length = 20)
+    private String bookingNumber;
+
+    // 이 예약이 어느 상담에서 나왔는지(2026-10-11) — 상담 상세에서 "예약 잡기"로 만든 예약만 값이
+    // 있고, 그 외엔 계속 null. 한 상담에서 여러 예약이 나올 수 있어 FK는 Booking 쪽에 둠. 생성
+    // 시점에 한 번만 세팅되고 다시 바뀌지 않아 별도 뮤테이터 없음
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "consultation_id")
+    private Consultation consultation;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
-                     OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy, BookingGroup bookingGroup) {
+                     OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy,
+                     BookingGroup bookingGroup, Consultation consultation) {
         this.shop = shop;
         this.customer = customer;
         this.shopUser = shopUser;
@@ -125,6 +145,7 @@ public class Booking extends BaseTimeEntity {
         this.totalAmount = totalAmount;
         this.note = note;
         this.bookingGroup = bookingGroup;
+        this.consultation = consultation;
         // 관리자가 직접 등록하는 예약이라 바로 확정 상태로 시작 (대기 승인 절차 없음)
         this.status = BookingStatus.CONFIRMED;
         this.paidAmount = 0;
@@ -173,6 +194,16 @@ public class Booking extends BaseTimeEntity {
         this.paidBy = updatedBy;
     }
 
+    // 결제 확인을 처음 누른 순간(재수정 때는 이미 번호가 있으니 다시 안 부름)에만 BookingService가 호출
+    public void assignReceiptNumber(String receiptNumber) {
+        this.receiptNumber = receiptNumber;
+    }
+
+    // 예약 생성 직후 한 번만 BookingService가 호출 — 그룹에 속한 예약이면 안 부르고 그룹 쪽에만 발급함
+    public void assignBookingNumber(String bookingNumber) {
+        this.bookingNumber = bookingNumber;
+    }
+
     // 결제 정보 모달의 '결제 삭제'로 결제 내역을 전부 지울 때 씀 — "예약 상태로 돌아갑니다"라고
     // 안내하는 동작이라, '결제 확인을 한 번이라도 눌렀다'는 표시(paymentConfirmedAt)뿐 아니라
     // 시술중 상태였다면 그것도 예약(CONFIRMED)으로 같이 되돌림(취소·노쇼는 안 건드림). 크레딧/회원권/
@@ -191,9 +222,21 @@ public class Booking extends BaseTimeEntity {
         this.note = note;
         this.paymentConfirmedAt = null;
         this.paidBy = null;
+        this.receiptNumber = null;
         if (this.status == BookingStatus.IN_PROGRESS) {
             this.status = BookingStatus.CONFIRMED;
         }
+        this.updatedBy = updatedBy;
+    }
+
+    // 환불 처리 — 서비스는 이미 제공된 거라 totalAmount/discountAmount/paidAmount/membershipId 등
+    // "그 시점에 실제로 결제됐던 내역"은 전부 그대로 둠(이력 보존). creditRefundAmount만큼 이
+    // 예약이 썼던 선결제 크레딧 소비분을 줄이고(0 밑으로는 안 내려감), unpaidAmount는 더 받을 게
+    // 없으므로 0으로, paymentStatus를 REFUNDED(터미널 상태, 재결제/재수정 불가)로 바꿈
+    public void markRefunded(int creditRefundAmount, ShopUser updatedBy) {
+        this.creditDelta = Math.max(this.creditDelta - creditRefundAmount, 0);
+        this.unpaidAmount = 0;
+        this.paymentStatus = PaymentStatus.REFUNDED;
         this.updatedBy = updatedBy;
     }
 }
