@@ -1,19 +1,25 @@
+-- ================================================================
+-- V1~V29를 하나로 합친 초기 스키마 (2026-10-14 squash)
+-- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 V1~V29가 이미 적용돼 있다면
+-- 이 파일을 적용하면 안 됨(Flyway가 체크섬 불일치로 거부함). 신규/초기화된 DB 전용.
+-- ================================================================
+
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- ================================================================
 -- Users
 -- ================================================================
 CREATE TABLE users (
-                       id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                       email       VARCHAR(255) UNIQUE NOT NULL,
-                       password    VARCHAR(255) NOT NULL,                  -- BCrypt 해시
-                       name        VARCHAR(100) NOT NULL,
-                       phone       VARCHAR(20),
-                       role        VARCHAR(20)  NOT NULL
-                           CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
-                       is_active   BOOLEAN      NOT NULL DEFAULT TRUE,
-                       created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-                       updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email       VARCHAR(255) UNIQUE NOT NULL,
+    password    VARCHAR(255) NOT NULL,                  -- BCrypt 해시
+    name        VARCHAR(100) NOT NULL,
+    phone       VARCHAR(20),
+    role        VARCHAR(20)  NOT NULL
+        CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
+    is_active   BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_users_email ON users (email);
@@ -22,12 +28,12 @@ CREATE INDEX idx_users_email ON users (email);
 -- Refresh Tokens (로테이션 + 재사용 감지)
 -- ================================================================
 CREATE TABLE refresh_tokens (
-                                id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                                user_id     UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-                                token       VARCHAR(500) UNIQUE NOT NULL,
-                                expires_at  TIMESTAMPTZ  NOT NULL,
-                                revoked_at  TIMESTAMPTZ,                            -- NULL = 유효
-                                created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id     UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token       VARCHAR(500) UNIQUE NOT NULL,
+    expires_at  TIMESTAMPTZ  NOT NULL,
+    revoked_at  TIMESTAMPTZ,                            -- NULL = 유효
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_refresh_tokens_token   ON refresh_tokens (token);
@@ -37,16 +43,16 @@ CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens (user_id);
 -- Shops
 -- ================================================================
 CREATE TABLE shops (
-                       id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                       owner_id       UUID         NOT NULL REFERENCES users (id),
-                       name           VARCHAR(100) NOT NULL,
-                       slug           VARCHAR(100) UNIQUE NOT NULL,
-                       phone          VARCHAR(20),
-                       address        VARCHAR(255),
-                       slot_interval  INTEGER      NOT NULL DEFAULT 30,    -- 예약 슬롯 단위(분)
-                       is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
-                       created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-                       updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    owner_id       UUID         NOT NULL REFERENCES users (id),
+    name           VARCHAR(100) NOT NULL,
+    slug           VARCHAR(100) UNIQUE NOT NULL,
+    phone          VARCHAR(20),
+    address        VARCHAR(255),
+    slot_interval  INTEGER      NOT NULL DEFAULT 30,    -- 예약 슬롯 단위(분)
+    is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_shops_owner_id ON shops (owner_id);
@@ -56,18 +62,21 @@ CREATE INDEX idx_shops_slug     ON shops (slug);
 -- Shop Users (매장 소속 - OWNER / MANAGER / STAFF)
 -- ================================================================
 CREATE TABLE shop_users (
-                            id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                            shop_id     UUID        NOT NULL REFERENCES shops (id),
-                            user_id     UUID        NOT NULL REFERENCES users (id),
-                            role        VARCHAR(20) NOT NULL CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
-                            is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
-                            joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                            left_at     TIMESTAMPTZ,
-                            -- is_active(퇴사/재입사 토글)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
-                            is_deleted  BOOLEAN     NOT NULL DEFAULT FALSE,
-                            created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                            updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                            UNIQUE (shop_id, user_id)
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id     UUID        NOT NULL REFERENCES shops (id),
+    user_id     UUID        NOT NULL REFERENCES users (id),
+    role        VARCHAR(20) NOT NULL CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
+    is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
+    joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    left_at     TIMESTAMPTZ,
+    -- is_active(퇴사/재입사 토글)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
+    is_deleted  BOOLEAN     NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 등록자/수정자(자기 자신 테이블 참조, V15)
+    created_by_shop_user_id UUID REFERENCES shop_users (id),
+    updated_by_shop_user_id UUID REFERENCES shop_users (id),
+    UNIQUE (shop_id, user_id)
 );
 
 CREATE INDEX idx_shop_users_shop_id ON shop_users (shop_id);
@@ -78,16 +87,18 @@ CREATE INDEX idx_shop_users_shop_id_is_deleted ON shop_users (shop_id, is_delete
 -- Services (시술 메뉴)
 -- ================================================================
 CREATE TABLE services (
-                          id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                          shop_id           UUID         NOT NULL REFERENCES shops (id),
-                          name              VARCHAR(100) NOT NULL,
-                          price             INTEGER      NOT NULL CHECK (price >= 0),
-                          duration_minutes  INTEGER      NOT NULL CHECK (duration_minutes > 0),
-                          is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
-                          -- is_active(토글, 계속 노출)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
-                          is_deleted        BOOLEAN      NOT NULL DEFAULT FALSE,
-                          created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-                          updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id           UUID         NOT NULL REFERENCES shops (id),
+    name              VARCHAR(100) NOT NULL,
+    price             INTEGER      NOT NULL CHECK (price >= 0),
+    duration_minutes  INTEGER      NOT NULL CHECK (duration_minutes > 0),
+    is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- is_active(토글, 계속 노출)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
+    is_deleted        BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    created_by_shop_user_id UUID REFERENCES shop_users (id),  -- V15
+    updated_by_shop_user_id UUID REFERENCES shop_users (id)   -- V15
 );
 
 CREATE INDEX idx_services_shop_id ON services (shop_id);
@@ -97,29 +108,34 @@ CREATE INDEX idx_services_shop_id_is_deleted ON services (shop_id, is_deleted);
 -- Customers (고객)
 -- ================================================================
 CREATE TABLE customers (
-                           id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                           shop_id           UUID         NOT NULL REFERENCES shops (id),
-                           name              VARCHAR(100) NOT NULL,
-                           phone             VARCHAR(20)  NOT NULL,
-                           memo              TEXT,
-                           birth_date        DATE,
-                           gender            VARCHAR(10)  CHECK (gender IN ('MALE', 'FEMALE')),
-    -- 집계 필드 (서버가 예약/결제 이벤트로 갱신)
-                           visit_count       INTEGER      NOT NULL DEFAULT 0,
-                           no_show_count     INTEGER      NOT NULL DEFAULT 0,
-                           cancel_count      INTEGER      NOT NULL DEFAULT 0,
-                           unpaid_amount     INTEGER      NOT NULL DEFAULT 0,
-                           unpaid_count      INTEGER      NOT NULL DEFAULT 0,
-                           last_visited_at   TIMESTAMPTZ,
+    id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id           UUID         NOT NULL REFERENCES shops (id),
+    name              VARCHAR(100) NOT NULL,
+    phone             VARCHAR(20)  NOT NULL,
+    memo              TEXT,
+    birth_date        DATE,
+    gender            VARCHAR(10)  CHECK (gender IN ('MALE', 'FEMALE')),
+    -- 집계 필드 (서버가 예약/결제/환불 이벤트로 갱신)
+    visit_count       INTEGER      NOT NULL DEFAULT 0,
+    no_show_count     INTEGER      NOT NULL DEFAULT 0,
+    cancel_count      INTEGER      NOT NULL DEFAULT 0,
+    refund_count      INTEGER      NOT NULL DEFAULT 0,  -- V29
+    unpaid_amount     INTEGER      NOT NULL DEFAULT 0,
+    unpaid_count      INTEGER      NOT NULL DEFAULT 0,
+    -- 초과결제/선결제로 쌓이는 범용 크레딧 잔액(회원권과는 별개, V6)
+    credit_amount     INTEGER      NOT NULL DEFAULT 0,
+    last_visited_at   TIMESTAMPTZ,
     -- 블랙리스트
-                           is_blacklisted    BOOLEAN      NOT NULL DEFAULT FALSE,
-                           blacklist_reason  VARCHAR(255),
-                           blacklisted_at    TIMESTAMPTZ,
-    -- 소프트 삭제 (bookings/revenues가 customer_id를 참조하므로 하드 삭제 대신 is_active로 숨김 처리)
-                           is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
-                           created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-                           updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-                           UNIQUE (shop_id, phone)
+    is_blacklisted    BOOLEAN      NOT NULL DEFAULT FALSE,
+    blacklist_reason  VARCHAR(255),
+    blacklisted_at    TIMESTAMPTZ,
+    -- 소프트 삭제 (bookings 등이 customer_id를 참조하므로 하드 삭제 대신 is_active로 숨김 처리)
+    is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    created_by_shop_user_id UUID REFERENCES shop_users (id),  -- V15
+    updated_by_shop_user_id UUID REFERENCES shop_users (id),  -- V15
+    UNIQUE (shop_id, phone)
 );
 
 CREATE INDEX idx_customers_shop_id ON customers (shop_id);
@@ -127,31 +143,237 @@ CREATE INDEX idx_customers_name    ON customers (shop_id, name);
 CREATE INDEX idx_customers_shop_id_is_active ON customers (shop_id, is_active);
 
 -- ================================================================
+-- Membership (회원권) — 매장이 파는 상품(템플릿) + 고객이 실제로 산 것(스냅샷) + 적립/사용 장부.
+-- 금액형(AMOUNT, 아무 시술에나 쓰는 선결제)과 횟수형(COUNT, 특정 서비스에 묶인 횟수제) 두 가지
+-- ================================================================
+CREATE TABLE membership_plans (
+    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id         UUID NOT NULL REFERENCES shops (id) ON DELETE CASCADE,
+    name            VARCHAR(100) NOT NULL,
+    type            VARCHAR(10) NOT NULL CHECK (type IN ('AMOUNT', 'COUNT')),
+    service_id      UUID REFERENCES services (id),       -- COUNT 타입만 필수
+    price           INTEGER NOT NULL CHECK (price >= 0),
+    granted_amount  INTEGER,                              -- AMOUNT 타입만
+    granted_count   INTEGER,                              -- COUNT 타입만
+    valid_days      INTEGER,                              -- NULL이면 무기한
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    is_deleted      BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by_shop_user_id UUID REFERENCES shop_users (id),  -- V15
+    updated_by_shop_user_id UUID REFERENCES shop_users (id)   -- V15
+);
+
+CREATE INDEX idx_membership_plans_shop_id ON membership_plans (shop_id);
+
+CREATE TABLE customer_memberships (
+    id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_id       UUID NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    plan_id           UUID REFERENCES membership_plans (id) ON DELETE SET NULL,
+    name              VARCHAR(100) NOT NULL,
+    type              VARCHAR(10) NOT NULL CHECK (type IN ('AMOUNT', 'COUNT')),
+    service_id        UUID REFERENCES services (id),
+    total_amount      INTEGER,
+    remaining_amount  INTEGER,
+    total_count       INTEGER,
+    remaining_count   INTEGER,
+    price_paid        INTEGER NOT NULL CHECK (price_paid >= 0),
+    payment_method    VARCHAR(20) CHECK (payment_method IN ('CARD', 'CASH', 'TRANSFER')),  -- V9
+    purchased_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at        TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by_shop_user_id UUID REFERENCES shop_users (id)   -- V16
+);
+
+CREATE INDEX idx_customer_memberships_customer_id ON customer_memberships (customer_id);
+
+-- ================================================================
+-- Subscription (정기구독) — 한 상품 안에 여러 서비스가 각각 주기(주/월)별 횟수 또는 금액으로 구성됨.
+-- 이월 없음이 기본(상품 단위로 이월 허용 옵션 가능, V12)
+-- ================================================================
+CREATE TABLE subscription_plans (
+    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id         UUID NOT NULL REFERENCES shops (id) ON DELETE CASCADE,
+    name            VARCHAR(100) NOT NULL,
+    price           INTEGER NOT NULL CHECK (price >= 0),
+    duration_months INTEGER NOT NULL CHECK (duration_months >= 1),
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    is_deleted      BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by_shop_user_id UUID REFERENCES shop_users (id),  -- V15
+    updated_by_shop_user_id UUID REFERENCES shop_users (id)   -- V15
+);
+
+CREATE INDEX idx_subscription_plans_shop_id ON subscription_plans (shop_id);
+
+-- 상품 하나에 여러 줄(서비스별 주기/횟수 또는 금액). 상품 수정 시 통째로 지우고 다시 생성(개별 수정 없음)
+CREATE TABLE subscription_plan_items (
+    id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    subscription_plan_id  UUID NOT NULL REFERENCES subscription_plans (id) ON DELETE CASCADE,
+    service_id            UUID REFERENCES services (id),         -- V13: AMOUNT 타입은 NULL 허용
+    name                  VARCHAR(100),                          -- V13: service_id가 NULL일 때 쓸 자체 이름
+    type                  VARCHAR(10) NOT NULL DEFAULT 'COUNT' CHECK (type IN ('AMOUNT', 'COUNT')),  -- V12
+    count_per_cycle       INTEGER CHECK (count_per_cycle >= 1),   -- V12: AMOUNT 타입이면 NULL
+    cycle_unit            VARCHAR(10) NOT NULL CHECK (cycle_unit IN ('WEEK', 'MONTH')),
+    amount_per_cycle      INTEGER CHECK (amount_per_cycle >= 1),  -- V12: COUNT 타입이면 NULL
+    allow_rollover        BOOLEAN NOT NULL DEFAULT FALSE,         -- V12
+    rollover_cap_amount   INTEGER CHECK (rollover_cap_amount >= 0),  -- V12
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_subscription_plan_items_plan_id ON subscription_plan_items (subscription_plan_id);
+
+CREATE TABLE customer_subscriptions (
+    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_id     UUID NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    plan_id         UUID REFERENCES subscription_plans (id) ON DELETE SET NULL,
+    name            VARCHAR(100) NOT NULL,
+    price_paid      INTEGER NOT NULL CHECK (price_paid >= 0),
+    payment_method  VARCHAR(20),                                 -- 섞여서 냈으면 NULL
+    purchased_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at      TIMESTAMPTZ NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by_shop_user_id UUID REFERENCES shop_users (id)      -- V16
+);
+
+CREATE INDEX idx_customer_subscriptions_customer_id ON customer_subscriptions (customer_id);
+
+-- 이월 없음 — 리필 시점이 되면 remaining_*을 그냥 덮어씀(누적 안 함, allow_rollover면 예외).
+-- 별도 배치 없이 조회/사용 시점 지연 계산(CustomerSubscriptionItem.refillIfDue)
+CREATE TABLE customer_subscription_items (
+    id                         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_subscription_id  UUID NOT NULL REFERENCES customer_subscriptions (id) ON DELETE CASCADE,
+    service_id                 UUID REFERENCES services (id),
+    service_name               VARCHAR(100) NOT NULL,
+    type                       VARCHAR(10) NOT NULL DEFAULT 'COUNT' CHECK (type IN ('AMOUNT', 'COUNT')),  -- V12
+    count_per_cycle            INTEGER,                          -- V12: AMOUNT면 NULL
+    cycle_unit                 VARCHAR(10) NOT NULL CHECK (cycle_unit IN ('WEEK', 'MONTH')),
+    remaining_count            INTEGER,                          -- V12: AMOUNT면 NULL
+    remaining_amount           INTEGER,                          -- V12: COUNT면 NULL
+    amount_per_cycle           INTEGER CHECK (amount_per_cycle >= 1),     -- V12
+    allow_rollover             BOOLEAN NOT NULL DEFAULT FALSE,            -- V12
+    rollover_cap_amount        INTEGER CHECK (rollover_cap_amount >= 0),  -- V12
+    next_refill_at             TIMESTAMPTZ NOT NULL,
+    created_at                 TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at                 TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by_shop_user_id    UUID REFERENCES shop_users (id)  -- V16
+);
+
+CREATE INDEX idx_customer_subscription_items_subscription_id ON customer_subscription_items (customer_subscription_id);
+
+-- ================================================================
+-- Booking Group (그룹 예약, V18~) — 한 방문(1개 이상의 예약 묶음). 금액 필드는 없음(식별자 역할만) —
+-- 결제는 각 bookings 행에 기존 단건 로직 그대로 적용되고, 결제수단만 그룹 합계 기준으로 여기 저장됨.
+-- 2026-10-13부터 단건 예약도 항상 1개짜리 그룹을 가짐(api-spec.md 6-1장 참고)
+-- ================================================================
+CREATE TABLE booking_groups (
+    id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id                 UUID        NOT NULL REFERENCES shops (id),
+    customer_id             UUID        NOT NULL REFERENCES customers (id),
+    created_by_shop_user_id UUID        REFERENCES shop_users (id),
+    -- 그룹 결제 초과분이 고객 크레딧에 끼친 순영향(재수정 시 되돌리기 위해 저장)
+    credit_delta            INTEGER     NOT NULL DEFAULT 0,
+    note                    TEXT,                                -- V19: 방문 전체 메모
+    receipt_number          VARCHAR(20),                         -- V22
+    booking_number          VARCHAR(20),                         -- V23
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 그룹 결제 시 카드/현금/계좌이체 등 — 예약별로 쪼개지 않고 그룹 단위로 저장(V20)
+CREATE TABLE booking_group_payments (
+    id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_group_id  UUID NOT NULL REFERENCES booking_groups (id) ON DELETE CASCADE,
+    method            VARCHAR(20) NOT NULL CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),
+    amount            INTEGER NOT NULL CHECK (amount > 0),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_booking_group_payments_booking_group_id ON booking_group_payments (booking_group_id);
+
+-- 그룹 전체 환불 내역(V25) — 그룹 결제가 예약별로 안 쪼개진 것과 같은 이유로 그룹 단위로 저장
+CREATE TABLE booking_group_refunds (
+    id                       UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_group_id        UUID NOT NULL REFERENCES booking_groups (id) ON DELETE CASCADE,
+    method                   VARCHAR(20) NOT NULL CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),
+    amount                   INTEGER NOT NULL CHECK (amount > 0),
+    refunded_by_shop_user_id UUID REFERENCES shop_users (id),
+    note                     TEXT,
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_booking_group_refunds_booking_group_id ON booking_group_refunds (booking_group_id);
+
+-- ================================================================
+-- Consultation (상담, V26) — 서비스/소요시간이 없어 시작/종료 시각을 직접 입력하는, 예약과
+-- 별개인 시간 블록. 상태는 bookings.status와 같은 BookingStatus enum을 재사용(별도 enum 없음).
+-- 결제 개념 없음
+-- ================================================================
+CREATE TABLE consultations (
+    id                      UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id                 UUID        NOT NULL REFERENCES shops (id),
+    customer_id             UUID        NOT NULL REFERENCES customers (id),
+    shop_user_id            UUID        REFERENCES shop_users (id),
+    starts_at               TIMESTAMPTZ NOT NULL,
+    ends_at                 TIMESTAMPTZ NOT NULL,
+    status                  VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED',
+    note                    TEXT,
+    created_by_shop_user_id UUID REFERENCES shop_users (id),
+    updated_by_shop_user_id UUID REFERENCES shop_users (id),
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_consultations_time CHECK (starts_at < ends_at)
+);
+
+CREATE INDEX idx_consultations_shop_starts ON consultations (shop_id, starts_at);
+CREATE INDEX idx_consultations_customer_id ON consultations (customer_id);
+
+-- ================================================================
 -- Bookings (예약)
 -- ================================================================
 CREATE TABLE bookings (
-                          id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                          shop_id         UUID        NOT NULL REFERENCES shops (id),
-                          customer_id     UUID        NOT NULL REFERENCES customers (id),
-                          shop_user_id    UUID        REFERENCES shop_users (id),   -- 담당자 (미지정 허용)
-                          starts_at       TIMESTAMPTZ NOT NULL,
-                          ends_at         TIMESTAMPTZ NOT NULL,
-                          status          VARCHAR(20) NOT NULL DEFAULT 'pending'
-                              CHECK (status IN ('pending', 'confirmed', 'completed',
-                                                'no_show', 'cancelled')),
-                          total_amount    INTEGER     NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
-                          paid_amount     INTEGER     NOT NULL DEFAULT 0 CHECK (paid_amount  >= 0),
-                          unpaid_amount   INTEGER     NOT NULL DEFAULT 0,
-                          payment_status  VARCHAR(20) NOT NULL DEFAULT 'unpaid'
-                              CHECK (payment_status IN ('unpaid', 'partial', 'paid', 'refunded')),
-                          note            TEXT,
-                          created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                          updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                          CONSTRAINT chk_bookings_time CHECK (starts_at < ends_at)
+    id                       UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id                  UUID        NOT NULL REFERENCES shops (id),
+    customer_id              UUID        NOT NULL REFERENCES customers (id),
+    shop_user_id             UUID        REFERENCES shop_users (id),   -- 담당자 (미지정 허용)
+    starts_at                TIMESTAMPTZ NOT NULL,
+    ends_at                  TIMESTAMPTZ NOT NULL,
+    status                   VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'confirmed', 'completed', 'no_show', 'cancelled', 'in_progress')),  -- V4
+    total_amount             INTEGER     NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+    discount_amount          INTEGER     NOT NULL DEFAULT 0,           -- V3
+    paid_amount              INTEGER     NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+    unpaid_amount             INTEGER     NOT NULL DEFAULT 0,
+    payment_status            VARCHAR(20) NOT NULL DEFAULT 'unpaid'
+        CHECK (payment_status IN ('unpaid', 'partial', 'paid', 'refunded')),
+    payment_confirmed_at      TIMESTAMPTZ,                             -- V5
+    -- 이 예약이 고객 크레딧 잔액에 끼친 순영향(양수=잔액에서 끌어다 씀, 음수=적립)
+    credit_delta              INTEGER     NOT NULL DEFAULT 0,          -- V6
+    membership_id             UUID REFERENCES customer_memberships (id) ON DELETE SET NULL,       -- V10
+    membership_delta          INTEGER     NOT NULL DEFAULT 0,          -- V10
+    subscription_item_id      UUID REFERENCES customer_subscription_items (id) ON DELETE SET NULL, -- V13
+    subscription_delta        INTEGER     NOT NULL DEFAULT 0,          -- V13
+    note                      TEXT,
+    created_by_shop_user_id   UUID REFERENCES shop_users (id),         -- V14
+    updated_by_shop_user_id   UUID REFERENCES shop_users (id),         -- V14
+    paid_by_shop_user_id      UUID REFERENCES shop_users (id),         -- V17
+    booking_group_id          UUID REFERENCES booking_groups (id),     -- V18
+    receipt_number             VARCHAR(20),                             -- V22
+    booking_number             VARCHAR(20),                             -- V23
+    consultation_id            UUID REFERENCES consultations (id),      -- V26
+    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_bookings_time CHECK (starts_at < ends_at)
 );
 
 CREATE INDEX idx_bookings_shop_starts ON bookings (shop_id, starts_at);
 CREATE INDEX idx_bookings_customer_id ON bookings (customer_id);
+CREATE INDEX idx_bookings_consultation_id ON bookings (consultation_id);
 -- 담당자 시간대 겹침 조회용 (취소/노쇼 제외 부분 인덱스)
 CREATE INDEX idx_bookings_staff_overlap
     ON bookings (shop_user_id, starts_at, ends_at)
@@ -161,50 +383,133 @@ CREATE INDEX idx_bookings_staff_overlap
 -- Booking Services (예약 시술 항목 - 스냅샷)
 -- ================================================================
 CREATE TABLE booking_services (
-                                  id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
-                                  booking_id        UUID         NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
-                                  service_id        UUID         REFERENCES services (id),   -- 원본 삭제돼도 이력 보존
-                                  name              VARCHAR(100) NOT NULL,                   -- 예약 시점 이름
-                                  price_at_booking  INTEGER      NOT NULL CHECK (price_at_booking >= 0),
-                                  duration_minutes  INTEGER      NOT NULL CHECK (duration_minutes > 0),
-                                  created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-                                  UNIQUE (booking_id, service_id)
+    id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_id        UUID         NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    service_id        UUID         REFERENCES services (id),   -- 원본 삭제돼도 이력 보존
+    name              VARCHAR(100) NOT NULL,                   -- 예약 시점 이름
+    price_at_booking  INTEGER      NOT NULL CHECK (price_at_booking >= 0),
+    duration_minutes  INTEGER      NOT NULL CHECK (duration_minutes > 0),
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    UNIQUE (booking_id, service_id)
 );
 
 CREATE INDEX idx_booking_services_booking_id ON booking_services (booking_id);
 
 -- ================================================================
--- Booking Histories (예약 상태 변경 이력)
+-- Booking Histories (예약 상태 변경 이력) — 테이블만 있고 아직 어떤 코드도 안 씀(원 설계 잔재)
 -- ================================================================
 CREATE TABLE booking_histories (
-                                   id               UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-                                   booking_id       UUID        NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
-                                   changed_by       UUID        REFERENCES users (id),
-                                   previous_status  VARCHAR(20),
-                                   new_status       VARCHAR(20) NOT NULL,
-                                   reason           TEXT,
-                                   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id               UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_id       UUID        NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    changed_by       UUID        REFERENCES users (id),
+    previous_status  VARCHAR(20),
+    new_status       VARCHAR(20) NOT NULL,
+    reason           TEXT,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_booking_histories_booking_id ON booking_histories (booking_id);
 
 -- ================================================================
--- Revenues (결제 / 환불 기록)
+-- Booking Payments (카드/현금/계좌이체 등으로 나눠 결제한 내역, V2)
 -- ================================================================
-CREATE TABLE revenues (
-                          id              UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-                          shop_id         UUID        NOT NULL REFERENCES shops (id),
-                          booking_id      UUID        REFERENCES bookings (id),
-                          customer_id     UUID        REFERENCES customers (id),
-                          shop_user_id    UUID        REFERENCES shop_users (id),
-                          amount          INTEGER     NOT NULL CHECK (amount > 0),
-                          type            VARCHAR(10) NOT NULL CHECK (type IN ('payment', 'refund')),
-                          payment_method  VARCHAR(20) CHECK (payment_method IN ('cash', 'card', 'transfer')),
-                          reason          TEXT,                                     -- 환불 사유
-                          recorded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                          created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+CREATE TABLE booking_payments (
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_id  UUID NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    method      VARCHAR(20) NOT NULL CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),
+    amount      INTEGER NOT NULL CHECK (amount > 0),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_revenues_shop_recorded ON revenues (shop_id, recorded_at);
-CREATE INDEX idx_revenues_booking_id    ON revenues (booking_id);
-CREATE INDEX idx_revenues_shop_user_id  ON revenues (shop_user_id);
+CREATE INDEX idx_booking_payments_booking_id ON booking_payments (booking_id);
+
+-- ================================================================
+-- Booking Refunds (단건 환불 내역, V24)
+-- ================================================================
+CREATE TABLE booking_refunds (
+    id                       UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_id               UUID NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    method                   VARCHAR(20) NOT NULL CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),
+    amount                   INTEGER NOT NULL CHECK (amount > 0),
+    refunded_by_shop_user_id UUID REFERENCES shop_users (id),
+    note                     TEXT,
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_booking_refunds_booking_id ON booking_refunds (booking_id);
+
+-- ================================================================
+-- Booking Photos (시술 전/후 사진, V28) — S3엔 키만 저장, 조회 때마다 presigned URL 재발급
+-- ================================================================
+CREATE TABLE booking_photos (
+    id                        UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_id                UUID        NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    type                      VARCHAR(10) NOT NULL CHECK (type IN ('BEFORE', 'AFTER')),
+    s3_key                    TEXT        NOT NULL,
+    uploaded_by_shop_user_id  UUID        REFERENCES shop_users (id),
+    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_booking_photos_booking_id ON booking_photos (booking_id);
+
+-- ================================================================
+-- Credit / Membership / Subscription 적립-사용 장부 (같은 패턴 3종)
+-- ================================================================
+CREATE TABLE credit_transactions (
+    id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_id   UUID NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    booking_id    UUID REFERENCES bookings (id) ON DELETE SET NULL,  -- 예약 삭제돼도 장부는 남음
+    amount        INTEGER NOT NULL,         -- 양수=적립, 음수=사용
+    balance_after INTEGER NOT NULL,
+    method        VARCHAR(20) CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),  -- V9, 수동 충전만
+    note          VARCHAR(255),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_credit_transactions_customer_id ON credit_transactions (customer_id);
+
+CREATE TABLE membership_transactions (
+    id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_membership_id  UUID NOT NULL REFERENCES customer_memberships (id) ON DELETE CASCADE,
+    booking_id              UUID REFERENCES bookings (id) ON DELETE SET NULL,
+    amount                  INTEGER NOT NULL,
+    balance_after           INTEGER NOT NULL,
+    note                    VARCHAR(255),
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_membership_transactions_customer_membership_id ON membership_transactions (customer_membership_id);
+
+CREATE TABLE subscription_transactions (
+    id                              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_subscription_item_id   UUID NOT NULL REFERENCES customer_subscription_items (id) ON DELETE CASCADE,
+    booking_id                      UUID REFERENCES bookings (id) ON DELETE SET NULL,
+    amount                          INTEGER NOT NULL,       -- 항상 횟수 단위
+    balance_after                   INTEGER NOT NULL,
+    note                            VARCHAR(255),
+    created_at                      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at                      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_subscription_transactions_item_id ON subscription_transactions (customer_subscription_item_id);
+
+-- ================================================================
+-- 수납번호 / 예약번호 발급 카운터 (V22, V23) — (shop_id, date) 단위, 원자적 증가
+-- ================================================================
+CREATE TABLE receipt_number_counters (
+    shop_id      UUID NOT NULL REFERENCES shops (id),
+    receipt_date DATE NOT NULL,
+    last_seq     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (shop_id, receipt_date)
+);
+
+CREATE TABLE booking_number_counters (
+    shop_id      UUID NOT NULL REFERENCES shops (id),
+    booking_date DATE NOT NULL,
+    last_seq     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (shop_id, booking_date)
+);
