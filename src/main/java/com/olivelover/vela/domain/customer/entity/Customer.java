@@ -46,6 +46,9 @@ public class Customer extends BaseTimeEntity {
     @Column(name = "cancel_count", nullable = false)
     private int cancelCount;
 
+    @Column(name = "refund_count", nullable = false)
+    private int refundCount;
+
     @Column(name = "unpaid_amount", nullable = false)
     private int unpaidAmount;
 
@@ -100,6 +103,7 @@ public class Customer extends BaseTimeEntity {
         this.visitCount = 0;
         this.noShowCount = 0;
         this.cancelCount = 0;
+        this.refundCount = 0;
         this.unpaidAmount = 0;
         this.unpaidCount = 0;
         this.creditAmount = 0;
@@ -157,6 +161,11 @@ public class Customer extends BaseTimeEntity {
 
     public void revertNoShow() {
         if (this.noShowCount > 0) this.noShowCount--;
+    }
+
+    // 환불은 이 앱에서 되돌리는 흐름이 없는 일방향 동작이라 revert는 따로 없음
+    public void recordRefund() {
+        this.refundCount++;
     }
 
     // 증감이 아니라 그 시점의 실제 미수금 합계/건수로 매번 다시 맞춤(할인/결제수정 등 변경 경로가

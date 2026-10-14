@@ -199,6 +199,17 @@ public class CustomerController {
                 .ok(ApiResponse.success(response));
     }
 
+    @GetMapping("/{customerId}/payment-history")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<BookingResponse>>> listPaymentHistory(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID customerId
+    ) {
+        List<BookingResponse> response = bookingService.listPaymentHistoryForCustomer(principal.getShopId(), customerId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
     @DeleteMapping("/{customerId}")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
     public ResponseEntity<Void> delete(

@@ -2,6 +2,7 @@ package com.olivelover.vela.domain.booking.service;
 
 import com.olivelover.vela.domain.booking.dto.BookingGroupNoteResponse;
 import com.olivelover.vela.domain.booking.dto.BookingGroupResponse;
+import com.olivelover.vela.domain.booking.dto.BookingPhotoResponse;
 import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingGroupRequest;
 import com.olivelover.vela.domain.booking.dto.CreateBookingGroupVisitRequest;
@@ -21,16 +22,19 @@ import com.olivelover.vela.domain.booking.entity.BookingGroupPayment;
 import com.olivelover.vela.domain.booking.entity.BookingGroupRefund;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
 import com.olivelover.vela.domain.booking.entity.BookingPayment;
+import com.olivelover.vela.domain.booking.entity.BookingPhoto;
 import com.olivelover.vela.domain.booking.entity.BookingRefund;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
+import com.olivelover.vela.domain.booking.entity.PhotoType;
 import com.olivelover.vela.domain.booking.repository.BookingGroupPaymentRepository;
 import com.olivelover.vela.domain.booking.repository.BookingGroupRefundRepository;
 import com.olivelover.vela.domain.booking.repository.BookingGroupRepository;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingNumberCounterRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPaymentRepository;
+import com.olivelover.vela.domain.booking.repository.BookingPhotoRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRefundRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.booking.repository.ReceiptNumberCounterRepository;
@@ -58,6 +62,7 @@ import com.olivelover.vela.domain.shop.repository.ShopRepository;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
+import com.olivelover.vela.global.s3.S3PhotoUrlService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +78,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -91,6 +97,8 @@ public class BookingService {
     private final BookingRefundRepository bookingRefundRepository;
     private final BookingGroupPaymentRepository bookingGroupPaymentRepository;
     private final BookingGroupRefundRepository bookingGroupRefundRepository;
+    private final BookingPhotoRepository bookingPhotoRepository;
+    private final S3PhotoUrlService s3PhotoUrlService;
     private final ConsultationRepository consultationRepository;
     private final ReceiptNumberCounterRepository receiptNumberCounterRepository;
     private final BookingNumberCounterRepository bookingNumberCounterRepository;
@@ -124,8 +132,13 @@ public class BookingService {
             }
         }
 
+        // 서비스 1개짜리(=단건)도 2026-10-13부터 항상 BookingGroup 하위에 생성함 — 그룹 메모/
+        // 그룹 결제수단처럼 "방문" 단위 기능을 단건에도 그대로 쓸 수 있게 하기 위함. 결제/환불/
+        // 수납이력 쪽은 "그룹이 있다"가 아니라 "그룹에 예약이 2개 이상이다"를 기준으로 분기하도록
+        // 같이 고쳐뒀음(BookingResponse.from 영수증번호, listPaymentHistoryForShop, refundBooking)
+        BookingGroup group = createGroupShell(shop, customer, actor);
         BookingCreationResult created = createSingleBooking(shopId, shop, customer, request.serviceId(),
-                request.shopUserId(), request.date(), request.startTime(), request.note(), actor, null, consultation);
+                request.shopUserId(), request.date(), request.startTime(), request.note(), actor, group, consultation);
         recalculateUnpaidStats(customer);
 
         return BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser());
@@ -144,13 +157,7 @@ public class BookingService {
             throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
-        BookingGroup group = BookingGroup.builder()
-                .shop(shop)
-                .customer(customer)
-                .createdBy(actor)
-                .build();
-        group.assignBookingNumber(issueBookingNumber(shopId));
-        bookingGroupRepository.save(group);
+        BookingGroup group = createGroupShell(shop, customer, actor);
 
         List<BookingResponse> responses = new ArrayList<>();
         for (CreateBookingGroupVisitRequest visit : request.visits()) {
@@ -176,6 +183,18 @@ public class BookingService {
     }
 
     private record BookingCreationResult(Booking booking, BookingItem item) {
+    }
+
+    // BookingGroup 생성 + 예약번호 발급 — createBooking(단건)/createBookingGroup(그룹) 양쪽에서 재사용
+    private BookingGroup createGroupShell(Shop shop, Customer customer, ShopUser actor) {
+        BookingGroup group = BookingGroup.builder()
+                .shop(shop)
+                .customer(customer)
+                .createdBy(actor)
+                .build();
+        group.assignBookingNumber(issueBookingNumber(shop.getId()));
+        bookingGroupRepository.save(group);
+        return group;
     }
 
     // 예약 하나(서비스 1건) 생성의 공통 로직 — 단건 생성(createBooking)과 그룹 생성(createBookingGroup)
@@ -298,6 +317,22 @@ public class BookingService {
     @Transactional(readOnly = true)
     public List<BookingResponse> listPaymentHistoryForShop(UUID shopId) {
         List<Booking> bookings = bookingRepository.findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId);
+        return buildPaymentHistoryResponses(bookings);
+    }
+
+    // 고객 상세 "수납 이력" 탭용 — 위와 같은 그룹 합산 로직을 한 고객으로 좁혀서 재사용(2026-10-13)
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listPaymentHistoryForCustomer(UUID shopId, UUID customerId) {
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
+        if (!customer.getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
+        }
+        List<Booking> bookings = bookingRepository.findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(customerId);
+        return buildPaymentHistoryResponses(bookings);
+    }
+
+    private List<BookingResponse> buildPaymentHistoryResponses(List<Booking> bookings) {
         if (bookings.isEmpty()) {
             return List.of();
         }
@@ -306,12 +341,19 @@ public class BookingService {
         Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(bookingIds).stream()
                 .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
 
-        // 그룹에 속한 예약은 서비스별로 쪼개지 않고 한 줄로 합쳐서 보여줌(2026-10-09) — 그룹이
-        // 아닌 예약은 기존처럼 한 줄씩 그대로
-        Map<UUID, List<Booking>> groupedByGroupId = bookings.stream()
+        // 그룹에 예약이 실제로 2개 이상 묶여있을 때만 서비스별로 안 쪼개고 한 줄로 합쳐서 보여줌
+        // (2026-10-09, 2026-10-13 조건 수정) — 단건도 이제 항상 1개짜리 그룹을 갖지만, 그런 그룹은
+        // 단건 결제(processPayment) 경로를 타서 booking_group_payments가 비어있으므로 그대로 합치면
+        // 결제수단이 안 보이는 버그가 생김. 1개짜리 그룹/그룹 없는 예약 둘 다 기존처럼 한 줄씩 그대로
+        Map<UUID, List<Booking>> byGroupId = bookings.stream()
                 .filter(b -> b.getBookingGroup() != null)
                 .collect(Collectors.groupingBy(b -> b.getBookingGroup().getId()));
-        List<Booking> ungrouped = bookings.stream().filter(b -> b.getBookingGroup() == null).toList();
+        Map<UUID, List<Booking>> groupedByGroupId = byGroupId.entrySet().stream()
+                .filter(entry -> entry.getValue().size() > 1)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Set<UUID> realGroupBookingIds = groupedByGroupId.values().stream()
+                .flatMap(List::stream).map(Booking::getId).collect(Collectors.toSet());
+        List<Booking> ungrouped = bookings.stream().filter(b -> !realGroupBookingIds.contains(b.getId())).toList();
 
         Map<UUID, List<BookingPayment>> paymentsByBookingId = ungrouped.isEmpty()
                 ? Map.of()
@@ -357,11 +399,22 @@ public class BookingService {
         List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
         Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(bookingIds).stream()
                 .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+        Map<UUID, List<BookingPhoto>> photosByBookingId = bookingPhotoRepository.findByBookingIdIn(bookingIds).stream()
+                .collect(Collectors.groupingBy(p -> p.getBooking().getId()));
 
         return bookings.stream()
                 .map(b -> {
                     BookingItem item = itemByBookingId.get(b.getId());
-                    return BookingResponse.from(b, item, customer, b.getShopUser());
+                    List<BookingPhoto> photos = photosByBookingId.getOrDefault(b.getId(), List.of());
+                    List<BookingPhotoResponse> beforePhotos = photos.stream()
+                            .filter(p -> p.getType() == PhotoType.BEFORE)
+                            .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
+                            .toList();
+                    List<BookingPhotoResponse> afterPhotos = photos.stream()
+                            .filter(p -> p.getType() == PhotoType.AFTER)
+                            .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
+                            .toList();
+                    return BookingResponse.from(b, item, customer, b.getShopUser(), List.of(), List.of(), beforePhotos, afterPhotos);
                 })
                 .toList();
     }
@@ -552,7 +605,9 @@ public class BookingService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
-        if (booking.getBookingGroup() != null) {
+        // 그룹에 예약이 실제로 2개 이상 묶여있을 때만 그룹 환불로 보냄 — 단건도 이제 항상 1개짜리
+        // 그룹을 갖지만, 그런 그룹은 단건 결제 경로를 탔으니 단건 환불로 그대로 처리해야 함(2026-10-13)
+        if (booking.getBookingGroup() != null && bookingRepository.countByBookingGroupId(booking.getBookingGroup().getId()) > 1) {
             throw new BusinessException(ErrorCode.BOOKING_GROUP_REFUND_NOT_SUPPORTED);
         }
         if (booking.getPaymentStatus() == PaymentStatus.REFUNDED) {
@@ -598,6 +653,7 @@ public class BookingService {
         }
 
         booking.markRefunded(creditRefundAmount, actor);
+        customer.recordRefund();
         recalculateUnpaidStats(customer);
 
         List<BookingRefund> refunds = bookingRefundRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
@@ -671,6 +727,7 @@ public class BookingService {
             int bookingShare = Math.max(booking.getCreditDelta(), 0);
             int take = Math.min(leftCredit, bookingShare);
             booking.markRefunded(take, actor);
+            customer.recordRefund();
             leftCredit -= take;
         }
 
@@ -992,6 +1049,7 @@ public class BookingService {
         customer.adjustCredit(-booking.getCreditDelta());
         logCreditChange(customer, booking, creditBefore, "예약 삭제로 선결제 잔액 반영분 되돌림");
         bookingItemRepository.deleteByBookingId(bookingId);
+        bookingPhotoRepository.deleteByBookingId(bookingId);
         bookingRepository.delete(booking);
         // 그룹에 속한 예약이었고 이게 그 그룹의 마지막 예약이었다면 그룹 자체도 같이 정리(의미 없는
         // 고아 방지) — booking_group_payments는 FK가 ON DELETE CASCADE라 자동으로 같이 지워짐.

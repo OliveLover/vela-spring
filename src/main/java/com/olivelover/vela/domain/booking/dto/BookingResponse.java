@@ -91,7 +91,12 @@ public record BookingResponse(
         List<UUID> groupBookingIds,
         // 이 예약이 어느 상담에서 나왔는지(2026-10-11) — 상담에서 "예약 잡기"로 만든 예약만 값이
         // 있고, 그 외엔 null. 그룹 합산 행(fromGroup)도 null로 내려감
-        UUID consultationId
+        UUID consultationId,
+        // 시술 전/후 사진(2026-10-13) — payments/refunds와 같은 이유로 목록 조회에서는 보통
+        // 빈 배열이고, 고객별 예약 이력 조회(GET /customers/{id}/bookings)에서만 채워짐.
+        // 그룹 합산 행(fromGroup)은 서비스별 사진 개념이 없어 항상 빈 배열
+        List<BookingPhotoResponse> beforePhotos,
+        List<BookingPhotoResponse> afterPhotos
 ) {
     public static BookingResponse from(Booking booking, BookingItem item, Customer customer, ShopUser shopUser) {
         return from(booking, item, customer, shopUser, List.of());
@@ -106,6 +111,14 @@ public record BookingResponse(
     public static BookingResponse from(
             Booking booking, BookingItem item, Customer customer, ShopUser shopUser,
             List<BookingPayment> payments, List<BookingRefund> refunds
+    ) {
+        return from(booking, item, customer, shopUser, payments, refunds, List.of(), List.of());
+    }
+
+    public static BookingResponse from(
+            Booking booking, BookingItem item, Customer customer, ShopUser shopUser,
+            List<BookingPayment> payments, List<BookingRefund> refunds,
+            List<BookingPhotoResponse> beforePhotos, List<BookingPhotoResponse> afterPhotos
     ) {
         OffsetDateTime localStartsAt = toLocalZone(booking.getStartsAt());
         OffsetDateTime localEndsAt = toLocalZone(booking.getEndsAt());
@@ -142,12 +155,18 @@ public record BookingResponse(
                 booking.getUpdatedBy() != null ? booking.getUpdatedBy().getUser().getName() : null,
                 booking.getPaymentConfirmedAt() != null ? toLocalZone(booking.getPaymentConfirmedAt()) : null,
                 booking.getPaidBy() != null ? booking.getPaidBy().getUser().getName() : null,
-                booking.getBookingGroup() != null ? booking.getBookingGroup().getReceiptNumber() : booking.getReceiptNumber(),
+                // 영수증 번호는 결제 당시 실제로 쓰인 경로(단건 processPayment는 예약 자신에,
+                // 그룹결제 processGroupPayment는 그룹에 찍음)를 따라가야 함 — 그룹이 있어도 1개짜리
+                // 그룹(단건 결제 경로를 탄)은 그룹 쪽 영수증번호가 비어 있으니 예약 자신 걸로 폴백
+                booking.getBookingGroup() != null && booking.getBookingGroup().getReceiptNumber() != null
+                        ? booking.getBookingGroup().getReceiptNumber() : booking.getReceiptNumber(),
                 booking.getBookingGroup() != null ? booking.getBookingGroup().getId() : null,
                 booking.getBookingGroup() != null ? booking.getBookingGroup().getNote() : null,
                 false,
                 List.of(),
-                booking.getConsultation() != null ? booking.getConsultation().getId() : null
+                booking.getConsultation() != null ? booking.getConsultation().getId() : null,
+                beforePhotos,
+                afterPhotos
         );
     }
 
@@ -231,7 +250,9 @@ public record BookingResponse(
                 first.getBookingGroup().getNote(),
                 true,
                 bookings.stream().map(Booking::getId).toList(),
-                null
+                null,
+                List.of(),
+                List.of()
         );
     }
 

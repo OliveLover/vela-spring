@@ -82,10 +82,12 @@
 | 409 | `BOOKING_PAYMENT_CONFIRMED` | 결제 확인된(`paid`/`unpaid`) 예약은 삭제 불가 (수납 삭제로 먼저 리셋 필요) |
 | 409 | `BOOKING_NOT_REFUNDABLE` | 환불할 결제 내역이 없음(결제 확인 전, 또는 결제 금액·크레딧 둘 다 0) — 2026-10-10 |
 | 409 | `BOOKING_ALREADY_REFUNDED` | 이미 환불된 예약/그룹 재환불 시도 — 2026-10-10 |
-| 409 | `BOOKING_GROUP_REFUND_NOT_SUPPORTED` | 그룹에 속한 예약을 단건 환불 엔드포인트(`POST /bookings/{id}/refund`)로 호출 — 그룹은 전용 엔드포인트(6-2장) 사용 — 2026-10-10 |
+| 409 | `BOOKING_GROUP_REFUND_NOT_SUPPORTED` | 그룹에 **예약이 2개 이상** 묶여있는데 단건 환불 엔드포인트(`POST /bookings/{id}/refund`)로 호출 — 그룹은 전용 엔드포인트(6-2장) 사용 — 2026-10-10, 조건 2026-10-13 수정(6-1장 "단건도 항상 그룹을 가짐" 참고) |
 | 409 | `BOOKING_REFUND_EXCEEDS_PAID` | 환불 요청 금액 합계가 실제로 받은 결제 금액을 초과 — 2026-10-10 |
 | 409 | `CONSULTATION_TIME_CONFLICT` | 상담자/고객 시간대 겹침 — 상담을 만들거나 고치려는데 **상담 또는 예약**과 겹치면 던짐(교차 검사) — 2026-10-11 |
 | 409 | `CONSULTATION_HAS_BOOKINGS` | 이 상담에서 생성된 예약(`consultation_id`로 연결)이 있어 삭제 불가 — 2026-10-11 |
+| 404 | `PHOTO_NOT_FOUND` | 존재하지 않는(또는 이미 삭제된) 시술 사진 — 2026-10-13 |
+| 400 | `FILE_TOO_LARGE` | 업로드 파일이 10MB 초과 — 2026-10-13 |
 | 409 | `INVALID_STATUS_TRANSITION` | 허용되지 않은 상태 전이 *(상태 전이 API 미구현이라 아직 안 씀)* |
 | 409 | `SERVICE_STILL_ACTIVE` | 활성 상태인 서비스는 삭제 불가 (비활성화 먼저 필요) |
 | 409 | `STAFF_STILL_ACTIVE` | 활성 상태인 직원은 삭제 불가 (비활성화 먼저 필요) |
@@ -368,7 +370,7 @@ Response `200`
 
 ---
 
-## 4. Customer `[구현됨: 목록/생성/수정/삭제/블랙리스트]` `[미구현: 이력 조회]`
+## 4. Customer `[구현됨: 목록/생성/수정/삭제/블랙리스트/예약 이력/수납 이력]`
 
 조회/생성/수정은 전체 역할, 블랙리스트/삭제는 `OWNER`, `MANAGER`.
 
@@ -388,6 +390,7 @@ Response `200`
     "visit_count": 12,
     "no_show_count": 0,
     "cancel_count": 1,
+    "refund_count": 0,
     "unpaid_amount": 0,
     "unpaid_count": 0,
     "credit_amount": 0,
@@ -402,7 +405,11 @@ Response `200`
 > 예약 생성/수정/결제/삭제 시점마다 `BookingService`가 갱신합니다 (6장 "나중에 할 일" 중
 > 2026-10-01 항목 참고). `credit_amount`(2026-10-02 추가)는 초과결제/선결제로 쌓인 범용 크레딧
 > 잔액 — `POST /bookings/{id}/payments`의 `apply_credit_amount`로만 바뀝니다(6장 참고).
-> `birth_date`/`gender`는 선택 입력.
+> `refund_count`(2026-10-13 추가, V29)는 환불된 예약 건수 — 단건 환불 1건당 +1, 그룹 환불은 그
+> 그룹에 묶인 예약 수만큼(6-2장 `POST /bookings/{id}/refund`·`POST /booking-groups/{id}/refund`
+> 둘 다에서 `Customer.recordRefund()` 호출) 증가만 하고 되돌리는 흐름은 없음(환불 자체가 터미널
+> 상태라서). 이 컬럼이 생기기 전에 이미 환불돼있던 예약들은 마이그레이션에서
+> `bookings.payment_status = 'refunded'` 건수로 고객별 백필함. `birth_date`/`gender`는 선택 입력.
 
 ### `POST /customers` — `OWNER`, `MANAGER`, `STAFF`
 ```json
@@ -466,6 +473,19 @@ Response `200`
 (0장 페이지네이션 각주 참고). 응답 형태는 `GET /bookings`(6장)와 동일한 `BookingResponse` 배열.
 수납 화면에서 "이 고객 미수금 예약이 뭐가 있지?"를 찾을 때 씀(실제 결제 처리는 그대로
 `POST /bookings/{id}/payments`를 씀).
+
+에러: `CUSTOMER_NOT_FOUND`
+
+### `GET /customers/{customerId}/payment-history` — `OWNER`, `MANAGER`, `STAFF` — 신규 (2026-10-13)
+
+고객 상세 모달의 "수납 이력" 탭용. `GET /bookings/payment-history`(6장)와 완전히 같은 그룹 합산
+로직(그룹에 예약이 2개 이상일 때만 서비스별로 안 쪼개고 합침, 6-1장 참고)을 한 고객으로 좁혀서
+반환 — `listPaymentHistoryForShop`에서 공용 로직을 `buildPaymentHistoryResponses()`로 뽑아
+`listPaymentHistoryForCustomer`와 공유. 응답 형태는 `BookingResponse` 배열, 결제 확인을 한 번이라도
+누른 예약만 결제 처리 시점 최근순.
+
+고객 상세 모달에서 기존에 쓰던 가짜 엔드포인트(`GET /shop/customers/{id}/payments`, 실제로 구현된
+적 없는 경로라 500 에러만 나던 프론트 목업 전용 코드)를 이걸로 교체.
 
 에러: `CUSTOMER_NOT_FOUND`
 
@@ -565,7 +585,7 @@ Response `200`은 `POST /staff`와 동일한 형태.
 
 ---
 
-## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력/수납 이력]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
+## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력/수납 이력/시술 사진]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
 
 역할 구분 없이 `OWNER`, `MANAGER`, `STAFF` 전체가 모든 예약을 조회/생성/수정/삭제 가능.
 
@@ -906,6 +926,38 @@ DB가 참조 무결성으로 막아줌).
 
 에러: `BOOKING_NOT_FOUND`, `BOOKING_PAYMENT_CONFIRMED`
 
+### `POST /bookings/{bookingId}/photos` (multipart) — `OWNER`, `MANAGER`, `STAFF` — 신규 (2026-10-13)
+
+시술 전/후 사진 업로드. 고객 상세 → "시술 히스토리" 탭에서 씀. 폼 필드: `type`(`before`|`after`,
+필수), `file`(이미지 파일, 필수).
+
+서버 동작: 소유권 확인 → `Content-Type`이 `image/jpeg`/`image/png`/`image/webp` 중 하나가
+아니면 `400 INVALID_INPUT` → S3 키 `treatment-photos/{shopId}/{bookingId}/{uuid}.{ext}`로
+`s3Client.putObject` 업로드 → `booking_photos`(V28)에 `type`/`s3_key`/`uploaded_by_shop_user_id`
+한 줄 저장. 응답에 즉시 쓸 수 있는 presigned GET URL(1시간 유효, `S3PhotoUrlService`)을 같이 내려줌.
+```json
+{ "photo_id": "uuid", "type": "BEFORE", "url": "https://...X-Amz-Signature=..." }
+```
+사진은 **비공개**로 저장(S3엔 키만 있고 공개 URL 없음) — 조회 때마다(`GET /customers/{id}/bookings`의
+`before_photos`/`after_photos`) presigned URL을 새로 생성해서 내려줌. 업로드 용량 제한 10MB
+(`spring.servlet.multipart.max-file-size`, 초과 시 `400 FILE_TOO_LARGE`).
+
+에러: `BOOKING_NOT_FOUND`, `INVALID_INPUT`(잘못된 `type` 값 또는 허용 안 되는 파일 형식), `FILE_TOO_LARGE`
+
+### `DELETE /bookings/{bookingId}/photos/{photoId}` — `OWNER`, `MANAGER`, `STAFF` — 신규 (2026-10-13)
+
+S3 객체와 `booking_photos` 행을 같이 삭제.
+
+에러: `BOOKING_NOT_FOUND`, `PHOTO_NOT_FOUND`
+
+> **왜 `booking_id`에 두고 `booking_group_id`에 안 뒀나**: 한 방문(그룹)에 서비스가 여러 개 묶여
+> 있어도 사진은 예약(서비스) 하나에 FK로 남김 — 결제수단과 달리 사진은 "어느 서비스 소유냐"가
+> 틀려도 금액 계산에 전혀 영향이 없어서, 그룹 전용 테이블(`booking_group_payments`처럼)을 새로
+> 만들 이유가 없었음. 대신 **화면(프론트)에서** 같은 방문(`booking_group_id`)에 속한 예약들의
+> 사진을 전부 모아 하나의 갤러리로 보여줌(`TreatmentHistoryModal.tsx`의 `mergeVisits()`) —
+> 2026-10-13부터 단건도 항상 그룹을 가지게 되면서(6-1장 참고) 이 병합이 실제 그룹(서비스 2개
+> 이상)에서도 자연스럽게 동작함.
+
 ### `GET /bookings/{bookingId}` `[미구현]` — 상세 (+ `histories` 포함)
 
 ### `PATCH /bookings/{bookingId}/status` `[미구현]`
@@ -948,14 +1000,34 @@ cancelled → (종료)
 > 무관해서 결제를 세 번 따로 해야 했음. 이 건들을 "같은 방문"으로 묶어서 결제를 한 번에 끝낼 수
 > 있게 하려고 `booking_groups`(V18)를 추가함.
 >
-> **"단건 = 그룹 1개" 설계 원칙**: 그룹을 "DB에 반드시 있는 것"이 아니라 "결제 화면이 받는 예약
-> 묶음(1개 이상)"으로 봄 — 묶음 크기가 1이면 지금까지의 단건 로직과 100% 동일하게 동작(`bookings.
-> booking_group_id`가 계속 `null`), 2 이상이면 이 장의 그룹 로직을 탐. 그래서 **기존에 이미 쌓인
-> 모든 단건 예약은 전혀 손댈 필요가 없었음** — 백필 마이그레이션 없이 이 기능을 넣을 수 있었던
-> 이유. 프론트도 예약 생성/결제 화면을 `BookingFormModal`/`PaymentModal` 하나씩으로 통합해서
-> 쓰고(단건 전용 화면 따로 안 둠), 내부적으로 묶음 크기가 1이면 그대로 기존 단건 API(`POST
-> /bookings`, `POST /bookings/{id}/payments`)를 호출함 — 그래서 가장 많이 쓰이는 "서비스 1개"
-> 경로는 이 기능이 생겨도 1바이트도 안 바뀜.
+> **"단건 = 그룹 1개" 설계 원칙** (2026-10-07, 2026-10-13 변경): 처음엔 그룹을 "DB에 반드시 있는
+> 것"이 아니라 "결제 화면이 받는 예약 묶음(1개 이상)"으로만 봐서, 묶음 크기가 1이면
+> `bookings.booking_group_id`가 계속 `null`인 채로 기존 단건 로직과 100% 동일하게 동작시켰음(백필
+> 마이그레이션 없이 이 기능을 넣을 수 있었던 이유). 그런데 시술 사진/그룹 메모처럼 "이 방문
+> 전체"에 걸리는 기능이 하나둘 늘면서, 단건 예약에도 그걸 걸 수 있는 자리가 필요해짐 —
+> **2026-10-13부터 `POST /bookings`(단건)도 매번 `BookingGroup`을 하나 만들어서 그 밑에 예약을
+> 넣음**(`createBooking()`이 `createBookingGroup()`과 같은 그룹 생성 헬퍼(`createGroupShell()`)를
+> 공유). 결과적으로 **이제 모든 예약은 그룹을 가짐** — 단건은 그냥 "멤버가 1개뿐인 그룹"이 됨.
+>
+> 이 변경은 기존에 "그룹이 있다(`booking.getBookingGroup() != null`)"를 "이 예약은 2개 이상
+> 묶인 진짜 그룹의 일부다"의 동의어로 쓰던 코드 4곳을 깨뜨림(전부 "그룹이 있다" → "그룹에 예약이
+> **2개 이상** 있다"로 조건을 고쳐서 해결함):
+> 1. `BookingResponse`의 `receipt_number` — 1개짜리 그룹은 단건 결제(`processPayment`) 경로를
+>    타서 영수증번호가 그룹이 아니라 **예약 자신**에 찍히므로, 그룹의 영수증번호가 실제로 채워져
+>    있을 때만 그룹 값을 쓰고 아니면 예약 자신 값으로 폴백.
+> 2. `GET /bookings/payment-history`의 그룹 합산 로직 — 1개짜리 그룹까지 합쳐버리면 그 결제수단
+>    내역(`booking_group_payments`, 그룹결제 전용 경로에서만 채워짐)이 비어서 결제수단이 안 보이는
+>    버그가 생기므로, 그룹에 실제로 2개 이상 있을 때만 서비스별로 안 쪼개고 합침.
+> 3. `POST /bookings/{id}/refund`의 가드(`BOOKING_GROUP_REFUND_NOT_SUPPORTED`) — 그룹에 2개 이상
+>    있을 때만 막고, 1개짜리 그룹은 단건 환불 그대로 허용.
+> 4. (영향 없음으로 확인됨) `booking_number` 응답 로직 — 그룹은 멤버 수와 무관하게 생성 시점에
+>    항상 번호가 발급되므로 그대로 "그룹이 있으면 그룹 값" 유지해도 안전함.
+>
+> 반대로 **프론트는 한 줄도 안 바뀜** — `PaymentModal`/`BookingsPage`의 그룹 판단이 전부 "같은
+> `booking_group_id`로 필터링했을 때 예약이 몇 개 나오는지"(배열 길이) 기준이라, 1개짜리 그룹도
+> 필터링하면 자연히 예약 1개만 나와서 기존 단건 흐름과 완전히 같은 모양이 됨. 다만 **기존에 이미
+> 쌓여있던 단건 예약들은 이 변경으로 소급 적용되지 않음**(여전히 `booking_group_id = null`) —
+> 그 예약들을 묶어서 보고 싶으면 지우고 그룹 예약으로 다시 만들어야 함, 백필 안 함.
 
 ### 스키마
 
@@ -1140,7 +1212,7 @@ RETURNING`으로 원자적 증가 — 동시 요청에도 번호가 안 겹침):
 >   되돌리고 `credit_transactions`에 기록.
 > - 권한은 `OWNER`/`MANAGER`만(`STAFF`는 환불 처리 불가, 조회는 가능) — "돈이 나가는 민감한 액션"이라서.
 
-### `POST /bookings/{bookingId}/refund` — `OWNER`, `MANAGER` — 단건(그룹 아닌) 예약만
+### `POST /bookings/{bookingId}/refund` — `OWNER`, `MANAGER` — 그룹에 예약이 2개 이상 묶인 경우 외엔 전부(단건 + 1개짜리 그룹)
 ```json
 {
   "refunds": [{ "method": "CARD", "amount": 10000 }, { "method": "CASH", "amount": 5000 }],
@@ -1156,8 +1228,9 @@ RETURNING`으로 원자적 증가 — 동시 요청에도 번호가 안 겹침):
 고객 크레딧에 적립 → `booking.markRefunded()`(creditDelta만 그만큼 줄이고, `unpaidAmount=0`,
 `paymentStatus=REFUNDED`) → `recalculateUnpaidStats`.
 
-에러: `BOOKING_NOT_FOUND`, `BOOKING_GROUP_REFUND_NOT_SUPPORTED`(그룹에 속한 예약이면 — 그룹은
-바로 아래 그룹 전용 엔드포인트 사용), `BOOKING_ALREADY_REFUNDED`, `BOOKING_NOT_REFUNDABLE`
+에러: `BOOKING_NOT_FOUND`, `BOOKING_GROUP_REFUND_NOT_SUPPORTED`(그룹에 예약이 2개 이상 묶여있으면
+— 1개짜리 그룹은 이 엔드포인트 그대로 허용, 2개 이상이면 바로 아래 그룹 전용 엔드포인트 사용 —
+6-1장 "단건도 항상 그룹을 가짐" 참고), `BOOKING_ALREADY_REFUNDED`, `BOOKING_NOT_REFUNDABLE`
 (결제 확인 전, 또는 결제 금액·크레딧 둘 다 0), `BOOKING_REFUND_EXCEEDS_PAID`
 
 ### `GET /bookings/{bookingId}/refunds` — `OWNER`, `MANAGER`, `STAFF`
@@ -1771,6 +1844,7 @@ PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨]
 GET    /customers/{id}/credit-transactions   all             [구현됨]
 POST   /customers/{id}/credit                all             [구현됨]
 GET    /customers/{id}/bookings              all             [구현됨]
+GET    /customers/{id}/payment-history       all             [구현됨]
 POST   /customers/{id}/memberships           all             [구현됨]
 GET    /customers/{id}/memberships           all             [구현됨]
 GET    /customers/{id}/memberships/{id}/transactions
@@ -1814,6 +1888,8 @@ POST   /bookings/{id}/payments               all             [구현됨]
 GET    /bookings/{id}/payments               all             [구현됨]
 POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨]
 GET    /bookings/{id}/refunds                all             [구현됨]
+POST   /bookings/{id}/photos                 all             [구현됨]
+DELETE /bookings/{id}/photos/{id}            all             [구현됨]
 
 POST   /booking-groups                       all             [구현됨]
 POST   /booking-groups/{id}/payments         all             [구현됨]
@@ -1876,3 +1952,33 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 `GET /revenues`·`GET /revenues/summary`(둘 다 미구현 placeholder) 목록에서 제거, 그 챕터 번호(7)는
 상담 문서로 재사용. 합산: 환불 4개 + 상담 4개 = 구현됨 +8, 미구현이던 placeholder 3개(옛 환불
 경로 1개 + revenues 2개) 제거 = 미구현 −3 → **구현 60 / 미구현 8, 총 68개**.
+
+2026-10-13: **시술 전/후 사진** 신규 구현 — `POST /bookings/{id}/photos`(multipart)·
+`DELETE /bookings/{id}/photos/{id}` 2개 엔드포인트 추가(6장 참고, `booking_photos` 테이블 V28,
+S3 비공개 저장 + 조회 시 presigned URL 재발급). `BookingResponse`에 `before_photos`/`after_photos`
+필드 추가(엔드포인트 추가 없이 `GET /customers/{id}/bookings` 응답에만 채워짐, 목록/캘린더 조회는
+빈 배열). 프론트는 고객 상세의 "시술 히스토리" 탭이 원래 구현된 적 없는 가짜 백엔드
+(`GET /shop/customers/{id}/histories`)를 바라보던 걸 실제 예약 이력(`GET /customers/{id}/bookings`)
+기반으로 교체 — 업로드 버튼이 카드/전후 그룹마다 숨겨진 input 하나를 공유해서 어디에 올리는지
+구분 못 하던 기존 버그도 같이 고침.
+
+**고객 상세 수납 이력** 신규 구현 — `GET /customers/{customerId}/payment-history` 1개 엔드포인트
+추가(4장 참고, `GET /bookings/payment-history`와 그룹 합산 로직 공유). 프론트가 원래 구현된 적
+없는 가짜 백엔드(`GET /shop/customers/{id}/payments`, 500 에러만 나던 목업 전용 코드)를 바라보던
+걸 이걸로 교체, "미수금 처리"(부분 정산) 가짜 UI도 같이 제거(이 앱 전체에서 미수금 완납은 예약
+자신의 결제 모달로만 하고, 수납 이력 행에서 직접 정산하는 기능은 애초에 다른 화면에도 없었음) —
+대신 상단 수납 이력 페이지와 동일하게 `PaymentReceiptModal`(조회+환불)을 재사용.
+
+**고객 환불 횟수 집계**(`refund_count`, V29 + 백필) — 엔드포인트 추가 없이 `CustomerResponse`
+필드만 추가(`visit_count`/`no_show_count`/`cancel_count`와 같은 자리), `Customer.recordRefund()`를
+단건/그룹 환불 양쪽에서 호출(4장 참고). 고객관리 그리드·고객 상세 모달에 "환불" 통계로 노출.
+
+**"단건도 항상 `BookingGroup`을 가짐"** 아키텍처 변경(6-1장에 상세) — `POST /bookings`(단건)도
+이제 `createBookingGroup()`과 같은 헬퍼로 1개짜리 그룹을 만들어서 묶음. 엔드포인트/요청·응답
+스키마 변경은 없고(`booking_group_id`가 이제 항상 채워진다는 점만 다름), "그룹이 있다"를 "그룹에
+예약이 2개 이상 있다"의 동의어로 잘못 쓰고 있던 기존 로직 3곳(영수증번호 응답, 수납 이력 그룹
+합산, 단건 환불 가드)을 같이 수정.
+
+새 에러 코드: `PHOTO_NOT_FOUND`(404), `FILE_TOO_LARGE`(400) — 0장 에러 코드 표 참고.
+
+합산: 시술 사진 2개 + 고객별 수납 이력 1개 = +3 → **구현 63 / 미구현 8, 총 71개**.

@@ -52,6 +52,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     // "수납 이력" 페이지용 — 결제 확인을 한 번이라도 누른(0원이어도) 예약만, 결제 처리 시점 최근순
     List<Booking> findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(UUID shopId);
 
+    // 고객 상세 "수납 이력" 탭용 — 위와 같지만 한 고객으로 좁힘(2026-10-13)
+    List<Booking> findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(UUID customerId);
+
     // 예약 삭제 후 그 그룹에 남은 예약이 있는지 확인용 — 0이면 그룹도 같이 정리(의미 없는 고아 방지)
     long countByBookingGroupId(UUID bookingGroupId);
 

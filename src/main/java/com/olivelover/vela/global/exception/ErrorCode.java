@@ -11,6 +11,7 @@ public enum ErrorCode {
     // 400
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
     OVERPAYMENT(HttpStatus.BAD_REQUEST, "미수금을 초과하는 금액입니다."),
+    FILE_TOO_LARGE(HttpStatus.BAD_REQUEST, "파일 용량이 너무 커요. 10MB 이하로 올려주세요."),
 
     // 401
     LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
@@ -31,6 +32,7 @@ public enum ErrorCode {
     BOOKING_NOT_FOUND(HttpStatus.NOT_FOUND, "예약을 찾을 수 없습니다."),
     CONSULTATION_NOT_FOUND(HttpStatus.NOT_FOUND, "상담을 찾을 수 없습니다."),
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 내역을 찾을 수 없습니다."),
+    PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다."),
     MEMBERSHIP_PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "회원권 상품을 찾을 수 없습니다."),
     CUSTOMER_MEMBERSHIP_NOT_FOUND(HttpStatus.NOT_FOUND, "회원권을 찾을 수 없습니다."),
     SUBSCRIPTION_PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "구독 상품을 찾을 수 없습니다."),
