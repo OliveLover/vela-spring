@@ -4,10 +4,12 @@ import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionOverviewResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionResponse;
 import com.olivelover.vela.domain.subscription.dto.PurchaseSubscriptionRequest;
+import com.olivelover.vela.domain.subscription.dto.SubscriptionRefundLineItemResponse;
 import com.olivelover.vela.domain.subscription.dto.SubscriptionTransactionResponse;
 import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionItemRequest;
 import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionRequest;
@@ -15,11 +17,13 @@ import com.olivelover.vela.domain.subscription.entity.CustomerSubscription;
 import com.olivelover.vela.domain.subscription.entity.CustomerSubscriptionItem;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlan;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlanItem;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionRefund;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionTransaction;
 import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionItemRepository;
 import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanItemRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanRepository;
+import com.olivelover.vela.domain.subscription.repository.SubscriptionRefundRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionTransactionRepository;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
@@ -45,6 +49,7 @@ public class CustomerSubscriptionService {
     private final CustomerSubscriptionRepository customerSubscriptionRepository;
     private final CustomerSubscriptionItemRepository customerSubscriptionItemRepository;
     private final SubscriptionTransactionRepository subscriptionTransactionRepository;
+    private final SubscriptionRefundRepository subscriptionRefundRepository;
     private final CustomerRepository customerRepository;
     private final SubscriptionPlanRepository subscriptionPlanRepository;
     private final SubscriptionPlanItemRepository subscriptionPlanItemRepository;
@@ -81,6 +86,7 @@ public class CustomerSubscriptionService {
                 .pricePaid(plan.getPrice())
                 .paymentMethod(resolveUniformMethod(request.payments()))
                 .expiresAt(expiresAt)
+                .checkoutId(request.checkoutId())
                 .build();
         customerSubscriptionRepository.save(subscription);
 
@@ -184,6 +190,72 @@ public class CustomerSubscriptionService {
         }
 
         return CustomerSubscriptionItemResponse.from(item);
+    }
+
+    // 구독 환불(2026-10-14) — 회원권 환불(CustomerMembershipService.refund)과 같은 설계: 직원이
+    // 환불 방법·금액을 직접 고르고(합계는 pricePaid를 못 넘음), 남은 금액/횟수는 그 구독에 속한 모든
+    // 항목(CustomerSubscriptionItem)을 전부 소멸(0)시켜 다시 못 쓰게 막음. ProcessRefundRequest의
+    // creditRefundAmount는 무시. 한 번 환불되면 재환불 불가(터미널)
+    public List<CustomerSubscriptionOverviewResponse> refund(UUID shopId, UUID subscriptionId, ProcessRefundRequest request, UUID actorUserId) {
+        CustomerSubscription subscription = findOwnedSubscription(shopId, subscriptionId);
+        if (subscription.isRefunded()) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_REFUNDED);
+        }
+        if (subscription.getPricePaid() <= 0) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_NOT_REFUNDABLE);
+        }
+
+        List<PaymentLineItemRequest> requestedRefunds = request.refunds() != null ? request.refunds() : List.of();
+        int totalRequestedRefund = requestedRefunds.stream().mapToInt(PaymentLineItemRequest::amount).sum();
+        if (totalRequestedRefund > subscription.getPricePaid()) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_EXCEEDS_PAID);
+        }
+
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        for (PaymentLineItemRequest line : requestedRefunds) {
+            subscriptionRefundRepository.save(SubscriptionRefund.builder()
+                    .customerSubscription(subscription)
+                    .method(toPaymentMethod(line.method()))
+                    .amount(line.amount())
+                    .refundedBy(actor)
+                    .note(request.note())
+                    .build());
+        }
+
+        List<CustomerSubscriptionItem> items = customerSubscriptionItemRepository.findByCustomerSubscriptionId(subscriptionId);
+        for (CustomerSubscriptionItem item : items) {
+            int before = item.getRemainingValue();
+            item.setRemainingValue(0);
+            int delta = item.getRemainingValue() - before;
+            if (delta != 0) {
+                subscriptionTransactionRepository.save(SubscriptionTransaction.builder()
+                        .customerSubscriptionItem(item)
+                        .amount(delta)
+                        .balanceAfter(item.getRemainingValue())
+                        .note("환불로 잔여 소멸")
+                        .build());
+            }
+        }
+        subscription.markRefunded(actor);
+
+        return items.stream().map(item -> CustomerSubscriptionOverviewResponse.from(subscription, item)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubscriptionRefundLineItemResponse> listRefunds(UUID shopId, UUID subscriptionId) {
+        CustomerSubscription subscription = findOwnedSubscription(shopId, subscriptionId);
+        return subscriptionRefundRepository.findByCustomerSubscriptionIdOrderByCreatedAtAsc(subscription.getId()).stream()
+                .map(SubscriptionRefundLineItemResponse::from)
+                .toList();
+    }
+
+    private CustomerSubscription findOwnedSubscription(UUID shopId, UUID subscriptionId) {
+        CustomerSubscription subscription = customerSubscriptionRepository.findById(subscriptionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND));
+        if (!subscription.getCustomer().getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
+        }
+        return subscription;
     }
 
     @Transactional(readOnly = true)

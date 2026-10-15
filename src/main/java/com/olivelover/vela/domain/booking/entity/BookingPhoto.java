@@ -10,8 +10,10 @@ import lombok.NoArgsConstructor;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-// 시술 전/후 사진(2026-10-13) — booking_services(BookingItem)와 같은 패턴으로 Booking에 직접
-// 컬렉션을 두지 않고 별도 자식 테이블로 분리. 업로드=생성, 삭제=행 삭제뿐이라 뮤테이터 없음
+// 시술 전/후 사진(2026-10-13, 2026-10-14 그룹 단위로 변경) — 서비스 하나하나가 아니라 방문
+// (BookingGroup) 전체 기준으로 보통 한 장씩 찍으므로, 그룹 안 서비스 하나를 지워도 사진은
+// 남아있어야 함. 단건도 항상 1개짜리 그룹을 가지므로 예외 없이 전부 그룹에 귀속. 업로드=생성,
+// 삭제=행 삭제뿐이라 뮤테이터 없음
 @Getter
 @Entity
 @Table(name = "booking_photos")
@@ -24,8 +26,8 @@ public class BookingPhoto {
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "booking_id", nullable = false)
-    private Booking booking;
+    @JoinColumn(name = "booking_group_id", nullable = false)
+    private BookingGroup bookingGroup;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "type", nullable = false, length = 10)
@@ -48,8 +50,8 @@ public class BookingPhoto {
     }
 
     @Builder
-    private BookingPhoto(Booking booking, PhotoType type, String s3Key, ShopUser uploadedBy) {
-        this.booking = booking;
+    private BookingPhoto(BookingGroup bookingGroup, PhotoType type, String s3Key, ShopUser uploadedBy) {
+        this.bookingGroup = bookingGroup;
         this.type = type;
         this.s3Key = s3Key;
         this.uploadedBy = uploadedBy;

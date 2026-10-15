@@ -34,7 +34,12 @@ public record CustomerSubscriptionOverviewResponse(
         OffsetDateTime purchasedAt,
         OffsetDateTime expiresAt,
         boolean isExpired,
-        String updatedByName
+        String updatedByName,
+        // 환불 관련(2026-10-14) — refundedAt/isRefunded는 구독(부모) 단위라 같은 구독의 모든 항목
+        // 행에 동일한 값이 반복됨(pricePaid/paymentMethod와 같은 패턴)
+        OffsetDateTime refundedAt,
+        boolean isRefunded,
+        UUID checkoutId
 ) {
     // 만료일(구독 단위)과 남은 금액/횟수(항목 단위) 조정이 서로 다른 엔티티에서 일어나서, 한 줄로
     // 평탄화된 이 응답에선 둘 중 더 최근에 바뀐 쪽의 수정자를 보여줌
@@ -68,7 +73,10 @@ public record CustomerSubscriptionOverviewResponse(
                 subscription.getPurchasedAt(),
                 subscription.getExpiresAt(),
                 subscription.isExpired(),
-                resolveLatestUpdatedByName(subscription, item)
+                resolveLatestUpdatedByName(subscription, item),
+                subscription.getRefundedAt(),
+                subscription.isRefunded(),
+                subscription.getCheckoutId()
         );
     }
 }

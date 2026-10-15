@@ -5,6 +5,7 @@ import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.dto.AddCreditRequest;
 import com.olivelover.vela.domain.customer.dto.BlacklistCustomerRequest;
 import com.olivelover.vela.domain.customer.dto.CreateCustomerRequest;
+import com.olivelover.vela.domain.customer.dto.CreditTransactionOverviewResponse;
 import com.olivelover.vela.domain.customer.dto.CreditTransactionResponse;
 import com.olivelover.vela.domain.customer.dto.CustomerResponse;
 import com.olivelover.vela.domain.customer.dto.UpdateCustomerRequest;
@@ -138,9 +139,19 @@ public class CustomerService {
                 .balanceAfter(customer.getCreditAmount())
                 .note("선결제 충전")
                 .method(method)
+                .checkoutId(request.checkoutId())
                 .build());
 
         return CustomerResponse.from(customer);
+    }
+
+    // "수납 이력" 화면의 "선결제 충전" 행 노출용(2026-10-14) — 수동 충전만(note 문자열로 구분)
+    // 매장 전체로 봄. 예약 결제로 자동 생성되는 크레딧 조정(초과분 적립/회수 등)은 note가 달라서 제외됨
+    @Transactional(readOnly = true)
+    public List<CreditTransactionOverviewResponse> listCreditTopUpsForShop(UUID shopId) {
+        return creditTransactionRepository.findByCustomer_Shop_IdAndNoteOrderByCreatedAtDesc(shopId, "선결제 충전").stream()
+                .map(CreditTransactionOverviewResponse::from)
+                .toList();
     }
 
     private PaymentMethod toPaymentMethod(String method) {

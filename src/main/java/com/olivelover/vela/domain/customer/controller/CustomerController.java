@@ -5,6 +5,7 @@ import com.olivelover.vela.domain.booking.service.BookingService;
 import com.olivelover.vela.domain.customer.dto.AddCreditRequest;
 import com.olivelover.vela.domain.customer.dto.BlacklistCustomerRequest;
 import com.olivelover.vela.domain.customer.dto.CreateCustomerRequest;
+import com.olivelover.vela.domain.customer.dto.CreditTransactionOverviewResponse;
 import com.olivelover.vela.domain.customer.dto.CreditTransactionResponse;
 import com.olivelover.vela.domain.customer.dto.CustomerResponse;
 import com.olivelover.vela.domain.customer.dto.UpdateCustomerRequest;
@@ -105,6 +106,18 @@ public class CustomerController {
             @Valid @RequestBody AddCreditRequest request
     ) {
         CustomerResponse response = customerService.addCredit(principal.getShopId(), customerId, request);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    // "수납 이력" 화면의 "선결제 충전" 행 노출용 — 고객 하나가 아니라 매장 전체 수동 충전 내역을
+    // 한 번에 봄(2026-10-14)
+    @GetMapping("/credit-topups")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<List<CreditTransactionOverviewResponse>>> listCreditTopUps(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        List<CreditTransactionOverviewResponse> response = customerService.listCreditTopUpsForShop(principal.getShopId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

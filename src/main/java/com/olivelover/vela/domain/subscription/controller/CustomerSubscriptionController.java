@@ -1,8 +1,10 @@
 package com.olivelover.vela.domain.subscription.controller;
 
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionOverviewResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionResponse;
+import com.olivelover.vela.domain.subscription.dto.SubscriptionRefundLineItemResponse;
 import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionItemRequest;
 import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionRequest;
 import com.olivelover.vela.domain.subscription.service.CustomerSubscriptionService;
@@ -16,6 +18,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -63,6 +66,30 @@ public class CustomerSubscriptionController {
     ) {
         CustomerSubscriptionItemResponse response =
                 customerSubscriptionService.adjustItemRemaining(principal.getShopId(), itemId, request, principal.getUserId());
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    // 구독 환불(2026-10-14) — 예약 환불과 같은 이유로 "돈 나가는 건 민감"해서 STAFF는 제외
+    @PostMapping("/{subscriptionId}/refund")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<List<CustomerSubscriptionOverviewResponse>>> refund(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID subscriptionId,
+            @Valid @RequestBody ProcessRefundRequest request
+    ) {
+        List<CustomerSubscriptionOverviewResponse> response =
+                customerSubscriptionService.refund(principal.getShopId(), subscriptionId, request, principal.getUserId());
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/{subscriptionId}/refunds")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<SubscriptionRefundLineItemResponse>>> listRefunds(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID subscriptionId
+    ) {
+        List<SubscriptionRefundLineItemResponse> response =
+                customerSubscriptionService.listRefunds(principal.getShopId(), subscriptionId);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

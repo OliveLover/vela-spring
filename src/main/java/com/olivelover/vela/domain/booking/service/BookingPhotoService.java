@@ -1,11 +1,11 @@
 package com.olivelover.vela.domain.booking.service;
 
 import com.olivelover.vela.domain.booking.dto.BookingPhotoResponse;
-import com.olivelover.vela.domain.booking.entity.Booking;
+import com.olivelover.vela.domain.booking.entity.BookingGroup;
 import com.olivelover.vela.domain.booking.entity.BookingPhoto;
 import com.olivelover.vela.domain.booking.entity.PhotoType;
+import com.olivelover.vela.domain.booking.repository.BookingGroupRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPhotoRepository;
-import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.config.S3Properties;
@@ -25,10 +25,9 @@ import java.io.IOException;
 import java.util.Set;
 import java.util.UUID;
 
-// 시술 전/후 사진 업로드/삭제(2026-10-13) — BookingService와 분리된 별도 컴포넌트로 둠
-// (ConsultationService를 BookingService와 분리했던 것과 같은 이유, BookingService가 계속
-// 커지는 걸 막기 위함). findOwnedBooking은 BookingService의 private 메서드라 재사용 불가 —
-// 이 코드베이스는 서비스마다 소유권 체크를 복붙하는 게 기존 컨벤션(공용 헬퍼 없음)
+// 시술 전/후 사진 업로드/삭제(2026-10-13, 2026-10-14 그룹 단위로 변경) — BookingService와 분리된
+// 별도 컴포넌트로 둠(ConsultationService를 BookingService와 분리했던 것과 같은 이유). 소유권 체크는
+// BookingGroupController 쪽 다른 메서드들(updateGroupNote 등)과 같은 패턴을 그대로 복붙(공용 헬퍼 없음)
 @Component
 @RequiredArgsConstructor
 @Transactional
@@ -37,14 +36,14 @@ public class BookingPhotoService {
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
 
     private final BookingPhotoRepository bookingPhotoRepository;
-    private final BookingRepository bookingRepository;
+    private final BookingGroupRepository bookingGroupRepository;
     private final ShopUserRepository shopUserRepository;
     private final S3Client s3Client;
     private final S3Properties s3Properties;
     private final S3PhotoUrlService s3PhotoUrlService;
 
-    public BookingPhotoResponse uploadPhoto(UUID shopId, UUID bookingId, String type, MultipartFile file, UUID actorUserId) {
-        Booking booking = findOwnedBooking(shopId, bookingId);
+    public BookingPhotoResponse uploadPhoto(UUID shopId, UUID groupId, String type, MultipartFile file, UUID actorUserId) {
+        BookingGroup group = findOwnedGroup(shopId, groupId);
         ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
 
         PhotoType photoType = toPhotoType(type);
@@ -54,7 +53,7 @@ public class BookingPhotoService {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "jpg, png, webp 형식의 이미지만 업로드할 수 있어요.");
         }
 
-        String s3Key = "treatment-photos/%s/%s/%s.%s".formatted(shopId, bookingId, UUID.randomUUID(), extensionFor(contentType));
+        String s3Key = "treatment-photos/%s/%s/%s.%s".formatted(shopId, groupId, UUID.randomUUID(), extensionFor(contentType));
 
         try {
             s3Client.putObject(
@@ -66,7 +65,7 @@ public class BookingPhotoService {
         }
 
         BookingPhoto photo = BookingPhoto.builder()
-                .booking(booking)
+                .bookingGroup(group)
                 .type(photoType)
                 .s3Key(s3Key)
                 .uploadedBy(actor)
@@ -76,21 +75,21 @@ public class BookingPhotoService {
         return BookingPhotoResponse.from(photo, s3PhotoUrlService.presignGetUrl(s3Key));
     }
 
-    public void deletePhoto(UUID shopId, UUID bookingId, UUID photoId) {
-        findOwnedBooking(shopId, bookingId);
-        BookingPhoto photo = bookingPhotoRepository.findByIdAndBookingId(photoId, bookingId)
+    public void deletePhoto(UUID shopId, UUID groupId, UUID photoId) {
+        findOwnedGroup(shopId, groupId);
+        BookingPhoto photo = bookingPhotoRepository.findByIdAndBookingGroupId(photoId, groupId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PHOTO_NOT_FOUND));
         s3Client.deleteObject(DeleteObjectRequest.builder().bucket(s3Properties.bucket()).key(photo.getS3Key()).build());
         bookingPhotoRepository.delete(photo);
     }
 
-    private Booking findOwnedBooking(UUID shopId, UUID bookingId) {
-        Booking booking = bookingRepository.findById(bookingId)
+    private BookingGroup findOwnedGroup(UUID shopId, UUID groupId) {
+        BookingGroup group = bookingGroupRepository.findById(groupId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        if (!booking.getShop().getId().equals(shopId)) {
+        if (!group.getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
         }
-        return booking;
+        return group;
     }
 
     private PhotoType toPhotoType(String type) {

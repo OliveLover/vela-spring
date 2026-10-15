@@ -4,16 +4,20 @@ import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.membership.dto.CustomerMembershipOverviewResponse;
 import com.olivelover.vela.domain.membership.dto.CustomerMembershipResponse;
+import com.olivelover.vela.domain.membership.dto.MembershipRefundLineItemResponse;
 import com.olivelover.vela.domain.membership.dto.MembershipTransactionResponse;
 import com.olivelover.vela.domain.membership.dto.PurchaseMembershipRequest;
 import com.olivelover.vela.domain.membership.dto.UpdateCustomerMembershipRequest;
 import com.olivelover.vela.domain.membership.entity.CustomerMembership;
 import com.olivelover.vela.domain.membership.entity.MembershipPlan;
+import com.olivelover.vela.domain.membership.entity.MembershipRefund;
 import com.olivelover.vela.domain.membership.entity.MembershipTransaction;
 import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
+import com.olivelover.vela.domain.membership.repository.MembershipRefundRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
@@ -36,6 +40,7 @@ public class CustomerMembershipService {
 
     private final CustomerMembershipRepository customerMembershipRepository;
     private final MembershipTransactionRepository membershipTransactionRepository;
+    private final MembershipRefundRepository membershipRefundRepository;
     private final CustomerRepository customerRepository;
     private final MembershipPlanRepository membershipPlanRepository;
     private final ShopUserRepository shopUserRepository;
@@ -77,6 +82,7 @@ public class CustomerMembershipService {
                 .pricePaid(plan.getPrice())
                 .paymentMethod(resolveUniformMethod(request.payments()))
                 .expiresAt(expiresAt)
+                .checkoutId(request.checkoutId())
                 .build();
         customerMembershipRepository.save(membership);
 
@@ -140,6 +146,69 @@ public class CustomerMembershipService {
         }
 
         return CustomerMembershipOverviewResponse.from(membership);
+    }
+
+    // 회원권 환불(2026-10-14) — 예약 환불(BookingService.refundBooking)과 같은 설계: 직원이 환불
+    // 방법·금액을 직접 고르고(합계는 pricePaid를 못 넘음), 남은 금액/횟수는 환불로 전부 소멸(0)시켜
+    // 다시 못 쓰게 막음. ProcessRefundRequest의 creditRefundAmount는 회원권엔 크레딧 개념이 없어
+    // 무시(예약 환불 DTO를 그대로 재사용하기 위한 트레이드오프). 한 번 환불되면 재환불 불가(터미널)
+    public CustomerMembershipOverviewResponse refund(UUID shopId, UUID membershipId, ProcessRefundRequest request, UUID actorUserId) {
+        CustomerMembership membership = findOwnedMembership(shopId, membershipId);
+        if (membership.isRefunded()) {
+            throw new BusinessException(ErrorCode.MEMBERSHIP_ALREADY_REFUNDED);
+        }
+        if (membership.getPricePaid() <= 0) {
+            throw new BusinessException(ErrorCode.MEMBERSHIP_NOT_REFUNDABLE);
+        }
+
+        List<PaymentLineItemRequest> requestedRefunds = request.refunds() != null ? request.refunds() : List.of();
+        int totalRequestedRefund = requestedRefunds.stream().mapToInt(PaymentLineItemRequest::amount).sum();
+        if (totalRequestedRefund > membership.getPricePaid()) {
+            throw new BusinessException(ErrorCode.MEMBERSHIP_REFUND_EXCEEDS_PAID);
+        }
+
+        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        for (PaymentLineItemRequest line : requestedRefunds) {
+            membershipRefundRepository.save(MembershipRefund.builder()
+                    .customerMembership(membership)
+                    .method(toPaymentMethod(line.method()))
+                    .amount(line.amount())
+                    .refundedBy(actor)
+                    .note(request.note())
+                    .build());
+        }
+
+        int before = membership.getRemainingValue();
+        membership.setRemainingValue(0);
+        int delta = membership.getRemainingValue() - before;
+        if (delta != 0) {
+            membershipTransactionRepository.save(MembershipTransaction.builder()
+                    .customerMembership(membership)
+                    .amount(delta)
+                    .balanceAfter(membership.getRemainingValue())
+                    .note("환불로 잔여 소멸")
+                    .build());
+        }
+        membership.markRefunded(actor);
+
+        return CustomerMembershipOverviewResponse.from(membership);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MembershipRefundLineItemResponse> listRefunds(UUID shopId, UUID membershipId) {
+        CustomerMembership membership = findOwnedMembership(shopId, membershipId);
+        return membershipRefundRepository.findByCustomerMembershipIdOrderByCreatedAtAsc(membership.getId()).stream()
+                .map(MembershipRefundLineItemResponse::from)
+                .toList();
+    }
+
+    private CustomerMembership findOwnedMembership(UUID shopId, UUID membershipId) {
+        CustomerMembership membership = customerMembershipRepository.findById(membershipId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND));
+        if (!membership.getCustomer().getShop().getId().equals(shopId)) {
+            throw new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+        return membership;
     }
 
     @Transactional(readOnly = true)

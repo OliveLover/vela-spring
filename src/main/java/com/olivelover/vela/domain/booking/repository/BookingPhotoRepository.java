@@ -9,9 +9,7 @@ import java.util.UUID;
 
 public interface BookingPhotoRepository extends JpaRepository<BookingPhoto, UUID> {
 
-    List<BookingPhoto> findByBookingIdIn(List<UUID> bookingIds);
+    List<BookingPhoto> findByBookingGroupIdIn(List<UUID> bookingGroupIds);
 
-    Optional<BookingPhoto> findByIdAndBookingId(UUID id, UUID bookingId);
-
-    void deleteByBookingId(UUID bookingId);
+    Optional<BookingPhoto> findByIdAndBookingGroupId(UUID id, UUID bookingGroupId);
 }

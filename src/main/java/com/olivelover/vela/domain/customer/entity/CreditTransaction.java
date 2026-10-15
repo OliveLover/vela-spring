@@ -49,14 +49,20 @@ public class CreditTransaction extends BaseTimeEntity {
     @Column(name = "method", length = 20)
     private PaymentMethod method;
 
+    // 수납 처리(CheckoutPage)에서 예약/회원권/구독과 한 번에 묶어 결제했을 때만 값이 있는 꼬리표
+    // (2026-10-14) — 생성 시점에만 세팅됨
+    @Column(name = "checkout_id")
+    private UUID checkoutId;
+
     @Builder
     private CreditTransaction(Customer customer, Booking booking, int amount, int balanceAfter, String note,
-                               PaymentMethod method) {
+                               PaymentMethod method, UUID checkoutId) {
         this.customer = customer;
         this.booking = booking;
         this.amount = amount;
         this.balanceAfter = balanceAfter;
         this.note = note;
         this.method = method;
+        this.checkoutId = checkoutId;
     }
 }

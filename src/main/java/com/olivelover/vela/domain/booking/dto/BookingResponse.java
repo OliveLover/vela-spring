@@ -84,6 +84,10 @@ public record BookingResponse(
         // 그룹 전체에 대한 메모(2026-10-08) — 서비스별 note와 별개, 그룹에 속한 모든 예약 응답에
         // 같은 값이 실려 내려감(별도 조회 없이 프론트가 바로 씀). 단건 예약은 계속 null
         String groupNote,
+        // 수납 처리(CheckoutPage)에서 회원권/구독/크레딧과 한 번에 묶어 결제했을 때만 값이 있는
+        // 꼬리표(2026-10-14) — bookingGroupId(방문 단위 묶음)와는 완전히 별개 축. 그룹 합산 행
+        // (fromGroup)은 서비스별로 서로 다른 checkoutId를 가질 수 있어 항상 null
+        UUID checkoutId,
         // "수납 이력" 화면에서 같은 그룹의 예약들을 서비스별로 안 쪼개고 한 줄로 합친 행인지
         // (2026-10-09) — true면 금액/서비스명 등은 그룹 전체 합산값이고, 상세보기는
         // groupBookingIds에 담긴 예약들을 전부 대상으로 해야 함. 일반 예약 응답은 항상 false
@@ -162,6 +166,7 @@ public record BookingResponse(
                         ? booking.getBookingGroup().getReceiptNumber() : booking.getReceiptNumber(),
                 booking.getBookingGroup() != null ? booking.getBookingGroup().getId() : null,
                 booking.getBookingGroup() != null ? booking.getBookingGroup().getNote() : null,
+                booking.getCheckoutId(),
                 false,
                 List.of(),
                 booking.getConsultation() != null ? booking.getConsultation().getId() : null,
@@ -248,6 +253,7 @@ public record BookingResponse(
                 first.getBookingGroup().getReceiptNumber(),
                 first.getBookingGroup().getId(),
                 first.getBookingGroup().getNote(),
+                null,
                 true,
                 bookings.stream().map(Booking::getId).toList(),
                 null,

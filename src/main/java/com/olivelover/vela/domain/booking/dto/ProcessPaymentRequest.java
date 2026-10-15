@@ -42,6 +42,10 @@ public record ProcessPaymentRequest(
         // 결제 정보 모달의 '결제 삭제'(전체 삭제) 버튼에서만 true로 보냄 — 결제 내역 줄 하나만
         // 지우고 '결제 확인'을 누르는 일반적인 경우와 구분하기 위함. true면 예약을 '결제 확인 전'
         // 상태로 완전히 되돌림(시술중이었어도 예약 상태로)
-        Boolean resetConfirmation
+        Boolean resetConfirmation,
+
+        // 수납 처리(CheckoutPage)에서 회원권/구독/크레딧과 한 번에 묶어 결제했을 때만 프론트가 보냄 —
+        // 일반 결제는 null
+        UUID checkoutId
 ) {
 }

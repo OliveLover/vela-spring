@@ -399,13 +399,21 @@ public class BookingService {
         List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
         Map<UUID, BookingItem> itemByBookingId = bookingItemRepository.findByBookingIdIn(bookingIds).stream()
                 .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
-        Map<UUID, List<BookingPhoto>> photosByBookingId = bookingPhotoRepository.findByBookingIdIn(bookingIds).stream()
-                .collect(Collectors.groupingBy(p -> p.getBooking().getId()));
+        // 사진은 예약이 아니라 그룹(방문) 단위로 저장됨(2026-10-14) — 같은 그룹에 속한 예약들은
+        // 전부 그 그룹의 사진을 동일하게 돌려받음(화면에서 따로 합칠 필요 없이 바로 씀)
+        List<UUID> groupIds = bookings.stream()
+                .map(Booking::getBookingGroup).filter(g -> g != null).map(BookingGroup::getId).distinct().toList();
+        Map<UUID, List<BookingPhoto>> photosByGroupId = groupIds.isEmpty()
+                ? Map.of()
+                : bookingPhotoRepository.findByBookingGroupIdIn(groupIds).stream()
+                        .collect(Collectors.groupingBy(p -> p.getBookingGroup().getId()));
 
         return bookings.stream()
                 .map(b -> {
                     BookingItem item = itemByBookingId.get(b.getId());
-                    List<BookingPhoto> photos = photosByBookingId.getOrDefault(b.getId(), List.of());
+                    List<BookingPhoto> photos = b.getBookingGroup() != null
+                            ? photosByGroupId.getOrDefault(b.getBookingGroup().getId(), List.of())
+                            : List.of();
                     List<BookingPhotoResponse> beforePhotos = photos.stream()
                             .filter(p -> p.getType() == PhotoType.BEFORE)
                             .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
@@ -536,7 +544,10 @@ public class BookingService {
         // 다시 계산 — 그래야 같은 예약을 여러 번 수정해도 잔액이 안 어긋남
         Customer customer = booking.getCustomer();
         int creditBefore = customer.getCreditAmount();
-        customer.adjustCredit(-booking.getCreditDelta());
+        // 이전에 끼친 영향을 "되돌리는" 거라 부호가 adjustCredit(-creditDelta)(적용할 때)와 반대여야
+        // 함 — 같은 부호로 또 적용해버리면 되돌리기가 아니라 중복 적용이 돼서 잔액이 꼬임(2026-10-14
+        // 버그 수정: 재수정 시 크레딧이 기하급수적으로 불어나던 문제)
+        customer.adjustCredit(booking.getCreditDelta());
 
         // 리버스 전에 "이전에 뭘 쓰고 있었는지" 먼저 캡처 — 재적용 때 똑같은 걸 그대로 유지하는
         // 거면(새로 고른 게 아니면) 그 사이 만료됐거나 다른 예약이 소진시켰어도 막으면 안 됨
@@ -584,6 +595,10 @@ public class BookingService {
             // 결제 확인을 처음 누른 순간에만 수납번호 발급 — 재수정이면 이미 번호가 있으니 유지
             if (!wasConfirmed) {
                 booking.assignReceiptNumber(issueReceiptNumber(shopId));
+            }
+            // 수납 처리(CheckoutPage)에서 회원권/구독/크레딧과 한 번에 묶어 결제했을 때만 옴
+            if (request.checkoutId() != null) {
+                booking.markCheckoutId(request.checkoutId());
             }
         }
         adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
@@ -785,11 +800,12 @@ public class BookingService {
         boolean isFullReset = Boolean.TRUE.equals(request.resetConfirmation());
 
         // 이 그룹이 전에 썼던 회원권/구독/크레딧 반영분을 전부 되돌림 — 단건 결제와 같은
-        // idempotent reverse-then-reapply 패턴. 그룹 레벨 초과분(group.creditDelta)도 같이 되돌림
+        // idempotent reverse-then-reapply 패턴. 그룹 레벨 초과분(group.creditDelta)도 같이 되돌림.
+        // 부호는 적용할 때(-creditDelta)와 반대라야 진짜 되돌리기임(2026-10-14 버그 수정)
         int creditBefore = customer.getCreditAmount();
-        customer.adjustCredit(-group.getCreditDelta());
+        customer.adjustCredit(group.getCreditDelta());
         for (Booking booking : bookings) {
-            customer.adjustCredit(-booking.getCreditDelta());
+            customer.adjustCredit(booking.getCreditDelta());
             reverseMembershipUsage(booking);
             reverseSubscriptionUsage(booking);
         }
@@ -1046,13 +1062,16 @@ public class BookingService {
         adjustCustomerStatusCounters(customer, booking.getStatus(), BookingStatus.CONFIRMED);
         adjustVisitCounter(customer, booking.getPaymentConfirmedAt() != null, false);
         int creditBefore = customer.getCreditAmount();
-        customer.adjustCredit(-booking.getCreditDelta());
+        // 결제 확인 전 예약만 삭제 가능해서(위 가드) creditDelta가 보통 0이라 실제로는 거의 안
+        // 발동하지만, 혹시 모를 경우를 위해 다른 되돌리기 지점들과 같은 부호 수정(2026-10-14)
+        customer.adjustCredit(booking.getCreditDelta());
         logCreditChange(customer, booking, creditBefore, "예약 삭제로 선결제 잔액 반영분 되돌림");
         bookingItemRepository.deleteByBookingId(bookingId);
-        bookingPhotoRepository.deleteByBookingId(bookingId);
         bookingRepository.delete(booking);
         // 그룹에 속한 예약이었고 이게 그 그룹의 마지막 예약이었다면 그룹 자체도 같이 정리(의미 없는
-        // 고아 방지) — booking_group_payments는 FK가 ON DELETE CASCADE라 자동으로 같이 지워짐.
+        // 고아 방지) — booking_group_payments/booking_photos는 FK가 ON DELETE CASCADE라 자동으로
+        // 같이 지워짐(사진이 예약이 아니라 그룹 단위로 저장되므로(2026-10-14), 그룹에 다른 예약이
+        // 남아있는 동안은 사진이 삭제되지 않고 그대로 남음 — 의도한 동작).
         // flush로 방금 지운 예약을 먼저 반영해야 count가 정확함(안 그러면 방금 지운 것까지 세어버림)
         if (group != null) {
             bookingRepository.flush();

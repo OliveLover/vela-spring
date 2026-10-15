@@ -17,6 +17,10 @@ public record PurchaseMembershipRequest(
 
         @NotEmpty(message = "결제 내역을 입력해주세요.")
         @Valid
-        List<PaymentLineItemRequest> payments
+        List<PaymentLineItemRequest> payments,
+
+        // 수납 처리(CheckoutPage)에서 예약/구독/크레딧과 한 번에 묶어 결제했을 때만 프론트가 보냄 —
+        // 일반 구매는 null
+        UUID checkoutId
 ) {
 }

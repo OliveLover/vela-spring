@@ -26,7 +26,12 @@ public record CustomerMembershipOverviewResponse(
         OffsetDateTime purchasedAt,
         OffsetDateTime expiresAt,
         boolean isExpired,
-        String updatedByName
+        String updatedByName,
+        // 환불 관련(2026-10-14) — refundedAt은 상태 컬럼이 따로 없어서 터미널 상태를 나타내는 용도,
+        // isRefunded는 프론트가 매번 null 체크 안 하고 바로 쓸 수 있게 미리 계산해서 내려줌
+        OffsetDateTime refundedAt,
+        boolean isRefunded,
+        UUID checkoutId
 ) {
     public static CustomerMembershipOverviewResponse from(CustomerMembership membership) {
         return new CustomerMembershipOverviewResponse(
@@ -47,7 +52,10 @@ public record CustomerMembershipOverviewResponse(
                 membership.getPurchasedAt(),
                 membership.getExpiresAt(),
                 membership.isExpired(),
-                membership.getUpdatedBy() != null ? membership.getUpdatedBy().getUser().getName() : null
+                membership.getUpdatedBy() != null ? membership.getUpdatedBy().getUser().getName() : null,
+                membership.getRefundedAt(),
+                membership.isRefunded(),
+                membership.getCheckoutId()
         );
     }
 }

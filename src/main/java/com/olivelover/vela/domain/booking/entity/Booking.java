@@ -133,6 +133,12 @@ public class Booking extends BaseTimeEntity {
     @JoinColumn(name = "consultation_id")
     private Consultation consultation;
 
+    // 수납 처리(CheckoutPage)에서 회원권/구독/크레딧과 한 번에 묶어 결제했을 때만 값이 있는
+    // 꼬리표(2026-10-14) — booking_group_id(방문 단위 묶음, 생성 시점 발급)와는 완전히 별개.
+    // processPayment()에서만 세팅됨(예약 생성 시점엔 아직 결제 전이라 builder엔 없음)
+    @Column(name = "checkout_id")
+    private UUID checkoutId;
+
     @Builder
     private Booking(Shop shop, Customer customer, ShopUser shopUser, OffsetDateTime startsAt,
                      OffsetDateTime endsAt, int totalAmount, String note, ShopUser createdBy,
@@ -202,6 +208,11 @@ public class Booking extends BaseTimeEntity {
     // 예약 생성 직후 한 번만 BookingService가 호출 — 그룹에 속한 예약이면 안 부르고 그룹 쪽에만 발급함
     public void assignBookingNumber(String bookingNumber) {
         this.bookingNumber = bookingNumber;
+    }
+
+    // 수납 처리에서 checkout_id가 왔을 때만 processPayment()가 호출
+    public void markCheckoutId(UUID checkoutId) {
+        this.checkoutId = checkoutId;
     }
 
     // 결제 정보 모달의 '결제 삭제'로 결제 내역을 전부 지울 때 씀 — "예약 상태로 돌아갑니다"라고

@@ -1,6 +1,5 @@
 package com.olivelover.vela.domain.booking.controller;
 
-import com.olivelover.vela.domain.booking.dto.BookingPhotoResponse;
 import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingRequest;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
@@ -8,7 +7,6 @@ import com.olivelover.vela.domain.booking.dto.ProcessPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.booking.dto.RefundLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingRequest;
-import com.olivelover.vela.domain.booking.service.BookingPhotoService;
 import com.olivelover.vela.domain.booking.service.BookingService;
 import com.olivelover.vela.global.common.ApiResponse;
 import com.olivelover.vela.global.security.CustomUserDetails;
@@ -16,12 +14,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -33,7 +29,6 @@ import java.util.UUID;
 public class BookingController {
 
     private final BookingService bookingService;
-    private final BookingPhotoService bookingPhotoService;
 
     @PostMapping
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
@@ -147,33 +142,6 @@ public class BookingController {
             @PathVariable UUID bookingId
     ) {
         bookingService.deleteBooking(principal.getShopId(), bookingId);
-        return ResponseEntity
-                .ok(ApiResponse.success(null));
-    }
-
-    // 시술 전/후 사진 업로드(2026-10-13) — 고객 관리 "시술 히스토리" 탭에서 씀
-    @PostMapping(value = "/{bookingId}/photos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
-    public ResponseEntity<ApiResponse<BookingPhotoResponse>> uploadPhoto(
-            @AuthenticationPrincipal CustomUserDetails principal,
-            @PathVariable UUID bookingId,
-            @RequestParam String type,
-            @RequestPart MultipartFile file
-    ) {
-        BookingPhotoResponse response = bookingPhotoService.uploadPhoto(principal.getShopId(), bookingId, type, file, principal.getUserId());
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(ApiResponse.success(response));
-    }
-
-    @DeleteMapping("/{bookingId}/photos/{photoId}")
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
-    public ResponseEntity<ApiResponse<Void>> deletePhoto(
-            @AuthenticationPrincipal CustomUserDetails principal,
-            @PathVariable UUID bookingId,
-            @PathVariable UUID photoId
-    ) {
-        bookingPhotoService.deletePhoto(principal.getShopId(), bookingId, photoId);
         return ResponseEntity
                 .ok(ApiResponse.success(null));
     }

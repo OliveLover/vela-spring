@@ -15,7 +15,11 @@ public record CustomerSubscriptionResponse(
         OffsetDateTime purchasedAt,
         OffsetDateTime expiresAt,
         boolean isExpired,
-        List<CustomerSubscriptionItemResponse> items
+        List<CustomerSubscriptionItemResponse> items,
+        // 환불 관련(2026-10-14) — 결제 모달의 구독 차감 피커에서 환불된 구독을 제외하는 용도
+        OffsetDateTime refundedAt,
+        boolean isRefunded,
+        UUID checkoutId
 ) {
     public static CustomerSubscriptionResponse from(CustomerSubscription subscription, List<CustomerSubscriptionItem> items) {
         return new CustomerSubscriptionResponse(
@@ -26,7 +30,10 @@ public record CustomerSubscriptionResponse(
                 subscription.getPurchasedAt(),
                 subscription.getExpiresAt(),
                 subscription.isExpired(),
-                items.stream().map(CustomerSubscriptionItemResponse::from).toList()
+                items.stream().map(CustomerSubscriptionItemResponse::from).toList(),
+                subscription.getRefundedAt(),
+                subscription.isRefunded(),
+                subscription.getCheckoutId()
         );
     }
 }

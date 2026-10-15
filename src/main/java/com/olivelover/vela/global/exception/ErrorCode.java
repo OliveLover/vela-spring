@@ -59,11 +59,17 @@ public enum ErrorCode {
     MEMBERSHIP_EXPIRED(HttpStatus.CONFLICT, "만료된 회원권입니다."),
     MEMBERSHIP_NO_REMAINING(HttpStatus.CONFLICT, "남은 금액/횟수가 없는 회원권입니다."),
     MEMBERSHIP_SERVICE_MISMATCH(HttpStatus.CONFLICT, "이 예약의 시술에 쓸 수 없는 회원권입니다."),
+    MEMBERSHIP_ALREADY_REFUNDED(HttpStatus.CONFLICT, "이미 환불된 회원권입니다."),
+    MEMBERSHIP_NOT_REFUNDABLE(HttpStatus.CONFLICT, "환불할 수 있는 결제 내역이 없습니다."),
+    MEMBERSHIP_REFUND_EXCEEDS_PAID(HttpStatus.CONFLICT, "환불 금액이 실제로 받은 결제 금액보다 많습니다."),
     SUBSCRIPTION_PLAN_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 구독 상품만 삭제할 수 있습니다."),
     SUBSCRIPTION_PLAN_INACTIVE(HttpStatus.CONFLICT, "판매 중단된 구독 상품입니다."),
     SUBSCRIPTION_EXPIRED(HttpStatus.CONFLICT, "만료된 구독입니다."),
     SUBSCRIPTION_NO_REMAINING(HttpStatus.CONFLICT, "남은 금액/횟수가 없는 구독입니다."),
     SUBSCRIPTION_SERVICE_MISMATCH(HttpStatus.CONFLICT, "이 예약의 시술에 쓸 수 없는 구독입니다."),
+    SUBSCRIPTION_ALREADY_REFUNDED(HttpStatus.CONFLICT, "이미 환불된 구독입니다."),
+    SUBSCRIPTION_NOT_REFUNDABLE(HttpStatus.CONFLICT, "환불할 수 있는 결제 내역이 없습니다."),
+    SUBSCRIPTION_REFUND_EXCEEDS_PAID(HttpStatus.CONFLICT, "환불 금액이 실제로 받은 결제 금액보다 많습니다."),
 
     // 422
     CUSTOMER_BLACKLISTED(HttpStatus.UNPROCESSABLE_CONTENT, "예약할 수 없는 고객입니다."),

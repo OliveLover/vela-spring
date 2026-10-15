@@ -20,7 +20,11 @@ public record CustomerMembershipResponse(
         String paymentMethod,
         OffsetDateTime purchasedAt,
         OffsetDateTime expiresAt,
-        boolean isExpired
+        boolean isExpired,
+        // 환불 관련(2026-10-14) — 결제 모달의 회원권 차감 피커에서 환불된 회원권을 제외하는 용도
+        OffsetDateTime refundedAt,
+        boolean isRefunded,
+        UUID checkoutId
 ) {
     public static CustomerMembershipResponse from(CustomerMembership membership) {
         return new CustomerMembershipResponse(
@@ -37,7 +41,10 @@ public record CustomerMembershipResponse(
                 membership.getPaymentMethod() != null ? membership.getPaymentMethod().name() : null,
                 membership.getPurchasedAt(),
                 membership.getExpiresAt(),
-                membership.isExpired()
+                membership.isExpired(),
+                membership.getRefundedAt(),
+                membership.isRefunded(),
+                membership.getCheckoutId()
         );
     }
 }

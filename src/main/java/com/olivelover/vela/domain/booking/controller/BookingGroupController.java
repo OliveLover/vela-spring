@@ -2,22 +2,26 @@ package com.olivelover.vela.domain.booking.controller;
 
 import com.olivelover.vela.domain.booking.dto.BookingGroupNoteResponse;
 import com.olivelover.vela.domain.booking.dto.BookingGroupResponse;
+import com.olivelover.vela.domain.booking.dto.BookingPhotoResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingGroupRequest;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.ProcessGroupPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.booking.dto.RefundLineItemResponse;
 import com.olivelover.vela.domain.booking.dto.UpdateBookingGroupNoteRequest;
+import com.olivelover.vela.domain.booking.service.BookingPhotoService;
 import com.olivelover.vela.domain.booking.service.BookingService;
 import com.olivelover.vela.global.common.ApiResponse;
 import com.olivelover.vela.global.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +34,7 @@ import java.util.UUID;
 public class BookingGroupController {
 
     private final BookingService bookingService;
+    private final BookingPhotoService bookingPhotoService;
 
     @PostMapping
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
@@ -103,5 +108,33 @@ public class BookingGroupController {
         List<RefundLineItemResponse> response = bookingService.listGroupRefunds(principal.getShopId(), groupId);
         return ResponseEntity
                 .ok(ApiResponse.success(response));
+    }
+
+    // 시술 전/후 사진 업로드(2026-10-13, 2026-10-14 그룹 단위로 변경) — 고객 관리 "시술 히스토리"
+    // 탭에서 씀. 서비스 하나하나가 아니라 방문(그룹) 전체 기준으로 보통 한 장씩 찍으므로 그룹에 귀속
+    @PostMapping(value = "/{groupId}/photos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<BookingPhotoResponse>> uploadPhoto(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId,
+            @RequestParam String type,
+            @RequestPart MultipartFile file
+    ) {
+        BookingPhotoResponse response = bookingPhotoService.uploadPhoto(principal.getShopId(), groupId, type, file, principal.getUserId());
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response));
+    }
+
+    @DeleteMapping("/{groupId}/photos/{photoId}")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<Void>> deletePhoto(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId,
+            @PathVariable UUID photoId
+    ) {
+        bookingPhotoService.deletePhoto(principal.getShopId(), groupId, photoId);
+        return ResponseEntity
+                .ok(ApiResponse.success(null));
     }
 }
