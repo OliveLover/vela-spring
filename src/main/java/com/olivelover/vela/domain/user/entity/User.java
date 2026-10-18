@@ -39,6 +39,12 @@ public class User extends BaseTimeEntity {
     @Column(name = "is_active", nullable = false)
     private boolean isActive;
 
+    // 프로필 사진(2026-10-18) — S3 객체 키만 저장, 조회할 때마다 presigned URL로 새로 발급함
+    // (다른 사진 기능들과 동일한 패턴). 기본 제공 이미지(profile-image/default/...)를 고르거나
+    // 직접 올린 이미지(profile-image/{userId}/...)일 수 있음
+    @Column(name = "profile_image_key")
+    private String profileImageKey;
+
     @Builder
     private User(String email, String password, String name, String phone, Role role) {
         this.email = email;
@@ -57,7 +63,15 @@ public class User extends BaseTimeEntity {
         this.name = name;
     }
 
+    public void changePassword(String encodedPassword) {
+        this.password = encodedPassword;
+    }
+
     public void changeRole(Role role) {
         this.role = role;
+    }
+
+    public void changeProfileImage(String profileImageKey) {
+        this.profileImageKey = profileImageKey;
     }
 }

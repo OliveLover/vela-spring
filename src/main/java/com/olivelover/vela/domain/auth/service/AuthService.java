@@ -18,6 +18,7 @@ import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.domain.user.repository.UserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
+import com.olivelover.vela.global.s3.S3PhotoUrlService;
 import com.olivelover.vela.global.security.JwtProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -38,6 +39,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
+    private final S3PhotoUrlService s3PhotoUrlService;
 
     // OWNER는 shops.owner_id로, MANAGER/STAFF는 shop_users 소속으로 매장을 찾는다
     private Shop resolveShop(User user) {
@@ -146,8 +148,13 @@ public class AuthService {
                 shop.getId(),
                 shop.getName(),
                 accessToken,
-                refreshToken
+                refreshToken,
+                resolvePictureUrl(user)
         );
+    }
+
+    private String resolvePictureUrl(User user) {
+        return user.getProfileImageKey() != null ? s3PhotoUrlService.presignGetUrl(user.getProfileImageKey()) : null;
     }
 
     // 재사용 탐지 시 revokeAllByUserId를 실행한 뒤 BusinessException을 던지는데,
@@ -189,5 +196,11 @@ public class AuthService {
                 .build());
 
         return new ReissueResponse(newAccessToken, newRefreshToken);
+    }
+
+    // 재사용 탐지 때 쓰는 것과 같은 메서드 재사용 — 로그아웃도 결국 "이 유저의 모든 세션을
+    // 더 이상 못 쓰게 만든다"는 점에서 동일한 동작이라 별도 메서드를 새로 안 만듦
+    public void logout(UUID userId) {
+        refreshTokenRepository.revokeAllByUserId(userId, OffsetDateTime.now());
     }
 }

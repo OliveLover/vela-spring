@@ -185,7 +185,7 @@
 
 ---
 
-## 1. Auth `[구현됨: signup/login/reissue/check-email]` `[미구현: logout/me]`
+## 1. Auth `[구현됨: 전체]`
 
 ### `POST /auth/signup` — 사장 회원가입 (인증 불필요)
 
@@ -280,51 +280,136 @@ Refresh 토큰 로테이션. 이미 사용된 토큰 재사용 시 `401 REFRESH_
 
 ---
 
-### `POST /auth/logout` `[미구현]`
+### `POST /auth/logout` `[구현됨]` (2026-10-18)
 
-Refresh 토큰 삭제. Response `204`
+인증 필요. Response `204` (바디 없음)
 
-### `GET /auth/me` `[미구현]`
+로그인한 사용자(JWT에서 추출)의 refresh_token을 전부 폐기(`refreshTokenRepository.
+revokeAllByUserId()`, reissue 재사용 탐지 때 쓰는 것과 동일한 메서드 재사용). 이후 그 토큰들로
+`/auth/reissue`를 시도하면 `401 REFRESH_TOKEN_REUSED`. 프론트 `lib/auth.ts`의 `logout()`이 이미
+이 경로를 호출하고 있었는데(실패해도 무시하고 로컬 정리만 하던 상태) 이번에 백엔드가 생기면서
+실제로 서버 세션도 같이 끊어짐.
+
+> **`GET /auth/me`(whoami) 삭제됨(2026-10-18)**: 원래 설계는 토큰만 들고 새로고침했을 때 서버에
+> "내가 누군지" 재확인하는 용도였는데, 실제로는 로그인 응답을 통째로 `authStore`(zustand,
+> localStorage persist)에 저장해서 새로고침해도 로컬 값을 그대로 쓰는 방식을 택해 애초에
+> 필요가 없어짐(프론트에서 호출하는 곳 자체가 없었음). 로그인한 사용자 자신의 정보 조회/수정
+> 자체는 아래 "1-1. User(내 정보)"의 `GET /users/me`로 실제 구현됨 — 응답 모양이 다름
+> (shop_id/shop_name 대신 phone/picture_url 포함, 매장 컨텍스트가 아니라 순수 계정 정보).
+
+---
+
+## 1-1. User — 내 정보(마이페이지) `[구현됨: 전체]`
+
+헤더 "내 계정" 드롭다운 → 마이페이지(`/owner/my-page`)에서 씀. 매장(Shop) 정보가 아니라 로그인한
+`User` 개인의 이름/연락처/비밀번호/프로필 사진만 다룸 — 2장의 매장 설정과는 완전히 별개 도메인.
+
+### `GET /users/me`
 
 Response `200`
 ```json
 {
   "user_id": "uuid",
-  "name": "김사장",
   "email": "owner@vela.com",
+  "name": "김사장",
+  "phone": "01012345678",
   "role": "OWNER",
-  "shop_id": "uuid",
-  "shop_name": "벨라 헤어"
+  "picture_url": "https://...s3...presigned...(nullable, 1시간 유효)"
 }
 ```
 
+### `PATCH /users/me`
+
+Request `{ "name": "김사장", "phone": "01012345678" }` → Response `200` (위와 동일 모양)
+
+### `PATCH /users/me/password`
+
+Request `{ "current_password": "...", "new_password": "..." }` (8자 이상) → Response `200` (빈 데이터)
+
+에러: `400 INVALID_CURRENT_PASSWORD`
+
+### `GET /users/me/avatar-presets`
+
+기본 제공 프로필 사진 목록 — DB 테이블 없이 S3 `profile-image/default/` 폴더를 요청마다 그대로
+나열(`listObjectsV2`)해서 만듦. 이미지만 올리고 내리면 코드 변경 없이 목록이 바뀜(관리자가 직접
+S3에 넣어둔 상태, 2026-10-18 기준 3장). 나중에 순서/노출 제어나 메타데이터가 필요해지면
+`avatar_presets` 테이블로 승격 예정 — 아직 안 함.
+
+Response `200`
+```json
+[{ "key": "profile-image/default/gorani-1.png", "url": "https://...presigned..." }, ...]
+```
+
+### `PATCH /users/me/avatar`
+
+기본 제공 이미지 중 하나를 선택. Request `{ "key": "profile-image/default/gorani-1.png" }` →
+Response `200`(`GET /users/me`와 동일 모양). `key`가 `profile-image/default/`로 시작하지 않으면
+`400 INVALID_INPUT`(다른 사용자의 비공개 사진 키를 넣는 것 방지).
+
+### `POST /users/me/avatar` (multipart)
+
+직접 업로드. `file` 파트 하나(jpg/png/webp, 10MB 이하) → Response `200`(동일 모양). 이전에 직접
+올렸던 사진이 있으면 교체 시 S3에서 자동 삭제(기본 제공 이미지는 공유 자산이라 안 지움).
+
+> **참고**: `POST /auth/login` 응답에도 `picture_url` 필드가 추가되어, 로그인 시점부터 바로
+> 반영됩니다(헤더/사이드바 아바타).
+
 ---
 
-## 2. Shop — `OWNER` (조회는 전체 역할) `[미구현]`
+## 2. Shop `[구현됨: 기본 정보/사업자 정보]`
 
 > **변경**: 영업시간(`shop_hours`)/휴무일(`shop_holidays`) 관리 기능은 스펙에서 완전히 뺐습니다.
 > 지금은 사장님/직원이 내부에서 직접 예약을 입력하는 구조라, 시스템이 "영업시간 밖" 예약을
 > 막아줄 필요가 약하다고 판단했습니다 (외부 고객이 직접 예약하는 페이지가 생기면 그때 다시
 > 검토). 테이블(`shop_hours`, `shop_holidays`)도 `V1__init.sql`에서 제거했고, 관련 에러코드
-> `SHOP_CLOSED`도 뺐습니다.
+> `SHOP_CLOSED`도 뺐습니다. `POST`/`DELETE /shop/holidays` 설계와 프론트 `settings.api.ts`의
+> 호출 함수(`upsertHoliday`/`deleteHoliday`, 실제로 어느 화면에서도 호출 안 하던 죽은 코드)도
+> 2026-10-18에 같이 정리(아래 엔드포인트 목록·프론트 코드에서 제거).
+>
+> **변경(2026-10-18)**: 원 설계였던 `GET`/`PATCH /shops/me`(shop_id/name/slug/phone/address/
+> slot_interval)는 완전히 폐기하고, 대신 실제 구현을 그동안 프론트가 불러오던 경로
+> `/shop/settings`에 맞춰 새로 만들었습니다. `slot_interval`(예약 슬롯 간격)은 어디서도 안 쓰여서
+> 화면·컬럼 둘 다 제거. "기본 정보"(매장명/전화번호/주소)와 "사업자 정보"(사업자등록번호/
+> 대표자명/사업장주소/사업자등록증 파일)를 화면처럼 별도 섹션·별도 엔드포인트로 나눔.
 
-### `GET /shops/me`
+### `GET /shop/settings`
+
+조회는 전체 역할. Response `200`
 ```json
 {
   "shop_id": "uuid",
   "name": "벨라 헤어",
-  "slug": "vela-hair",
   "phone": "051-123-4567",
   "address": "부산시 ...",
-  "slot_interval": 30,
-  "is_active": true
+  "business_registration_number": "123-45-67890",
+  "business_owner_name": "김사장",
+  "business_address": "부산시 ...",
+  "business_document_url": "https://...presigned...(nullable, 1시간 유효)",
+  "business_document_type": "image | pdf (nullable)"
 }
 ```
 
-### `PATCH /shops/me` — `OWNER`
+### `PATCH /shop/settings` — `OWNER`
+
+기본 정보(매장명/전화번호/주소)만. Request `{ "name": "...", "phone": "...", "address": "..." }`
+→ Response `200`(위와 동일 모양)
+
+### `PATCH /shop/settings/business` — `OWNER`
+
+사업자 정보 텍스트 필드만(파일 제외). Request
 ```json
-{ "name": "벨라 헤어", "phone": "...", "address": "...", "slot_interval": 30 }
+{ "business_registration_number": "...", "business_owner_name": "...", "business_address": "..." }
 ```
+
+### `POST /shop/settings/business-document` (multipart) — `OWNER`
+
+사업자등록증 업로드. `file` 파트 하나(jpg/png/pdf, 10MB 이하) → Response `200`(동일 모양). 기존
+파일이 있으면 교체 시 S3에서 자동 삭제. `business_document_type`은 PDF면 `"pdf"`, 그 외(jpg/png)는
+`"image"`로 응답에 채워짐(확장자 기준 판별).
+
+### `DELETE /shop/settings/business-document` — `OWNER`
+
+사업자등록증 삭제. Response `200`(`business_document_url`/`type`이 `null`로 돌아옴)
 
 ---
 
@@ -585,7 +670,7 @@ Response `200`은 `POST /staff`와 동일한 형태.
 
 ---
 
-## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력/수납 이력/시술 사진]` `[미구현: 상세조회/상태전이 API/가능시간조회]`
+## 6. Booking `[구현됨: 생성/조회/수정/삭제/결제 등록/매장 전체 이력/수납 이력/시술 사진]`
 
 역할 구분 없이 `OWNER`, `MANAGER`, `STAFF` 전체가 모든 예약을 조회/생성/수정/삭제 가능.
 
@@ -633,10 +718,14 @@ Response `200`은 `POST /staff`와 동일한 형태.
 > 아예 스펙에서 뺐습니다**(2장 참고 — 내부 입력 구조라 필요성이 낮다고 판단). 검증하는 건
 > 담당자 시간대 겹침 하나뿐입니다.
 >
-> **변경 6**: `GET /bookings/{bookingId}` 단건 상세 조회, `GET /bookings/available-slots` 예약
-> 가능 시간 조회, `booking_histories` 기록—전부 아직 없습니다. 단건 상세가 필요하면 지금은
-> `GET /bookings`로 받은 목록에서 프론트가 필터링해서 씁니다. (환불은 2026-10-10에 구현됨 —
-> 6-2장 참고. 원 설계의 `POST /bookings/{id}/refunds`와는 경로가 다름.)
+> **변경 6**(2026-10-18 폐기 확정): `GET /bookings/{bookingId}` 단건 상세 조회, `PATCH
+> /bookings/{bookingId}/status` 상태 전이 전용 엔드포인트, `GET /bookings/available-slots` 예약
+> 가능 시간 조회, `booking_histories` 기록 — 전부 설계를 완전히 접었습니다. 단건 상세는 `GET
+> /bookings`로 받은 목록에서 프론트가 필터링해서 쓰고, 상태 전이는 `PATCH /bookings/{id}`가
+> 상태값까지 포함해서 통째로 덮어쓰는 걸로 대체됐습니다(전이 규칙 검증은 없지만 지금까지 문제
+> 없음). `available-slots`는 지금처럼 직원이 캘린더를 보고 직접 입력하는 내부 운영툴 범위에선
+> 필요 없음 — 나중에 고객이 직접 예약을 잡는 화면을 만들게 되면 그때 다시 설계. (환불은
+> 2026-10-10에 구현됨 — 6-2장 참고. 원 설계의 `POST /bookings/{id}/refunds`와는 경로가 다름.)
 >
 > **변경 7**: 결제 등록(`POST /bookings/{id}/payments`)은 구현했지만 원 설계(옛 Revenue 장,
 > 2026-10-11 문서에서 삭제 — 아래 참고)와 모양이 다릅니다. 별도 `revenues` 테이블 대신 **`booking_payments` 테이블**에 카드/현금/계좌이체로
@@ -925,39 +1014,6 @@ FK가 `ON DELETE CASCADE`라 자동으로 같이 지워짐. 그룹에 다른 예
 DB가 참조 무결성으로 막아줌).
 
 에러: `BOOKING_NOT_FOUND`, `BOOKING_PAYMENT_CONFIRMED`
-
-### `GET /bookings/{bookingId}` `[미구현]` — 상세 (+ `histories` 포함)
-
-### `PATCH /bookings/{bookingId}/status` `[미구현]`
-```json
-{ "status": "no_show", "reason": "연락 두절" }
-```
-
-허용 전이(원 설계, 아직 검증 안 함):
-```
-pending   → confirmed | cancelled
-confirmed → completed | no_show | cancelled
-completed → (종료)
-no_show   → (종료)
-cancelled → (종료)
-```
-위반 시 `409 INVALID_STATUS_TRANSITION`.
-
-부수 효과(미구현):
-- `completed` → 고객 `visit_count +1`, `last_visited_at` 갱신
-- `no_show` → 고객 `no_show_count +1`
-- `cancelled` → 고객 `cancel_count +1`
-
-### `GET /bookings/available-slots?date=2026-05-27&staff_id=uuid&service_ids=a,b` `[미구현]`
-기존 예약을 뺀 예약 가능 시각 목록 (영업시간/휴무일 개념은 없으므로 그 부분은 제외).
-```json
-{
-  "date": "2026-05-27",
-  "slot_interval": 30,
-  "duration_minutes": 90,
-  "slots": ["10:00", "10:30", "13:00", "13:30"]
-}
-```
 
 ---
 
@@ -1403,37 +1459,55 @@ bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절
 
 ---
 
-## 8. Dashboard `[미구현]`
+## 8. Dashboard `[구현됨]` (2026-10-18)
 
-### `GET /dashboard?date=2026-05-27`
+> **변경**: 원 설계(날짜 쿼리 기반, 주간 매출, 예정 예약 목록, `STAFF`는 본인 담당만 집계)는
+> 그동안 프론트 `DashboardPage.tsx`가 전부 하드코딩 목업 데이터로만 버티던 걸 실제로 연결하면서
+> 프론트 화면이 이미 쓰고 있던 모양(월별 매출/서비스 인기도/오늘 스태프별 예약/미수금 고객)에
+> 맞춰 다시 설계했습니다. 역할 구분 없이 매장 전체 기준으로 집계(`STAFF`도 전체를 봄). 직원
+> "오늘 휴무" 카드는 프론트에 있었지만 직원 휴무/연차 개념 자체가 코드베이스 어디에도 없어서
+> 이번 범위에서 뺐습니다(나중에 그 기능이 생기면 그때 추가).
+
+### `GET /dashboard`
+
+조회는 전체 역할. 쿼리 파라미터 없음(항상 "오늘"·"이번 달" 기준). Response `200`
 ```json
 {
-  "today": {
-    "booking_count": 12,
-    "completed_count": 8,
-    "no_show_count": 1,
-    "revenue": 640000
-  },
-  "upcoming": [
-    {
-      "booking_id": "uuid",
-      "starts_at": "2026-05-27T15:00:00",
-      "customer_name": "박지현",
-      "service_names": ["파마"],
-      "staff_name": "박스태프",
-      "status": "confirmed"
-    }
+  "today_booking_count": 8,
+  "today_booking_count_yesterday": 6,
+  "month_revenue": 4600000,
+  "last_month_revenue": 3800000,
+  "total_unpaid_amount": 160000,
+  "unpaid_customer_count": 3,
+  "new_customer_count_this_month": 12,
+  "new_customer_count_last_month": 9,
+  "monthly_sales": [
+    { "month": "2026-05", "amount": 3200000 }
   ],
-  "unpaid_total": 210000,
-  "weekly_revenue": [
-    { "date": "2026-05-21", "revenue": 380000 }
+  "service_popularity": [
+    { "service_name": "커트", "count": 48 }
+  ],
+  "staff_today": [
+    { "shop_user_id": "uuid", "staff_name": "김매니저", "completed_count": 4, "total_count": 5 }
+  ],
+  "unpaid_customers": [
+    { "customer_id": "uuid", "name": "이수진", "unpaid_amount": 80000, "unpaid_count": 1 }
   ]
 }
 ```
-`STAFF` 호출 시 본인 담당 건만 집계.
+- `today_booking_count`: 오늘 예약 중 취소 제외 건수(노쇼는 포함 — 당일 일정으로는 잡혀있었으므로).
+- `month_revenue`/`last_month_revenue`/`monthly_sales`: `payment_confirmed_at`이 찍힌 예약의
+  `paid_amount` 합계를 그 결제 확인 시점 기준 월로 집계(수납 이력 화면과 같은 날짜 기준).
+  `monthly_sales`는 이번 달 포함 최근 6개월, 오래된 달부터 순서대로.
+- `total_unpaid_amount`/`unpaid_customer_count`/`unpaid_customers`: `Customer.unpaid_amount`가
+  이미 결제 처리 때마다 다시 계산돼 있는 값이라 그대로 재사용(새로 집계 안 함). `unpaid_customers`는
+  미수금 큰 순 상위 5명.
+  `service_popularity`: 이번 달 예약의 `booking_services`(스냅샷 이름) 기준 건수, 상위 5개.
+- `staff_today`: 오늘 취소 제외 예약을 담당자별로 묶어서 `completed_count`(상태가 `completed`인
+  건)/`total_count`.
 
-> 참고: 지금은 `BookingsPage` 사이드바의 "오늘 예약 수" / "이번달 총 예약 수"를
-> 프론트가 `GET /bookings`로 월간 범위를 통째로 받아서 직접 집계하는 걸로 대체하고 있습니다.
+> 참고: `BookingsPage` 사이드바의 "오늘 예약 수" / "이번달 총 예약 수"는 여전히 프론트가
+> `GET /bookings`로 월간 범위를 통째로 받아서 직접 집계하는 방식 그대로(이 엔드포인트와 무관).
 
 ---
 
@@ -1801,7 +1875,7 @@ Response `201`
 
 | 리소스 | OWNER | MANAGER | STAFF |
 |---|:---:|:---:|:---:|
-| shop 설정 `[미구현]` | RW | R | R |
+| shop 설정 | RW | R | R |
 | service | RW | RW | R |
 | customer | RW | RW | RW(블랙리스트/삭제 제외) |
 | staff 계정 생성 | RW | ✕ | ✕ |
@@ -1831,11 +1905,20 @@ POST   /auth/signup                          public          [구현됨]
 GET    /auth/check-email                     public          [구현됨]
 POST   /auth/login                           public          [구현됨]
 POST   /auth/reissue                         public          [구현됨]
-POST   /auth/logout                          all             [미구현]
-GET    /auth/me                              all             [미구현]
+POST   /auth/logout                          all             [구현됨]
 
-GET    /shops/me                             all             [미구현]
-PATCH  /shops/me                             OWNER           [미구현]
+GET    /users/me                             all             [구현됨]
+PATCH  /users/me                             all             [구현됨]
+PATCH  /users/me/password                    all             [구현됨]
+GET    /users/me/avatar-presets              all             [구현됨]
+PATCH  /users/me/avatar                      all             [구현됨]
+POST   /users/me/avatar                      all             [구현됨]
+
+GET    /shop/settings                        all             [구현됨]
+PATCH  /shop/settings                        OWNER           [구현됨]
+PATCH  /shop/settings/business                OWNER           [구현됨]
+POST   /shop/settings/business-document      OWNER           [구현됨]
+DELETE /shop/settings/business-document      OWNER           [구현됨]
 
 GET    /services                             all             [구현됨]
 POST   /services                             OWNER, MANAGER  [구현됨]
@@ -1887,9 +1970,6 @@ GET    /bookings/payment-history             OWNER, MANAGER  [구현됨]
 POST   /bookings                             all             [구현됨]
 PATCH  /bookings/{id}                        all             [구현됨]
 DELETE /bookings/{id}                        all             [구현됨]
-GET    /bookings/{id}                        all             [미구현]
-PATCH  /bookings/{id}/status                 all             [미구현]
-GET    /bookings/available-slots             all             [미구현]
 POST   /bookings/{id}/payments               all             [구현됨]
 GET    /bookings/{id}/payments               all             [구현됨]
 POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨]
@@ -1909,10 +1989,10 @@ GET    /consultations                        all             [구현됨]
 PATCH  /consultations/{id}                   all             [구현됨]
 DELETE /consultations/{id}                   all             [구현됨]
 
-GET    /dashboard                            all             [미구현]
+GET    /dashboard                            all             [구현됨]
 ```
 
-**구현 63 / 미구현 8, 총 71개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
+**구현 76 / 미구현 0, 총 76개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
 새 엔드포인트를 추가/삭제할 때마다 위 목록과 이 줄만 같이 고치면 됨. 아래 날짜별 기록은 그 시점의
 변경 내역(델타)일 뿐이고 각자 누적 총계를 다시 안 적음 — 과거엔 여기저기서 총계를 따로 적다가
 서로 어긋나는 문제가 있었음, 2026-10-14 정리)
@@ -2007,3 +2087,76 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 서비스 하나만 지워도 사진은 남아있어야 하는데 예약 단위 저장은 그 서비스와 함께 사진이
 삭제돼버리는 문제가 있었음 — 그룹 단위로 바꾸면서 자연히 해결됨(`ON DELETE CASCADE`가 그룹
 자체가 없어질 때만 걸림). 엔드포인트 개수는 그대로(이동만, +0).
+
+2026-10-18: **동의서(Consent Form) 서명 저장 기능을 만들었다가 전체 롤백** — 템플릿 업로드/다중
+페이지/PDF 변환/서명·작성일 입력란 지정/고객 서명 제출/무효 처리까지 다 구현하고 검증까지
+끝냈었지만, 구현 중간에 "이거 개인정보보호법 등 컴플라이언스를 따로 검토해야 하는 거 아니냐"는
+논의가 나왔고, 당장 처리할 범위가 아니라고 판단해서 DB 테이블·마이그레이션·백엔드 도메인
+전체(`domain/consent`)·프론트 라우트/메뉴/화면을 전부 되돌렸음. 애초에 이 문서에 한 번도
+반영된 적이 없는 기능이라 엔드포인트 목록엔 변동 없음(+0) — 나중에 컴플라이언스 검토 후
+다시 시작하면 그때 이 문서에 추가.
+
+**User(내 정보/마이페이지) 신규 구현** — `GET`/`PATCH /users/me`·`PATCH /users/me/password`·
+`GET /users/me/avatar-presets`·`PATCH /users/me/avatar`·`POST /users/me/avatar` 6개 엔드포인트
+추가(1-1장 신설, 참고). 헤더 "내 계정" 드롭다운 → 사이드바 "관리" 하위메뉴에 "마이페이지" 추가,
+비밀번호 변경은 별도 모달로 분리. `users` 테이블에 `profile_image_key` 추가(V4), `POST
+/auth/login` 응답에 `picture_url` 필드 추가(엔드포인트 신규 아님, 기존 응답 확장). 기본
+제공 프로필 사진은 DB 테이블 없이 S3 `profile-image/default/` 폴더를 그때그때 나열하는 방식 —
+나중에 관리자가 직접 올리는 화면이 생기면 `avatar_presets` 테이블로 승격 예정, 아직 미착수.
+
+이 작업 중에 **기존 문서 오류를 하나 발견해서 바로잡음**(기능 변경 아님, 기록 정정): 2장의
+`GET`/`PATCH /shops/me`를 예전에 "실제로는 `/shop/settings`로 이름만 바뀌어 구현됐다"고 잘못
+기록했었는데, 실제로 백엔드를 호출해보니 그런 컨트롤러 자체가 없어서 500이 남 — 프론트
+"매장 설정" 화면(`/owner/settings`)은 이미 완성돼 있지만 백엔드가 없어서 지금 실제로 동작하지
+않는 상태. `GET`/`PATCH /shop/settings`·`POST`/`DELETE /shop/holidays/{date}` 4개를 미구현
+목록에 추가(2장 참고, 실제 미구현 발견분이라 +4).
+
+합산: User 내 정보 +6(구현됨), 매장 설정 발견분 +4(미구현), 동의서 롤백 +0. **구현 69 / 미구현
+12, 총 81개**(12장 참고).
+
+**`POST /auth/logout` 신규 구현** — `refreshTokenRepository.revokeAllByUserId()`를 재사용(reissue
+재사용 탐지 때 쓰는 것과 동일한 메서드)해서 로그인한 사용자의 refresh_token을 전부 폐기함.
+프론트는 이미 이 경로를 호출하고 있었지만(실패해도 무시하던 상태) 백엔드가 없어서 로그아웃
+후에도 유출된 refresh_token으로 재발급이 가능한 상태였음 — 이번에 막힘. 엔드포인트 상태만
+전환(미구현 → 구현됨), 개수는 그대로(+0, 이동). **구현 70 / 미구현 11, 총 81개**(1장·12장
+참고).
+
+**매장 설정(Shop Settings) 신규 구현** — 위에서 발견한 "프론트는 다 돼있는데 백엔드가 아예
+없어서 500 나던" 문제를 실제로 해결함. `GET`/`PATCH /shop/settings`·
+`PATCH /shop/settings/business`·`POST`/`DELETE /shop/settings/business-document` 5개
+엔드포인트 신규 추가(2장 참고, `domain/shop`에 컨트롤러/서비스/DTO 전부 새로 생김 — 그동안
+엔티티만 있고 그 외엔 아무것도 없었음). 원 설계였던 `GET`/`PATCH /shops/me`는 폐기(목록에서
+제거, −2). `shops.slot_interval` 컬럼 삭제 + `business_registration_number`/
+`business_owner_name`/`business_address`/`business_document_key` 4개 컬럼 추가(V5). 사업자등록증
+업로드는 다른 사진 업로드들과 동일 패턴(S3 비공개 저장 + presigned URL, jpg/png/pdf 10MB 이하,
+교체 시 이전 파일 자동 삭제). 프론트 "매장 설정" 화면의 "예약 슬롯 간격" 섹션은 안 쓰여서 같이
+제거, "사업자 정보" 섹션은 그동안 저장 버튼이 아무것도 안 하던 가짜 UI였던 걸 이번에 실제로
+연결(조회/수정/업로드/삭제 전부). 합산: +5(구현됨) −2(미구현 placeholder 제거) = **구현 75 /
+미구현 7, 총 82개**(2장·12장 참고).
+
+**`GET /auth/me` 설계 자체를 폐기** — 원래부터 프론트에서 호출하는 곳이 없었고(whoami 대체
+로직은 `authStore`가 로그인 응답을 그대로 들고 있는 방식), 같은 역할을 하는 `GET /users/me`가
+이미 있어서 중복 설계를 그냥 지움(1장 참고, 미구현 placeholder 제거이므로 −1). **구현 75 /
+미구현 6, 총 81개**(1장·12장 참고).
+
+**`POST`/`DELETE /shop/holidays` 설계도 같이 폐기** — 영업시간/휴무일 관리 자체를 스펙에서
+완전히 뺀 지 오래됐는데(2장 변경 메모 참고) 이 두 placeholder만 목록에 남아있었음. 프론트
+`settings.api.ts`의 `upsertHoliday`/`deleteHoliday`(호출하는 화면 없는 죽은 코드)도 같이 삭제.
+미구현 placeholder 제거이므로 −2. **구현 75 / 미구현 4, 총 79개**(2장·12장 참고).
+
+**예약 상세조회/상태전이/가능시간조회 설계도 전부 폐기(2026-10-18)** — `GET /bookings/{id}`,
+`PATCH /bookings/{id}/status`, `GET /bookings/available-slots` 3개 placeholder 제거(6장 참고).
+지금은 직원이 캘린더를 직접 보고 입력하는 내부 운영툴 범위만 생각하기로 확정 — "고객이 직접
+예약 잡는 화면"(외부 고객용, 이 문서가 말하는 손님단) 같은 건 지금 스코프에서 아예 고려하지
+않음, 포트폴리오로 마감하는 프로토타입 단계라 나중에 실제로 그 방향으로 갈 때 처음부터 다시
+설계. 미구현 placeholder 제거이므로 −3. **구현 75 / 미구현 1, 총 76개**(6장·12장 참고).
+
+**대시보드(Dashboard) 신규 구현 — 마지막 남은 미구현 1개까지 전부 완료.** `GET /dashboard`
+1개 엔드포인트(8장 참고, `domain/dashboard` 신규 — Booking/Customer 양쪽에 걸친 읽기 전용
+집계라 어느 한쪽 도메인에 안 넣고 분리). 그동안 프론트가 전부 하드코딩 목업으로 버티던 화면을
+실제 데이터로 교체. `CustomerRepository`에 `countByShopIdAndCreatedAtBetween`/
+`findByShopIdAndUnpaidAmountGreaterThanOrderByUnpaidAmountDesc`, `BookingItemRepository`에
+`findByBookingShopIdAndBookingStartsAtBetween` 추가(전부 기존 엔드포인트 응답엔 영향 없는
+내부 집계용 리포지토리 메서드). 직원 "오늘 휴무" 카드는 휴무 개념 자체가 코드베이스에 없어서
+이번 범위에서 뺌(사용자 확인). 미구현 placeholder 전환이므로 +1/−1. **구현 76 / 미구현 0,
+총 76개**(8장·12장 참고) — 이 문서의 모든 설계된 엔드포인트가 구현 완료된 상태.

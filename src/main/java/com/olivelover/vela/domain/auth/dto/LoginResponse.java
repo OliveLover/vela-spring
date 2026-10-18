@@ -12,6 +12,7 @@ public record LoginResponse(
         UUID shopId,
         String shopName,
         String accessToken,
-        String refreshToken
+        String refreshToken,
+        String pictureUrl
 ) {
 }
