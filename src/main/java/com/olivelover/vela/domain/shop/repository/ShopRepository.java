@@ -11,4 +11,6 @@ public interface ShopRepository extends JpaRepository<Shop, UUID> {
     boolean existsBySlug(String slug);
 
     Optional<Shop> findByOwnerId(UUID ownerId);
+
+    Optional<Shop> findBySlug(String slug);
 }

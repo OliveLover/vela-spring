@@ -25,7 +25,7 @@ public class StaffController {
     private final StaffService staffService;
 
     @PostMapping
-    @PreAuthorize("hasRole('OWNER')")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
     public ResponseEntity<ApiResponse<StaffResponse>> create(
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateStaffRequest request

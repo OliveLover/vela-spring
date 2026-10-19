@@ -60,7 +60,8 @@ public record ConsultationResponse(
         return dateTime.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
     }
 
-    private static String toFrontendStatus(BookingStatus status) {
+    // DashboardService의 직원용 요약(본인 오늘 상담 목록)에서도 그대로 재사용하기 위해 public으로 둠
+    public static String toFrontendStatus(BookingStatus status) {
         return switch (status) {
             case CANCELLED -> "cancelled";
             case NO_SHOW -> "noshow";

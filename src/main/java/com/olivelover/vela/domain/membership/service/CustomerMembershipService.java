@@ -127,7 +127,7 @@ public class CustomerMembershipService {
             throw new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         membership.updateExpiresAt(request.expiresAt());
         membership.markUpdatedBy(actor);
 
@@ -167,7 +167,7 @@ public class CustomerMembershipService {
             throw new BusinessException(ErrorCode.MEMBERSHIP_REFUND_EXCEEDS_PAID);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         for (PaymentLineItemRequest line : requestedRefunds) {
             membershipRefundRepository.save(MembershipRefund.builder()
                     .customerMembership(membership)

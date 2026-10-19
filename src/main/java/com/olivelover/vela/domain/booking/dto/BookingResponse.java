@@ -268,8 +268,9 @@ public record BookingResponse(
     }
 
     // 프론트가 아직 예약상태/결제상태를 하나로 합친 옛 모델을 쓰고 있어 임시로 매핑
-    // (상태전이/결제 기능 붙일 때 프론트 모델도 같이 정리 예정)
-    private static String toFrontendStatus(
+    // (상태전이/결제 기능 붙일 때 프론트 모델도 같이 정리 예정) — DashboardService의 직원용
+    // 요약(본인 오늘 예약 목록)에서도 그대로 재사용하기 위해 public으로 둠
+    public static String toFrontendStatus(
             BookingStatus status, PaymentStatus paymentStatus, int unpaidAmount, boolean paymentConfirmed
     ) {
         if (paymentStatus == PaymentStatus.REFUNDED) return "refunded";

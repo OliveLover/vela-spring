@@ -34,22 +34,30 @@ public class StaffService {
         if (request.role() == Role.OWNER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        if (userRepository.existsByEmail(request.email())) {
-            throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
-        }
 
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
-        User user = User.builder()
-                .email(request.email())
-                .password(passwordEncoder.encode(request.password()))
-                .name(request.name())
-                .phone(request.phone())
-                .role(request.role())
-                .build();
-        userRepository.save(user);
+        // 같은 사람이 알바처럼 여러 매장에서 동시에 일할 수 있어서, 이메일이 이미 존재하면
+        // (다른 매장 소속이든 뭐든) 바로 중복으로 막지 않고 "이 매장에"는 아직 없는지만 확인함.
+        // 이미 이 매장 소속이면 진짜 중복, 아니면 기존 계정(비밀번호도 그대로)에 이 매장
+        // 소속만 새로 추가 — 요청에 담긴 비밀번호는 이 경우 쓰이지 않음(본인 계정 비번 유지)
+        User user = userRepository.findByEmail(request.email()).orElse(null);
+        if (user != null) {
+            if (shopUserRepository.existsByShopIdAndUserId(shopId, user.getId())) {
+                throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
+            }
+        } else {
+            user = User.builder()
+                    .email(request.email())
+                    .password(passwordEncoder.encode(request.password()))
+                    .name(request.name())
+                    .phone(request.phone())
+                    .role(request.role())
+                    .build();
+            userRepository.save(user);
+        }
 
         ShopUser shopUser = ShopUser.builder()
                 .shop(shop)
@@ -85,10 +93,11 @@ public class StaffService {
         }
 
         ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
+        // role은 매장마다 다를 수 있어서 ShopUser에만 반영 — 유저의 전역 role은 더 이상 안 건드림
+        // (다른 매장에 소속된 같은 사람의 role까지 같이 바뀌어 버리는 걸 막기 위함)
         shopUser.changeRole(request.role());
-        shopUser.getUser().changeRole(request.role());
         shopUser.getUser().changeName(request.name());
         shopUser.getUser().updatePhone(request.phone());
         shopUser.markUpdatedBy(actor);

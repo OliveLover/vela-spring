@@ -44,7 +44,7 @@ public class BookingPhotoService {
 
     public BookingPhotoResponse uploadPhoto(UUID shopId, UUID groupId, String type, MultipartFile file, UUID actorUserId) {
         BookingGroup group = findOwnedGroup(shopId, groupId);
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         PhotoType photoType = toPhotoType(type);
 

@@ -34,7 +34,7 @@ public class MembershipPlanService {
     public MembershipPlanResponse createPlan(UUID shopId, CreateMembershipPlanRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Service service = resolveService(shopId, request.type(), request.serviceId());
         validateGrantedValues(request.type(), request.grantedAmount(), request.grantedCount());
@@ -66,7 +66,7 @@ public class MembershipPlanService {
         MembershipPlan plan = findOwnedPlan(shopId, planId);
         Service service = resolveService(shopId, plan.getType(), request.serviceId());
         validateGrantedValues(plan.getType(), request.grantedAmount(), request.grantedCount());
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         plan.update(request.name(), service, request.price(), request.grantedAmount(), request.grantedCount(),
                 request.validDays(), request.isActive(), actor);

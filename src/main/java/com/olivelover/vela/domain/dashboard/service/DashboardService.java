@@ -1,11 +1,13 @@
 package com.olivelover.vela.domain.dashboard.service;
 
+import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
+import com.olivelover.vela.domain.consultation.dto.ConsultationResponse;
 import com.olivelover.vela.domain.consultation.entity.Consultation;
 import com.olivelover.vela.domain.consultation.repository.ConsultationRepository;
 import com.olivelover.vela.domain.customer.entity.Customer;
@@ -13,9 +15,15 @@ import com.olivelover.vela.domain.customer.repository.CustomerRepository;
 import com.olivelover.vela.domain.dashboard.dto.DashboardResponse;
 import com.olivelover.vela.domain.dashboard.dto.MonthlySalesPointResponse;
 import com.olivelover.vela.domain.dashboard.dto.ServicePopularityResponse;
+import com.olivelover.vela.domain.dashboard.dto.StaffDashboardResponse;
+import com.olivelover.vela.domain.dashboard.dto.StaffTodayBookingResponse;
+import com.olivelover.vela.domain.dashboard.dto.StaffTodayConsultationResponse;
 import com.olivelover.vela.domain.dashboard.dto.StaffTodayStatResponse;
 import com.olivelover.vela.domain.dashboard.dto.UnpaidCustomerResponse;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
+import com.olivelover.vela.global.exception.BusinessException;
+import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +55,7 @@ public class DashboardService {
     private final BookingItemRepository bookingItemRepository;
     private final CustomerRepository customerRepository;
     private final ConsultationRepository consultationRepository;
+    private final ShopUserRepository shopUserRepository;
 
     public DashboardResponse getDashboard(UUID shopId) {
         ZoneId zone = ZoneId.systemDefault();
@@ -148,6 +157,65 @@ public class DashboardService {
                 newCustomerCountThisMonth, newCustomerCountLastMonth,
                 monthlySales, servicePopularity, staffToday, consultationToday, unpaidCustomers
         );
+    }
+
+    // STAFF용 축소 대시보드(2026-10-19) — 매장 전체 매출/미수금처럼 민감한 집계는 아예 응답에
+    // 안 담고, 본인이 담당자로 배정된 오늘 예약/상담만 돌려줌. OWNER/MANAGER용 getDashboard()와
+    // 완전히 분리된 메서드로 둬서, 기존 로직은 한 줄도 안 건드림
+    public StaffDashboardResponse getStaffDashboard(UUID shopId, UUID actorUserId) {
+        ShopUser self = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
+
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        OffsetDateTime todayStart = today.atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime todayEnd = todayStart.plusDays(1);
+
+        List<Booking> myBookings = bookingRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, todayStart, todayEnd).stream()
+                .filter(b -> b.getShopUser() != null && b.getShopUser().getId().equals(self.getId()))
+                .toList();
+        List<UUID> bookingIds = myBookings.stream().map(Booking::getId).toList();
+        Map<UUID, BookingItem> itemByBookingId = bookingIds.isEmpty()
+                ? Map.of()
+                : bookingItemRepository.findByBookingIdIn(bookingIds).stream()
+                        .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+
+        List<StaffTodayBookingResponse> todayBookings = myBookings.stream()
+                .map(b -> {
+                    BookingItem item = itemByBookingId.get(b.getId());
+                    OffsetDateTime localStartsAt = b.getStartsAt().atZoneSameInstant(zone).toOffsetDateTime();
+                    OffsetDateTime localEndsAt = b.getEndsAt().atZoneSameInstant(zone).toOffsetDateTime();
+                    return new StaffTodayBookingResponse(
+                            b.getId(),
+                            b.getCustomer().getName(),
+                            item != null ? item.getName() : null,
+                            localStartsAt.toLocalTime(),
+                            localEndsAt.toLocalTime(),
+                            BookingResponse.toFrontendStatus(b.getStatus(), b.getPaymentStatus(), b.getUnpaidAmount(), b.getPaymentConfirmedAt() != null)
+                    );
+                })
+                .toList();
+
+        List<Consultation> myConsultations = consultationRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, todayStart, todayEnd).stream()
+                .filter(c -> c.getShopUser() != null && c.getShopUser().getId().equals(self.getId()))
+                .toList();
+        List<StaffTodayConsultationResponse> todayConsultations = myConsultations.stream()
+                .map(c -> {
+                    OffsetDateTime localStartsAt = c.getStartsAt().atZoneSameInstant(zone).toOffsetDateTime();
+                    OffsetDateTime localEndsAt = c.getEndsAt().atZoneSameInstant(zone).toOffsetDateTime();
+                    return new StaffTodayConsultationResponse(
+                            c.getId(),
+                            c.getCustomer().getName(),
+                            localStartsAt.toLocalTime(),
+                            localEndsAt.toLocalTime(),
+                            ConsultationResponse.toFrontendStatus(c.getStatus())
+                    );
+                })
+                .toList();
+
+        return new StaffDashboardResponse(todayBookings, todayConsultations);
     }
 
     private int sumPaidAmountInMonth(List<Booking> bookings, YearMonth month, ZoneId zone) {

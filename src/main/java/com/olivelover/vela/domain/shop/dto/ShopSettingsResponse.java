@@ -7,6 +7,7 @@ import java.util.UUID;
 public record ShopSettingsResponse(
         UUID shopId,
         String name,
+        String slug,
         String phone,
         String address,
         String businessRegistrationNumber,
@@ -19,6 +20,7 @@ public record ShopSettingsResponse(
         return new ShopSettingsResponse(
                 shop.getId(),
                 shop.getName(),
+                shop.getSlug(),
                 shop.getPhone(),
                 shop.getAddress(),
                 shop.getBusinessRegistrationNumber(),

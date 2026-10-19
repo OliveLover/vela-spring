@@ -30,7 +30,7 @@ public class ServiceService {
     public ServiceResponse createService(UUID shopId, CreateServiceRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Service service = Service.builder()
                 .shop(shop)
@@ -53,7 +53,7 @@ public class ServiceService {
 
     public ServiceResponse updateService(UUID shopId, UUID serviceId, UpdateServiceRequest request, UUID actorUserId) {
         Service service = findOwnedService(shopId, serviceId);
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         service.update(request.name(), request.price(), request.durationMinutes(), request.isActive(), actor);
 

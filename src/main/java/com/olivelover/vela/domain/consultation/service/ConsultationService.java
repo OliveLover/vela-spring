@@ -49,7 +49,7 @@ public class ConsultationService {
     public ConsultationResponse createConsultation(UUID shopId, CreateConsultationRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -94,7 +94,7 @@ public class ConsultationService {
 
     public ConsultationResponse updateConsultation(UUID shopId, UUID consultationId, UpdateConsultationRequest request, UUID actorUserId) {
         Consultation consultation = findOwnedConsultation(shopId, consultationId);
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         ShopUser shopUser = resolveShopUser(shopId, request.shopUserId());
 

@@ -43,7 +43,7 @@ public class CustomerService {
 
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Customer customer = Customer.builder()
                 .shop(shop)
@@ -79,7 +79,7 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         customer.updateProfile(request.name(), request.phone(), request.memo(), request.birthDate(), request.gender(), actor);
 
         return CustomerResponse.from(customer);
@@ -93,7 +93,7 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         if (request.isBlacklisted()) {
             customer.blacklist(request.reason(), actor);
         } else {

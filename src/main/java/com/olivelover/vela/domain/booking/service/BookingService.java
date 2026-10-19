@@ -115,7 +115,7 @@ public class BookingService {
     public BookingResponse createBooking(UUID shopId, CreateBookingRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -149,7 +149,7 @@ public class BookingService {
     public BookingGroupResponse createBookingGroup(UUID shopId, CreateBookingGroupRequest request, UUID actorUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -434,7 +434,7 @@ public class BookingService {
         }
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         Service service = serviceRepository.findById(request.serviceId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
@@ -501,7 +501,7 @@ public class BookingService {
         }
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         // 저장돼 있던 결제 내역의 삭제/수정을 먼저 반영 (같은 예약의 내역만 허용)
         List<UUID> deletedIds = request.deletedPaymentIds() != null ? request.deletedPaymentIds() : List.of();
@@ -618,7 +618,7 @@ public class BookingService {
         Booking booking = findOwnedBooking(shopId, bookingId);
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         // 그룹에 예약이 실제로 2개 이상 묶여있을 때만 그룹 환불로 보냄 — 단건도 이제 항상 1개짜리
         // 그룹을 갖지만, 그런 그룹은 단건 결제 경로를 탔으니 단건 환불로 그대로 처리해야 함(2026-10-13)
@@ -693,7 +693,7 @@ public class BookingService {
         if (bookings.isEmpty()) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
         }
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
 
         if (bookings.stream().anyMatch(b -> b.getPaymentStatus() == PaymentStatus.REFUNDED)) {
             throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
@@ -779,7 +779,7 @@ public class BookingService {
         if (!group.getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
         }
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         Customer customer = group.getCustomer();
 
         List<GroupPaymentVisitRequest> visitRequests = request.perBooking();

@@ -157,7 +157,7 @@ public class CustomerSubscriptionService {
             throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         subscription.updateExpiresAt(request.expiresAt());
         subscription.markUpdatedBy(actor);
 
@@ -175,7 +175,7 @@ public class CustomerSubscriptionService {
             throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         int before = item.getRemainingValue();
         item.setRemainingValue(request.remainingValue());
         item.markUpdatedBy(actor);
@@ -211,7 +211,7 @@ public class CustomerSubscriptionService {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_EXCEEDS_PAID);
         }
 
-        ShopUser actor = shopUserRepository.findByUserId(actorUserId).orElse(null);
+        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
         for (PaymentLineItemRequest line : requestedRefunds) {
             subscriptionRefundRepository.save(SubscriptionRefund.builder()
                     .customerSubscription(subscription)

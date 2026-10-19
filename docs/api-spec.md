@@ -245,10 +245,20 @@ Response `200`
 
 ### `POST /auth/login` (인증 불필요)
 
+> **변경(2026-10-19)**: 한 사람이 알바처럼 **여러 매장에 동시에 소속**될 수 있게 되면서(아래
+> "직원 매장 겸직" 참고), `MANAGER`/`STAFF`는 "유저 → 매장"으로 거슬러 올라가는 방식(기존
+> `AuthService.resolveShop()`)이 더 이상 안전하지 않음 — 매장을 하나로 특정할 수 없어짐.
+> 그래서 직원 로그인은 **매장 코드(`shop_slug`)로 매장을 먼저 정하고, 그 매장 소속 중 이
+> 유저가 맞는지 확인**하는 순서로 바뀜. `OWNER`는 매장을 하나만 소유하므로(`shops.owner_id`)
+> 그대로 소유자 기준 조회, `shop_slug` 없이도 로그인 가능.
+
 Request
 ```json
-{ "email": "owner@vela.com", "password": "Password123!" }
+{ "email": "owner@vela.com", "password": "Password123!", "shop_slug": "ccfc67c597" }
 ```
+`shop_slug`는 `OWNER`는 생략 가능(보내도 무시됨), **`MANAGER`/`STAFF`는 필수** — 없으면
+`401 LOGIN_FAILED`(틀린 이유는 구분해서 안 알려주는 기존 관례와 동일). 매장 코드는
+`GET /shop/settings`의 `slug` 필드로 사장님이 확인해서 직원에게 공유함(10자리 영숫자, 2장 참고).
 
 Response `200`
 ```json
@@ -260,14 +270,28 @@ Response `200`
   "shop_id": "uuid",
   "shop_name": "벨라 헤어",
   "access_token": "eyJ...",
-  "refresh_token": "eyJ..."
+  "refresh_token": "eyJ...",
+  "picture_url": "https://...s3...presigned...(nullable, 1시간 유효)"
 }
 ```
+`role`은 전역 `User.role`이 아니라 **이 매장에서의 `ShopUser.role`** — 같은 사람이 매장마다
+역할이 다를 수 있음(예: A매장은 `MANAGER`, B매장은 `STAFF`). `POST /auth/reissue`도 매번
+다시 조회해서 반영(로그인 이후 역할이 바뀌었을 수 있으므로).
 
-`OWNER`는 `shops.owner_id`로, `MANAGER`/`STAFF`는 `shop_users` 소속으로 매장을 찾는다
-(`AuthService.resolveShop()`). 비활성(퇴사) 처리된 `shop_users` 행이면 `403 ACCESS_DENIED`.
+비활성(퇴사) 처리된 `shop_users` 행이면 `401 LOGIN_FAILED`.
 
-에러: `401 LOGIN_FAILED` (이메일/비번 구분하지 않음)
+에러: `401 LOGIN_FAILED` (이메일/비번/매장코드 중 뭐가 틀렸는지 구분하지 않음)
+
+> **직원 매장 겸직(멀티샵) 지원(2026-10-19)**: `shop_users.id`가 애초에 유니크 UUID이고
+> `UNIQUE(shop_id, user_id)` 제약도 "같은 유저가 다른 매장에 또 소속되는 것"을 막지 않으므로,
+> `users.email`은 그대로 전역 유니크를 유지하면서(한 사람 = 한 계정/비밀번호) 여러 매장에 걸친
+> 겸직을 지원함. `POST /staff`(직원 등록) 시 이메일이 이미 존재하면 더 이상 바로
+> `EMAIL_DUPLICATED`로 막지 않고, **이 매장에는 아직 소속이 아닌지**만 확인 — 아니면(이미
+> 이 매장 소속) 진짜 중복, 맞으면 기존 계정(비밀번호도 그대로 유지, 요청에 담긴 비밀번호는
+> 무시)에 이 매장 소속(`ShopUser`)만 새로 추가. `refresh_tokens`에 `shop_id` 컬럼이 추가되어
+> (`V2__add_shop_id_to_refresh_tokens.sql`) 로그인 시점에 고른 매장을 토큰에 같이 저장 —
+> `POST /auth/reissue`가 매장을 다시 추측하지 않고 그 값을 그대로 재사용함(재발급 시점엔
+> 더 이상 "유저당 매장 하나"를 가정할 수 없으므로).
 
 ---
 
@@ -590,6 +614,17 @@ Response `200`(`GET /users/me`와 동일 모양). `key`가 `profile-image/defaul
 
 에러: `CUSTOMER_NOT_FOUND`, `INVALID_INPUT`(`payments`가 비었거나, 줄의 `method` 값이 잘못됐거나, 금액이 0 이하)
 
+### `GET /customers/credit-topups` — `OWNER`, `MANAGER` — 신규 (2026-10-14, 이번에 문서화 — 구현은 더 전에 돼 있었음)
+
+"수납 이력" 화면의 "선결제 충전" 행 노출용 — 고객 하나가 아니라 **매장 전체**의 수동 충전
+내역(위 `POST /customers/{id}/credit`로 만들어진 것만, `note = '선결제 충전'` 문자열 매칭)을
+한 번에 반환. 예약 결제 중 자동으로 적립/소비되는 크레딧 조정(초과결제 적립 등)은 `note`가 달라서
+제외됨. 페이지네이션 없음, 최근순.
+
+매장 전체 입금 흐름이라 민감 정보로 보고 **STAFF는 제외**(6장 "수납 이력" 변경 메모 참고) —
+STAFF가 수납 이력 화면을 열면 프론트가 이 쿼리 자체를 안 보내서 "선결제 충전" 행만 안 보이고
+나머지(예약/회원권/구독 결제 내역)는 그대로 보임.
+
 ---
 
 ## 5. Staff `[구현됨: 전체]`
@@ -604,7 +639,7 @@ Response `200`(`GET /users/me`와 동일 모양). `key`가 `profile-image/defaul
 > **비활성 상태인 직원만 삭제 가능**합니다(운영 중인 직원이 실수로 지워지는 걸 막기 위함).
 > 활성 상태에서 삭제 시도하면 `409 STAFF_STILL_ACTIVE`.
 
-### `POST /staff` — `OWNER` 전용
+### `POST /staff` — `OWNER`, `MANAGER` (2026-10-19부터 `MANAGER`도 가능 — 아래 변경 4 참고)
 
 ```json
 {
@@ -631,9 +666,19 @@ Response `201`
 }
 ```
 
-에러: `EMAIL_DUPLICATED`, `INVALID_INPUT`(role=OWNER), `403 ACCESS_DENIED`(OWNER 아닌 유저가 호출)
+에러: `EMAIL_DUPLICATED`(이미 **이 매장**에 소속된 이메일인 경우만 — 다른 매장 소속이면 아래
+참고), `INVALID_INPUT`(role=OWNER), `403 ACCESS_DENIED`(OWNER/MANAGER 아닌 유저가 호출)
 
-이렇게 만든 계정은 `POST /auth/login`으로 바로 로그인 가능 (일반 로그인과 동일).
+이렇게 만든 계정은 `POST /auth/login`으로 바로 로그인 가능 (일반 로그인과 동일, 단 `MANAGER`/
+`STAFF`는 매장 코드(`shop_slug`) 필요 — 1장 참고).
+
+> **변경 4(2026-10-19)**: `MANAGER`도 직원을 등록할 수 있게 허용(기존엔 `OWNER`만 가능해서,
+> 프론트 "직원 관리" 화면의 "직원 추가" 버튼이 `MANAGER`에게도 노출돼 있던 것과 어긋나던
+> 버그였음). 또한 **이메일이 이미 다른 매장에 등록돼 있으면 바로 중복 거부하지 않고, 기존
+> 계정(비밀번호 그대로)에 이 매장 소속만 추가**함(같은 사람이 알바처럼 여러 매장에서 일하는
+> 경우를 지원하기 위함 — 1장 "직원 매장 겸직" 참고). 요청에 담긴 `password`/`name`/`phone`은
+> 이 경우 전부 무시되고 기존 계정 값 그대로 유지(본인 계정 정보를 다른 매장 관리자가 덮어쓰지
+> 않도록). `EMAIL_DUPLICATED`는 **이 매장에 이미 소속된** 경우에만 발생.
 
 ### `GET /staff` — `OWNER`, `MANAGER`
 
@@ -835,7 +880,7 @@ API를 호출한 사람(`bookings.created_by_shop_user_id`/`updated_by_shop_user
 검색/상태 필터/페이지네이션은 프론트에서 처리. STAFF는 권한 없음(예약 생성/조회는 되지만 전체
 이력 조회는 OWNER/MANAGER만 — 서비스 관리가 STAFF 메뉴에 없는 것과 같은 기준).
 
-### `GET /bookings/payment-history` — `OWNER`, `MANAGER` — 신규 (2026-10-07)
+### `GET /bookings/payment-history` — `OWNER`, `MANAGER`, `STAFF`(2026-10-19부터) — 신규 (2026-10-07)
 
 결제 확인을 **한 번이라도 누른**(`payment_confirmed_at IS NOT NULL`, 0원 확인 포함) 예약만 전부 반환,
 결제 처리 시점(`paid_at`) 최근순 — "수납 이력" 화면용. 응답 형태는 `GET /bookings`와 동일한
@@ -851,7 +896,12 @@ API를 호출한 사람(`bookings.created_by_shop_user_id`/`updated_by_shop_user
 - 최종 리스트는 그룹 합산 행과 단건 행을 합쳐서 `paid_at` 기준으로 다시 정렬(둘이 섞여서 최근순으로
   나와야 하므로).
 
-STAFF는 권한 없음(예약 이력과 같은 기준).
+> **변경(2026-10-19)**: STAFF도 사이드바 "수납" 메뉴(수납 처리+수납 이력)를 쓸 수 있게 되면서
+> 이 엔드포인트도 STAFF에게 열었음(`GET /bookings/history`(예약 이력)는 여전히 OWNER/MANAGER만
+> — 이 둘은 별개 판단). 반대로 "선결제 충전" 집계(`GET /customers/credit-topups`, 4장 참고)는
+> 매장 전체 입금 흐름이라 민감 정보로 보고 그대로 OWNER/MANAGER만 유지 — STAFF가 이 화면을
+> 열면 프론트가 그 쿼리 자체를 안 보내서 "선결제 충전" 행은 안 보이고 나머지(예약/회원권/구독
+> 결제 내역)만 보임.
 
 ### `POST /bookings` — `OWNER`, `MANAGER`, `STAFF`
 ```json
@@ -1459,18 +1509,23 @@ bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절
 
 ---
 
-## 8. Dashboard `[구현됨]` (2026-10-18)
+## 8. Dashboard `[구현됨]` (2026-10-18, 2026-10-19 STAFF용 분리)
 
 > **변경**: 원 설계(날짜 쿼리 기반, 주간 매출, 예정 예약 목록, `STAFF`는 본인 담당만 집계)는
 > 그동안 프론트 `DashboardPage.tsx`가 전부 하드코딩 목업 데이터로만 버티던 걸 실제로 연결하면서
 > 프론트 화면이 이미 쓰고 있던 모양(월별 매출/서비스 인기도/오늘 스태프별 예약/미수금 고객)에
-> 맞춰 다시 설계했습니다. 역할 구분 없이 매장 전체 기준으로 집계(`STAFF`도 전체를 봄). 직원
-> "오늘 휴무" 카드는 프론트에 있었지만 직원 휴무/연차 개념 자체가 코드베이스 어디에도 없어서
-> 이번 범위에서 뺐습니다(나중에 그 기능이 생기면 그때 추가).
+> 맞춰 다시 설계했습니다. 직원 "오늘 휴무" 카드는 프론트에 있었지만 직원 휴무/연차 개념 자체가
+> 코드베이스 어디에도 없어서 이번 범위에서 뺐습니다(나중에 그 기능이 생기면 그때 추가).
+>
+> **변경(2026-10-19)**: 처음엔 역할 구분 없이 매장 전체 기준으로 집계해서 `STAFF`도 전체
+> 매출/미수금을 그대로 볼 수 있었는데, "직원한테 매장 전체 매출까지 보여줄 필요는 없다"는
+> 판단으로 `STAFF`는 `GET /dashboard`에서 제외하고 **본인 몫만 담은 축소 버전**
+> (`GET /dashboard/staff`)을 따로 만들어 분리했습니다. `MANAGER`는 그대로 `GET /dashboard`
+> 전체 버전을 씀(매장 운영을 사장님 대신 맡는 역할이라 OWNER와 동일하게 취급).
 
-### `GET /dashboard`
+### `GET /dashboard` — `OWNER`, `MANAGER`
 
-조회는 전체 역할. 쿼리 파라미터 없음(항상 "오늘"·"이번 달" 기준). Response `200`
+쿼리 파라미터 없음(항상 "오늘"·"이번 달" 기준). Response `200`
 ```json
 {
   "today_booking_count": 8,
@@ -1490,6 +1545,9 @@ bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절
   "staff_today": [
     { "shop_user_id": "uuid", "staff_name": "김매니저", "completed_count": 4, "total_count": 5 }
   ],
+  "consultation_today": [
+    { "shop_user_id": "uuid", "staff_name": "김매니저", "completed_count": 2, "total_count": 3 }
+  ],
   "unpaid_customers": [
     { "customer_id": "uuid", "name": "이수진", "unpaid_amount": 80000, "unpaid_count": 1 }
   ]
@@ -1501,13 +1559,49 @@ bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절
   `monthly_sales`는 이번 달 포함 최근 6개월, 오래된 달부터 순서대로.
 - `total_unpaid_amount`/`unpaid_customer_count`/`unpaid_customers`: `Customer.unpaid_amount`가
   이미 결제 처리 때마다 다시 계산돼 있는 값이라 그대로 재사용(새로 집계 안 함). `unpaid_customers`는
-  미수금 큰 순 상위 5명.
+  미수금 전체(제한 없음, 카드 자체 스크롤).
   `service_popularity`: 이번 달 예약의 `booking_services`(스냅샷 이름) 기준 건수, 상위 5개.
-- `staff_today`: 오늘 취소 제외 예약을 담당자별로 묶어서 `completed_count`(상태가 `completed`인
-  건)/`total_count`.
+- `staff_today`: 오늘 취소 제외 예약을 담당자별로 묶어서 `completed_count`(결제 완료 `PAID`
+  기준)/`total_count`.
+- `consultation_today`(2026-10-19 추가): 오늘 취소 제외 상담을 상담자별로 묶어서 같은 모양으로
+  집계. 상담엔 결제 개념이 없어서 `completed_count`는 종료 예정 시각이 이미 지났는지로 판단.
 
 > 참고: `BookingsPage` 사이드바의 "오늘 예약 수" / "이번달 총 예약 수"는 여전히 프론트가
 > `GET /bookings`로 월간 범위를 통째로 받아서 직접 집계하는 방식 그대로(이 엔드포인트와 무관).
+
+### `GET /dashboard/staff` — `STAFF` 전용 — 신규 (2026-10-19)
+
+매장 전체 매출/미수금 같은 민감한 집계는 응답에 아예 안 담고, **본인이 담당자로 배정된 오늘
+예약/상담만** 반환. 쿼리 파라미터 없음. Response `200`
+```json
+{
+  "today_bookings": [
+    {
+      "booking_id": "uuid",
+      "customer_name": "이수진",
+      "service_name": "커트",
+      "start_time": "15:00:00",
+      "end_time": "15:30:00",
+      "status": "confirmed"
+    }
+  ],
+  "today_consultations": [
+    {
+      "consultation_id": "uuid",
+      "customer_name": "박지현",
+      "start_time": "11:00:00",
+      "end_time": "11:30:00",
+      "status": "confirmed"
+    }
+  ]
+}
+```
+`status`는 `GET /bookings`의 `status`(예약)/`GET /consultations`의 `status`(상담)와 동일한
+프론트 모델(`confirmed`/`in_progress`/`paid`/`unpaid`/`cancelled`/`noshow`/`refunded`,
+상담은 결제 개념이 없어 `confirmed`/`in_progress`/`cancelled`/`noshow`만). 취소/노쇼 포함
+전부 내려감(오늘 뭘 안 해도 되는지도 알아야 하므로).
+
+`OWNER`/`MANAGER`가 호출하면 `403`(반대로 `STAFF`가 `GET /dashboard`를 호출해도 `403`).
 
 ---
 
@@ -1878,12 +1972,16 @@ Response `201`
 | shop 설정 | RW | R | R |
 | service | RW | RW | R |
 | customer | RW | RW | RW(블랙리스트/삭제 제외) |
-| staff 계정 생성 | RW | ✕ | ✕ |
+| staff 계정 생성 | RW | RW | ✕ |
 | staff 역할/이름/활성상태 변경, 완전삭제 | RW | RW | ✕ |
 | staff 목록 조회(`GET /staff`) | R | R | ✕ |
 | staff 예약담당자용 조회(`GET /staff/bookable`) | R | R | R |
 | booking (생성/조회/수정/삭제) | RW | RW | RW |
 | booking 매장 전체 이력(`GET /bookings/history`) | R | R | ✕ |
+| booking 수납 이력(`GET /bookings/payment-history`) | R | R | R |
+| 대시보드 전체 집계(`GET /dashboard`) | R | R | ✕ |
+| 대시보드 본인 요약(`GET /dashboard/staff`) | ✕ | ✕ | R |
+| 선결제 충전 집계(`GET /customers/credit-topups`) | R | R | ✕ |
 | membership 상품 관리(`membership-plans` 생성/수정/삭제) | RW | RW | R |
 | membership 고객 구매/조회 | RW | RW | RW |
 | membership 매장 전체 현황 조회(`GET /memberships`) | R | R | R |
@@ -1932,6 +2030,7 @@ DELETE /customers/{id}                       OWNER, MANAGER  [구현됨]
 PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨]
 GET    /customers/{id}/credit-transactions   all             [구현됨]
 POST   /customers/{id}/credit                all             [구현됨]
+GET    /customers/credit-topups              OWNER, MANAGER  [구현됨]
 GET    /customers/{id}/bookings              all             [구현됨]
 GET    /customers/{id}/payment-history       all             [구현됨]
 POST   /customers/{id}/memberships           all             [구현됨]
@@ -1958,7 +2057,7 @@ GET    /subscriptions                        all             [구현됨]
 PATCH  /subscriptions/{id}                   OWNER, MANAGER  [구현됨]
 PATCH  /subscriptions/items/{id}             OWNER, MANAGER  [구현됨]
 
-POST   /staff                                OWNER           [구현됨]
+POST   /staff                                OWNER, MANAGER  [구현됨]
 GET    /staff                                OWNER, MANAGER  [구현됨]
 GET    /staff/bookable                       all             [구현됨]
 PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨]
@@ -1966,7 +2065,7 @@ DELETE /staff/{id}                           OWNER, MANAGER  [구현됨]
 
 GET    /bookings                             all             [구현됨]
 GET    /bookings/history                     OWNER, MANAGER  [구현됨]
-GET    /bookings/payment-history             OWNER, MANAGER  [구현됨]
+GET    /bookings/payment-history             OWNER, MANAGER, STAFF  [구현됨]
 POST   /bookings                             all             [구현됨]
 PATCH  /bookings/{id}                        all             [구현됨]
 DELETE /bookings/{id}                        all             [구현됨]
@@ -1989,10 +2088,11 @@ GET    /consultations                        all             [구현됨]
 PATCH  /consultations/{id}                   all             [구현됨]
 DELETE /consultations/{id}                   all             [구현됨]
 
-GET    /dashboard                            all             [구현됨]
+GET    /dashboard                            OWNER, MANAGER  [구현됨]
+GET    /dashboard/staff                      STAFF           [구현됨]
 ```
 
-**구현 76 / 미구현 0, 총 76개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
+**구현 78 / 미구현 0, 총 78개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
 새 엔드포인트를 추가/삭제할 때마다 위 목록과 이 줄만 같이 고치면 됨. 아래 날짜별 기록은 그 시점의
 변경 내역(델타)일 뿐이고 각자 누적 총계를 다시 안 적음 — 과거엔 여기저기서 총계를 따로 적다가
 서로 어긋나는 문제가 있었음, 2026-10-14 정리)
@@ -2160,3 +2260,26 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 내부 집계용 리포지토리 메서드). 직원 "오늘 휴무" 카드는 휴무 개념 자체가 코드베이스에 없어서
 이번 범위에서 뺌(사용자 확인). 미구현 placeholder 전환이므로 +1/−1. **구현 76 / 미구현 0,
 총 76개**(8장·12장 참고) — 이 문서의 모든 설계된 엔드포인트가 구현 완료된 상태.
+
+2026-10-19: **직원 매장 겸직(멀티샵) 지원 + 슬러그 로그인 재설계.** 한 사람이 여러 매장에
+동시에 소속될 수 있게 되면서(1장 참고), `POST /auth/login`이 "유저 → 매장" 역순 조회 대신
+"매장 코드(`shop_slug`)로 매장을 먼저 정하고 그 소속인지 확인"하는 방식으로 바뀜 — `MANAGER`/
+`STAFF`는 `shop_slug` 필수, 응답 `role`도 전역이 아니라 그 매장에서의 `ShopUser.role`을 반영.
+`refresh_tokens.shop_id` 컬럼 추가(`V2__add_shop_id_to_refresh_tokens.sql`)로 재발급 시
+매장을 다시 추측하지 않고 로그인 시점 값을 그대로 재사용. `POST /staff`는 이메일이 이미 다른
+매장에 등록돼 있으면 그 기존 계정에 이 매장 소속만 추가(비밀번호 등은 유지)하도록 바뀌었고,
+**`MANAGER`도 호출 가능**하게 권한을 넓힘(프론트 "직원 추가" 버튼이 MANAGER에게도 노출돼
+있던 것과 어긋나던 기존 버그 수정, 5장 변경 4 참고). 엔드포인트 신규/삭제 없음(+0, 기존
+`POST /auth/login`·`POST /staff`의 동작·권한만 확장).
+
+**대시보드 STAFF 분리.** "직원한테 매장 전체 매출까지 보여줄 필요는 없다"는 판단으로 `STAFF`를
+`GET /dashboard`(OWNER/MANAGER 전용으로 축소)에서 빼고, 본인이 담당한 오늘 예약/상담만 담은
+`GET /dashboard/staff`를 신규로 분리(8장 참고). `GET /dashboard` 응답에 그동안 빠져있던
+`consultation_today` 필드도 같이 보강(엔드포인트 신규 아님, 기존 응답 설명 보정). STAFF
+사이드바 메뉴도 "관리 > 마이페이지"(`/shop/my-page` 라우트 신규, `GET /users/me` 그대로 재사용
+— 엔드포인트 신규 아님), "수납"(처리+이력), "회원권/정기구독 이력"까지 넓어지면서,
+`GET /bookings/payment-history`도 STAFF까지 허용(6장 참고, "선결제 충전" 집계만 민감 정보로
+보고 OWNER/MANAGER 유지). 이번에 `GET /customers/credit-topups`(2026-10-14에 이미 구현돼
+있었는데 이 문서에 반영된 적이 없던 걸 발견해서 같이 문서화, 4장 참고)도 처음으로 목록에
+추가됨. 신규 엔드포인트 +1(`GET /dashboard/staff`) + 기존 구현분 문서화 +1
+(`GET /customers/credit-topups`) = **구현 78 / 미구현 0, 총 78개**(4장·6장·8장·12장 참고).

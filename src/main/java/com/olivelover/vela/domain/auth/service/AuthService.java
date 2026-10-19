@@ -41,28 +41,11 @@ public class AuthService {
     private final JwtProvider jwtProvider;
     private final S3PhotoUrlService s3PhotoUrlService;
 
-    // OWNER는 shops.owner_id로, MANAGER/STAFF는 shop_users 소속으로 매장을 찾는다
-    private Shop resolveShop(User user) {
-        if (user.getRole() == Role.OWNER) {
-            return shopRepository.findByOwnerId(user.getId())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        }
-
-        ShopUser shopUser = shopUserRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-
-        if (!shopUser.isActive()) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
-
-        return shopUser.getShop();
-    }
-
     // 매장명이 한글인 경우가 대부분이라 URL-safe slug는 사용자에게 안 받고 서버가 채번
     private String generateUniqueSlug() {
         String slug;
         do {
-            slug = "shop-" + UUID.randomUUID().toString().substring(0, 8);
+            slug = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         } while (shopRepository.existsBySlug(slug));
         return slug;
     }
@@ -106,6 +89,7 @@ public class AuthService {
 
         refreshTokenRepository.save(RefreshToken.builder()
                 .user(user)
+                .shop(shop)
                 .token(refreshToken)
                 .expiresAt(jwtProvider.getRefreshTokenExpiry())
                 .build());
@@ -129,13 +113,39 @@ public class AuthService {
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
 
-        Shop shop = resolveShop(user);
+        // 한 유저가 여러 매장에 소속될 수 있어서(알바처럼 여러 매장에서 일하는 경우), "유저 →
+        // 매장"으로 거슬러 올라가면 모호해짐. 그래서 직원은 매장 코드(slug)로 매장을 먼저 정하고
+        // 그 매장 소속 중 이 유저인지 확인하는 순서로 감 — OWNER는 매장을 하나만 소유하므로
+        // 그대로 소유자 기준 조회. 틀린 이유는 구분해서 안 알려줌(기존 LOGIN_FAILED 관례와 동일)
+        Shop shop;
+        Role effectiveRole;
+        if (user.getRole() == Role.OWNER) {
+            shop = shopRepository.findByOwnerId(user.getId())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+            effectiveRole = Role.OWNER;
+        } else {
+            if (request.shopSlug() == null || request.shopSlug().isBlank()) {
+                throw new BusinessException(ErrorCode.LOGIN_FAILED);
+            }
+            Shop targetShop = shopRepository.findBySlug(request.shopSlug())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+            ShopUser shopUser = shopUserRepository.findByUserIdAndShopId(user.getId(), targetShop.getId())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+            if (!shopUser.isActive()) {
+                throw new BusinessException(ErrorCode.LOGIN_FAILED);
+            }
+            shop = targetShop;
+            // 같은 유저라도 매장마다 역할이 다를 수 있어서(여러 매장에서 일하는 경우), 유저의
+            // 전역 role이 아니라 "이 매장에서의" role을 토큰에 실음
+            effectiveRole = shopUser.getRole();
+        }
 
-        String accessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), user.getRole());
+        String accessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), effectiveRole);
         String refreshToken = jwtProvider.createRefreshToken(user.getId());
 
         refreshTokenRepository.save(RefreshToken.builder()
                 .user(user)
+                .shop(shop)
                 .token(refreshToken)
                 .expiresAt(jwtProvider.getRefreshTokenExpiry())
                 .build());
@@ -144,7 +154,7 @@ public class AuthService {
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
-                user.getRole(),
+                effectiveRole,
                 shop.getId(),
                 shop.getName(),
                 accessToken,
@@ -182,15 +192,29 @@ public class AuthService {
         }
 
         User user = stored.getUser();
-        Shop shop = resolveShop(user);
+        // 매장을 다시 추측하지 않고, 로그인 시점에 이 토큰에 저장해둔 매장을 그대로 재사용
+        // (한 유저가 여러 매장에 소속될 수 있어서 재발급 시점엔 더 이상 추측이 안 됨)
+        Shop shop = stored.getShop();
+        if (shop == null) {
+            throw new BusinessException(ErrorCode.INVALID_TOKEN);
+        }
+
+        // OWNER는 역할이 바뀔 일이 없어 그대로 사용. 그 외엔 로그인 이후 이 매장에서의 역할이
+        // 바뀌었을 수도 있으니(예: STAFF -> MANAGER) 매번 ShopUser에서 다시 조회
+        Role effectiveRole = user.getRole() == Role.OWNER
+                ? Role.OWNER
+                : shopUserRepository.findByUserIdAndShopId(user.getId(), shop.getId())
+                        .map(ShopUser::getRole)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_TOKEN));
 
         stored.revoke();
 
-        String newAccessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), user.getRole());
+        String newAccessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), effectiveRole);
         String newRefreshToken = jwtProvider.createRefreshToken(user.getId());
 
         refreshTokenRepository.save(RefreshToken.builder()
                 .user(user)
+                .shop(shop)
                 .token(newRefreshToken)
                 .expiresAt(jwtProvider.getRefreshTokenExpiry())
                 .build());
