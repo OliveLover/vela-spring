@@ -1,6 +1,6 @@
 -- ================================================================
--- V1~V5를 하나로 합친 초기 스키마 (2026-10-19 squash)
--- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 V1~V5가 이미 적용돼 있다면
+-- V1~V2를 하나로 합친 초기 스키마 (2026-10-19 재squash)
+-- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 V1~V2가 이미 적용돼 있다면
 -- 이 파일을 적용하면 안 됨(Flyway가 체크섬 불일치로 거부함). 신규/초기화된 DB 전용.
 -- ================================================================
 
@@ -27,21 +27,6 @@ CREATE TABLE users (
 CREATE INDEX idx_users_email ON users (email);
 
 -- ================================================================
--- Refresh Tokens (로테이션 + 재사용 감지)
--- ================================================================
-CREATE TABLE refresh_tokens (
-    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id     UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    token       VARCHAR(500) UNIQUE NOT NULL,
-    expires_at  TIMESTAMPTZ  NOT NULL,
-    revoked_at  TIMESTAMPTZ,                            -- NULL = 유효
-    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_refresh_tokens_token   ON refresh_tokens (token);
-CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens (user_id);
-
--- ================================================================
 -- Shops
 -- ================================================================
 CREATE TABLE shops (
@@ -63,6 +48,25 @@ CREATE TABLE shops (
 
 CREATE INDEX idx_shops_owner_id ON shops (owner_id);
 CREATE INDEX idx_shops_slug     ON shops (slug);
+
+-- ================================================================
+-- Refresh Tokens (로테이션 + 재사용 감지)
+-- ================================================================
+CREATE TABLE refresh_tokens (
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id     UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- 로그인 시점에 고른 매장 — 한 유저가 여러 매장에 소속될 수 있어서, 재발급(reissue) 시점에
+    -- 매장을 다시 추측하지 않고 이 값을 그대로 재사용함
+    shop_id     UUID         REFERENCES shops (id),
+    token       VARCHAR(500) UNIQUE NOT NULL,
+    expires_at  TIMESTAMPTZ  NOT NULL,
+    revoked_at  TIMESTAMPTZ,                            -- NULL = 유효
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_refresh_tokens_token    ON refresh_tokens (token);
+CREATE INDEX idx_refresh_tokens_user_id  ON refresh_tokens (user_id);
+CREATE INDEX idx_refresh_tokens_shop_id  ON refresh_tokens (shop_id);
 
 -- ================================================================
 -- Shop Users (매장 소속 - OWNER / MANAGER / STAFF)
