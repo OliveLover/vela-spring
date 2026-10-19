@@ -1,6 +1,6 @@
 -- ================================================================
--- V1~V29를 하나로 합친 초기 스키마 (2026-10-14 squash)
--- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 V1~V29가 이미 적용돼 있다면
+-- V1~V5를 하나로 합친 초기 스키마 (2026-10-19 squash)
+-- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 V1~V5가 이미 적용돼 있다면
 -- 이 파일을 적용하면 안 됨(Flyway가 체크섬 불일치로 거부함). 신규/초기화된 DB 전용.
 -- ================================================================
 
@@ -10,16 +10,18 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- Users
 -- ================================================================
 CREATE TABLE users (
-    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    email       VARCHAR(255) UNIQUE NOT NULL,
-    password    VARCHAR(255) NOT NULL,                  -- BCrypt 해시
-    name        VARCHAR(100) NOT NULL,
-    phone       VARCHAR(20),
-    role        VARCHAR(20)  NOT NULL
+    id                 UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email              VARCHAR(255) UNIQUE NOT NULL,
+    password           VARCHAR(255) NOT NULL,                  -- BCrypt 해시
+    name               VARCHAR(100) NOT NULL,
+    phone              VARCHAR(20),
+    role               VARCHAR(20)  NOT NULL
         CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
-    is_active   BOOLEAN      NOT NULL DEFAULT TRUE,
-    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    is_active          BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- 프로필 사진(마이페이지) — S3 키만 저장, 조회 때마다 presigned URL 재발급
+    profile_image_key  TEXT,
+    created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_users_email ON users (email);
@@ -49,8 +51,12 @@ CREATE TABLE shops (
     slug           VARCHAR(100) UNIQUE NOT NULL,
     phone          VARCHAR(20),
     address        VARCHAR(255),
-    slot_interval  INTEGER      NOT NULL DEFAULT 30,    -- 예약 슬롯 단위(분)
     is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+    -- 매장 설정 화면 "사업자 정보" 섹션 — 전부 선택 입력, 사업자등록증은 S3 키만 저장
+    business_registration_number VARCHAR(20),
+    business_owner_name          VARCHAR(100),
+    business_address              VARCHAR(255),
+    business_document_key         TEXT,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
@@ -181,12 +187,31 @@ CREATE TABLE customer_memberships (
     payment_method    VARCHAR(20) CHECK (payment_method IN ('CARD', 'CASH', 'TRANSFER')),  -- V9
     purchased_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at        TIMESTAMPTZ,
+    -- "환불됨" 터미널 상태(만료/소진처럼 날짜·잔여량만으로는 판단 불가해서 별도 추가, 한 번 찍히면 재환불 불가)
+    refunded_at       TIMESTAMPTZ,
+    -- 수납 처리(CheckoutPage) 한 번에 묶인 이종 구매를 수납 이력에서 한 행으로 보여주기 위한 태그
+    checkout_id       UUID,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_by_shop_user_id UUID REFERENCES shop_users (id)   -- V16
 );
 
 CREATE INDEX idx_customer_memberships_customer_id ON customer_memberships (customer_id);
+CREATE INDEX idx_customer_memberships_checkout_id ON customer_memberships (checkout_id);
+
+-- 회원권 환불 내역(booking_refunds와 같은 모양) — refunded_at으로 재환불 방지
+CREATE TABLE membership_refunds (
+    id                       UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_membership_id   UUID NOT NULL REFERENCES customer_memberships (id) ON DELETE CASCADE,
+    method                   VARCHAR(20) NOT NULL CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),
+    amount                   INTEGER NOT NULL CHECK (amount > 0),
+    refunded_by_shop_user_id UUID REFERENCES shop_users (id),
+    note                     TEXT,
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_membership_refunds_customer_membership_id ON membership_refunds (customer_membership_id);
 
 -- ================================================================
 -- Subscription (정기구독) — 한 상품 안에 여러 서비스가 각각 주기(주/월)별 횟수 또는 금액으로 구성됨.
@@ -234,12 +259,16 @@ CREATE TABLE customer_subscriptions (
     payment_method  VARCHAR(20),                                 -- 섞여서 냈으면 NULL
     purchased_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at      TIMESTAMPTZ NOT NULL,
+    -- "환불됨" 터미널 상태 — membership과 동일한 이유
+    refunded_at     TIMESTAMPTZ,
+    checkout_id     UUID,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_by_shop_user_id UUID REFERENCES shop_users (id)      -- V16
 );
 
 CREATE INDEX idx_customer_subscriptions_customer_id ON customer_subscriptions (customer_id);
+CREATE INDEX idx_customer_subscriptions_checkout_id ON customer_subscriptions (checkout_id);
 
 -- 이월 없음 — 리필 시점이 되면 remaining_*을 그냥 덮어씀(누적 안 함, allow_rollover면 예외).
 -- 별도 배치 없이 조회/사용 시점 지연 계산(CustomerSubscriptionItem.refillIfDue)
@@ -263,6 +292,20 @@ CREATE TABLE customer_subscription_items (
 );
 
 CREATE INDEX idx_customer_subscription_items_subscription_id ON customer_subscription_items (customer_subscription_id);
+
+-- 구독 환불 내역(booking_refunds와 같은 모양)
+CREATE TABLE subscription_refunds (
+    id                        UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_subscription_id  UUID NOT NULL REFERENCES customer_subscriptions (id) ON DELETE CASCADE,
+    method                    VARCHAR(20) NOT NULL CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),
+    amount                    INTEGER NOT NULL CHECK (amount > 0),
+    refunded_by_shop_user_id  UUID REFERENCES shop_users (id),
+    note                      TEXT,
+    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_subscription_refunds_customer_subscription_id ON subscription_refunds (customer_subscription_id);
 
 -- ================================================================
 -- Booking Group (그룹 예약, V18~) — 한 방문(1개 이상의 예약 묶음). 금액 필드는 없음(식별자 역할만) —
@@ -366,6 +409,8 @@ CREATE TABLE bookings (
     receipt_number             VARCHAR(20),                             -- V22
     booking_number             VARCHAR(20),                             -- V23
     consultation_id            UUID REFERENCES consultations (id),      -- V26
+    -- 수납 처리(CheckoutPage) 한 번에 묶인 이종 구매를 수납 이력에서 한 행으로 보여주기 위한 태그
+    checkout_id                UUID,
     created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_bookings_time CHECK (starts_at < ends_at)
@@ -374,6 +419,7 @@ CREATE TABLE bookings (
 CREATE INDEX idx_bookings_shop_starts ON bookings (shop_id, starts_at);
 CREATE INDEX idx_bookings_customer_id ON bookings (customer_id);
 CREATE INDEX idx_bookings_consultation_id ON bookings (consultation_id);
+CREATE INDEX idx_bookings_checkout_id ON bookings (checkout_id);
 -- 담당자 시간대 겹침 조회용 (취소/노쇼 제외 부분 인덱스)
 CREATE INDEX idx_bookings_staff_overlap
     ON bookings (shop_user_id, starts_at, ends_at)
@@ -441,18 +487,20 @@ CREATE TABLE booking_refunds (
 CREATE INDEX idx_booking_refunds_booking_id ON booking_refunds (booking_id);
 
 -- ================================================================
--- Booking Photos (시술 전/후 사진, V28) — S3엔 키만 저장, 조회 때마다 presigned URL 재발급
+-- Booking Photos (시술 전/후 사진, V28, V2 재squash에서 방문 단위로 변경) — S3엔 키만 저장,
+-- 조회 때마다 presigned URL 재발급. 예약(booking) 단위가 아니라 방문(booking_group) 단위로
+-- 묶여서, 그룹 안 서비스 하나만 지워도 방문 전체 사진은 남아있음
 -- ================================================================
 CREATE TABLE booking_photos (
     id                        UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-    booking_id                UUID        NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    booking_group_id          UUID        NOT NULL REFERENCES booking_groups (id) ON DELETE CASCADE,
     type                      VARCHAR(10) NOT NULL CHECK (type IN ('BEFORE', 'AFTER')),
     s3_key                    TEXT        NOT NULL,
     uploaded_by_shop_user_id  UUID        REFERENCES shop_users (id),
     created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_booking_photos_booking_id ON booking_photos (booking_id);
+CREATE INDEX idx_booking_photos_booking_group_id ON booking_photos (booking_group_id);
 
 -- ================================================================
 -- Credit / Membership / Subscription 적립-사용 장부 (같은 패턴 3종)
@@ -465,11 +513,14 @@ CREATE TABLE credit_transactions (
     balance_after INTEGER NOT NULL,
     method        VARCHAR(20) CHECK (method IN ('CARD', 'CASH', 'TRANSFER')),  -- V9, 수동 충전만
     note          VARCHAR(255),
+    -- 수납 처리(CheckoutPage) 한 번에 묶인 이종 구매를 수납 이력에서 한 행으로 보여주기 위한 태그
+    checkout_id   UUID,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_credit_transactions_customer_id ON credit_transactions (customer_id);
+CREATE INDEX idx_credit_transactions_checkout_id ON credit_transactions (checkout_id);
 
 CREATE TABLE membership_transactions (
     id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
