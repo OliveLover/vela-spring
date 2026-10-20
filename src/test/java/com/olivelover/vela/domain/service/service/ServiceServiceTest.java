@@ -1,0 +1,243 @@
+package com.olivelover.vela.domain.service.service;
+
+import com.olivelover.vela.domain.service.dto.CreateServiceRequest;
+import com.olivelover.vela.domain.service.dto.ServiceResponse;
+import com.olivelover.vela.domain.service.dto.UpdateServiceRequest;
+import com.olivelover.vela.domain.service.entity.Service;
+import com.olivelover.vela.domain.service.repository.ServiceRepository;
+import com.olivelover.vela.domain.shop.entity.Shop;
+import com.olivelover.vela.domain.shop.repository.ShopRepository;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
+import com.olivelover.vela.domain.user.entity.Role;
+import com.olivelover.vela.domain.user.entity.User;
+import com.olivelover.vela.global.exception.BusinessException;
+import com.olivelover.vela.global.exception.ErrorCode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+// 핵심 로직 테스트 1호 — 매장 범위(shop-scope) 검증이 이 세션 내내 반복적으로 버그 원인이었던
+// 패턴이라(다른 매장 소속 데이터에 접근 가능한지), ServiceService의 findOwnedService() 가드를
+// 가장 먼저 커버함. 실제 DB 없이 리포지토리를 전부 목(mock)으로 대체한 순수 단위 테스트.
+@ExtendWith(MockitoExtension.class)
+class ServiceServiceTest {
+
+    @Mock
+    private ServiceRepository serviceRepository;
+    @Mock
+    private ShopRepository shopRepository;
+    @Mock
+    private ShopUserRepository shopUserRepository;
+
+    private ServiceService serviceService;
+
+    private UUID shopId;
+    private UUID otherShopId;
+    private UUID actorUserId;
+    private Shop shop;
+
+    @BeforeEach
+    void setUp() {
+        serviceService = new ServiceService(serviceRepository, shopRepository, shopUserRepository);
+
+        shopId = UUID.randomUUID();
+        otherShopId = UUID.randomUUID();
+        actorUserId = UUID.randomUUID();
+
+        User owner = User.builder()
+                .email("owner@vela.test").password("x").name("사장").phone("010").role(Role.OWNER)
+                .build();
+        shop = Shop.builder().owner(owner).name("테스트샵").slug("test-shop").build();
+        ReflectionTestUtils.setField(shop, "id", shopId);
+    }
+
+    private Service serviceOf(UUID id, Shop owningShop, boolean isActive, boolean isDeleted) {
+        Service service = Service.builder()
+                .shop(owningShop).name("커트").price(20000).durationMinutes(30).createdBy(null)
+                .build();
+        ReflectionTestUtils.setField(service, "id", id);
+        ReflectionTestUtils.setField(service, "isActive", isActive);
+        ReflectionTestUtils.setField(service, "isDeleted", isDeleted);
+        return service;
+    }
+
+    @Nested
+    class CreateService {
+
+        @Test
+        void 매장과_요청값으로_서비스를_생성하고_응답한다() {
+            CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
+            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+
+            ServiceResponse response = serviceService.createService(shopId, request, actorUserId);
+
+            assertThat(response.name()).isEqualTo("커트");
+            assertThat(response.price()).isEqualTo(20000);
+            assertThat(response.durationMinutes()).isEqualTo(30);
+            assertThat(response.isActive()).isTrue();
+            verify(serviceRepository).save(any(Service.class));
+        }
+
+        @Test
+        void 매장이_없으면_SHOP_NOT_FOUND() {
+            CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> serviceService.createService(shopId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SHOP_NOT_FOUND);
+
+            verify(serviceRepository, never()).save(any());
+        }
+
+        @Test
+        void actor로_조회되는_ShopUser가_없어도_createdBy_null로_생성된다() {
+            CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
+            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+
+            ServiceResponse response = serviceService.createService(shopId, request, actorUserId);
+
+            assertThat(response.createdByName()).isNull();
+        }
+    }
+
+    @Nested
+    class ListServices {
+
+        @Test
+        void 삭제되지_않은_매장_서비스만_반환한다() {
+            Service a = serviceOf(UUID.randomUUID(), shop, true, false);
+            Service b = serviceOf(UUID.randomUUID(), shop, false, false);
+            when(serviceRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(a, b));
+
+            List<ServiceResponse> result = serviceService.listServices(shopId);
+
+            assertThat(result).hasSize(2);
+            assertThat(result).extracting(ServiceResponse::name).containsExactly("커트", "커트");
+        }
+    }
+
+    @Nested
+    class UpdateService {
+
+        @Test
+        void 정상_수정하면_변경된_값으로_응답한다() {
+            UUID serviceId = UUID.randomUUID();
+            Service existing = serviceOf(serviceId, shop, true, false);
+            UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
+            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+
+            ServiceResponse response = serviceService.updateService(shopId, serviceId, request, actorUserId);
+
+            assertThat(response.name()).isEqualTo("염색");
+            assertThat(response.price()).isEqualTo(50000);
+            assertThat(response.durationMinutes()).isEqualTo(90);
+            assertThat(response.isActive()).isFalse();
+        }
+
+        @Test
+        void 존재하지_않는_서비스면_SERVICE_NOT_FOUND() {
+            UUID serviceId = UUID.randomUUID();
+            UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, true);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> serviceService.updateService(shopId, serviceId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
+        }
+
+        @Test
+        void 다른_매장_소속_서비스면_SERVICE_NOT_FOUND로_가린다() {
+            // 다른 매장(otherShopId) 소속 서비스를, 지금 요청의 shopId로 수정하려는 시도 — 이
+            // 세션에서 반복적으로 수정했던 "actor/리소스가 요청 매장 범위 밖" 버그 패턴과 동일한 축
+            Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop").build();
+            ReflectionTestUtils.setField(otherShop, "id", otherShopId);
+            UUID serviceId = UUID.randomUUID();
+            Service foreignService = serviceOf(serviceId, otherShop, true, false);
+            UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, true);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(foreignService));
+
+            assertThatThrownBy(() -> serviceService.updateService(shopId, serviceId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
+        }
+
+        @Test
+        void 이미_삭제된_서비스면_SERVICE_NOT_FOUND() {
+            UUID serviceId = UUID.randomUUID();
+            Service deleted = serviceOf(serviceId, shop, false, true);
+            UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, true);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(deleted));
+
+            assertThatThrownBy(() -> serviceService.updateService(shopId, serviceId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    class DeleteService {
+
+        @Test
+        void 활성_상태면_삭제를_거부한다() {
+            UUID serviceId = UUID.randomUUID();
+            Service active = serviceOf(serviceId, shop, true, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(active));
+
+            assertThatThrownBy(() -> serviceService.deleteService(shopId, serviceId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SERVICE_STILL_ACTIVE);
+
+            assertThat(active.isDeleted()).isFalse();
+        }
+
+        @Test
+        void 비활성_상태면_소프트_삭제된다() {
+            UUID serviceId = UUID.randomUUID();
+            Service inactive = serviceOf(serviceId, shop, false, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(inactive));
+
+            serviceService.deleteService(shopId, serviceId);
+
+            assertThat(inactive.isDeleted()).isTrue();
+            assertThat(inactive.isActive()).isFalse();
+        }
+
+        @Test
+        void 다른_매장_소속이면_SERVICE_NOT_FOUND로_가린다() {
+            Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop-2").build();
+            ReflectionTestUtils.setField(otherShop, "id", otherShopId);
+            UUID serviceId = UUID.randomUUID();
+            Service foreignService = serviceOf(serviceId, otherShop, false, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(foreignService));
+
+            assertThatThrownBy(() -> serviceService.deleteService(shopId, serviceId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
+        }
+    }
+}

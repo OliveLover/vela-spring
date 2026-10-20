@@ -1,0 +1,157 @@
+package com.olivelover.vela.domain.subscription.controller;
+
+import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemResponse;
+import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionOverviewResponse;
+import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionResponse;
+import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionItemRequest;
+import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionRequest;
+import com.olivelover.vela.domain.subscription.entity.CycleUnit;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
+import com.olivelover.vela.domain.subscription.service.CustomerSubscriptionService;
+import com.olivelover.vela.domain.user.entity.Role;
+import com.olivelover.vela.global.config.SecurityConfig;
+import com.olivelover.vela.global.security.CustomUserDetails;
+import com.olivelover.vela.global.security.JwtProvider;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// 핵심 로직 테스트 11호 — 이번 요청 범위인 GET /subscriptions(listAll, 전 role),
+// PATCH /subscriptions/{id}(updateExpiry)·PATCH /subscriptions/items/{id}(adjustItemRemaining,
+// 둘 다 OWNER/MANAGER만)만 고정. POST .../refund, GET .../refunds는 범위 밖(요청에 없음).
+@WebMvcTest(CustomerSubscriptionController.class)
+@Import(SecurityConfig.class)
+class CustomerSubscriptionControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private ObjectMapper objectMapper;
+    @MockitoBean
+    private CustomerSubscriptionService customerSubscriptionService;
+    @MockitoBean
+    private JwtProvider jwtProvider;
+
+    private final UUID shopId = UUID.randomUUID();
+    private final UUID userId = UUID.randomUUID();
+
+    private RequestPostProcessor as(Role role) {
+        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+    }
+
+    private CustomerSubscriptionOverviewResponse sampleOverviewResponse() {
+        return new CustomerSubscriptionOverviewResponse(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "고객", "010-0000-0000",
+                "포인트구독", null, null, SubscriptionItemType.AMOUNT, null, 10000, CycleUnit.MONTH,
+                false, null, null, 8000, OffsetDateTime.now().plusMonths(1),
+                30000, "CARD", OffsetDateTime.now(), OffsetDateTime.now().plusMonths(1), false,
+                "사장", null, false, null
+        );
+    }
+
+    private CustomerSubscriptionResponse sampleSubscriptionResponse() {
+        return new CustomerSubscriptionResponse(
+                UUID.randomUUID(), "포인트구독", 30000, "CARD",
+                OffsetDateTime.now(), OffsetDateTime.now().plusMonths(3), false,
+                List.of(), null, false, null
+        );
+    }
+
+    private CustomerSubscriptionItemResponse sampleItemResponse() {
+        return new CustomerSubscriptionItemResponse(
+                UUID.randomUUID(), null, "포인트", SubscriptionItemType.AMOUNT,
+                null, 10000, CycleUnit.MONTH, false, null, null, 8000, OffsetDateTime.now().plusMonths(1)
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void 매장_전체_조회는_모든_role이_허용된다(Role role) throws Exception {
+        when(customerSubscriptionService.listAllForShop(shopId)).thenReturn(List.of(sampleOverviewResponse()));
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/subscriptions").with(as(role)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+    }
+
+    @Test
+    void 유효기간_조정은_STAFF를_거부한다() throws Exception {
+        UpdateCustomerSubscriptionRequest request = new UpdateCustomerSubscriptionRequest(OffsetDateTime.now().plusMonths(1));
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/subscriptions/" + UUID.randomUUID())
+                        .with(as(Role.STAFF))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
+    void 유효기간_조정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
+        when(customerSubscriptionService.updateExpiry(eq(shopId), any(), any(), eq(userId))).thenReturn(sampleSubscriptionResponse());
+        UpdateCustomerSubscriptionRequest request = new UpdateCustomerSubscriptionRequest(OffsetDateTime.now().plusMonths(1));
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/subscriptions/" + UUID.randomUUID())
+                        .with(as(role))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 유효기간이_비어있으면_400() throws Exception {
+        String body = "{}";
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/subscriptions/" + UUID.randomUUID())
+                        .with(as(Role.OWNER))
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    void 항목_조정은_STAFF를_거부한다() throws Exception {
+        UpdateCustomerSubscriptionItemRequest request = new UpdateCustomerSubscriptionItemRequest(5000);
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/subscriptions/items/" + UUID.randomUUID())
+                        .with(as(Role.STAFF))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
+    void 항목_조정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
+        when(customerSubscriptionService.adjustItemRemaining(eq(shopId), any(), any(), eq(userId))).thenReturn(sampleItemResponse());
+        UpdateCustomerSubscriptionItemRequest request = new UpdateCustomerSubscriptionItemRequest(5000);
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/subscriptions/items/" + UUID.randomUUID())
+                        .with(as(role))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+    }
+}

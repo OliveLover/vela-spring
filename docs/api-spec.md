@@ -7,7 +7,11 @@
 
 > 이 문서는 원래 Go/Gin 기준으로 설계했던 걸 Spring으로 재구성하면서 정리한 버전입니다.
 > 혼자 개발하기엔 범위가 너무 커서, 실제 구현하면서 몇 군데는 더 단순하게 바꿨습니다 (아래 각주 참고).
-> 구현 상태는 각 섹션 제목 옆에 `[구현됨]` / `[미구현]`으로 표시했습니다.
+> 구현 상태는 각 섹션 제목 옆에 `[구현됨]` / `[미구현]`으로 표시했습니다. 12장 엔드포인트
+> 전체 목록에는 테스트 코드가 작성된 엔드포인트에 `[테스트 작성됨]`도 추가로 붙입니다
+> (2026-10-20부터, 테스트 작성 진행에 맞춰 하나씩 채워나가는 중 — 아직 없는 엔드포인트가
+> 기본값). 이 태그는 "테스트 코드가 존재한다"는 뜻이지 "모든 케이스가 검증 완료됐다"는
+> 뜻이 아님 — 커버리지는 테스트 코드 자체를 봐야 정확히 앎.
 
 ---
 
@@ -2001,8 +2005,8 @@ Response `201`
 ```
 POST   /auth/signup                          public          [구현됨]
 GET    /auth/check-email                     public          [구현됨]
-POST   /auth/login                           public          [구현됨]
-POST   /auth/reissue                         public          [구현됨]
+POST   /auth/login                           public          [구현됨] [테스트 작성됨]
+POST   /auth/reissue                         public          [구현됨] [테스트 작성됨]
 POST   /auth/logout                          all             [구현됨]
 
 GET    /users/me                             all             [구현됨]
@@ -2018,75 +2022,75 @@ PATCH  /shop/settings/business                OWNER           [구현됨]
 POST   /shop/settings/business-document      OWNER           [구현됨]
 DELETE /shop/settings/business-document      OWNER           [구현됨]
 
-GET    /services                             all             [구현됨]
-POST   /services                             OWNER, MANAGER  [구현됨]
-PATCH  /services/{id}                        OWNER, MANAGER  [구현됨]
-DELETE /services/{id}                        OWNER, MANAGER  [구현됨]
+GET    /services                             all             [구현됨] [테스트 작성됨]
+POST   /services                             OWNER, MANAGER  [구현됨] [테스트 작성됨]
+PATCH  /services/{id}                        OWNER, MANAGER  [구현됨] [테스트 작성됨]
+DELETE /services/{id}                        OWNER, MANAGER  [구현됨] [테스트 작성됨]
 
-GET    /customers                            all             [구현됨]
-POST   /customers                            all             [구현됨]
-PATCH  /customers/{id}                       all             [구현됨]
-DELETE /customers/{id}                       OWNER, MANAGER  [구현됨]
-PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨]
-GET    /customers/{id}/credit-transactions   all             [구현됨]
-POST   /customers/{id}/credit                all             [구현됨]
-GET    /customers/credit-topups              OWNER, MANAGER  [구현됨]
-GET    /customers/{id}/bookings              all             [구현됨]
-GET    /customers/{id}/payment-history       all             [구현됨]
-POST   /customers/{id}/memberships           all             [구현됨]
-GET    /customers/{id}/memberships           all             [구현됨]
+GET    /customers                            all             [구현됨] [테스트 작성됨]
+POST   /customers                            all             [구현됨] [테스트 작성됨]
+PATCH  /customers/{id}                       all             [구현됨] [테스트 작성됨]
+DELETE /customers/{id}                       OWNER, MANAGER  [구현됨] [테스트 작성됨]
+PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /customers/{id}/credit-transactions   all             [구현됨] [테스트 작성됨]
+POST   /customers/{id}/credit                all             [구현됨] [테스트 작성됨]
+GET    /customers/credit-topups              OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /customers/{id}/bookings              all             [구현됨] [테스트 작성됨]
+GET    /customers/{id}/payment-history       all             [구현됨] [테스트 작성됨]
+POST   /customers/{id}/memberships           all             [구현됨] [테스트 작성됨]
+GET    /customers/{id}/memberships           all             [구현됨] [테스트 작성됨]
 GET    /customers/{id}/memberships/{id}/transactions
-                                              all             [구현됨]
-POST   /customers/{id}/subscriptions         all             [구현됨]
-GET    /customers/{id}/subscriptions         all             [구현됨]
+                                              all             [구현됨] [테스트 작성됨]
+POST   /customers/{id}/subscriptions         all             [구현됨] [테스트 작성됨]
+GET    /customers/{id}/subscriptions         all             [구현됨] [테스트 작성됨]
 GET    /customers/{id}/subscriptions/{id}/items/{id}/transactions
-                                              all             [구현됨]
+                                              all             [구현됨] [테스트 작성됨]
 
-POST   /membership-plans                     OWNER, MANAGER  [구현됨]
-GET    /membership-plans                     all             [구현됨]
-PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨]
-DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨]
-GET    /memberships                          all             [구현됨]
-PATCH  /memberships/{id}                     OWNER, MANAGER  [구현됨]
+POST   /membership-plans                     OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /membership-plans                     all             [구현됨] [테스트 작성됨]
+PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨]
+DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /memberships                          all             [구현됨] [테스트 작성됨]
+PATCH  /memberships/{id}                     OWNER, MANAGER  [구현됨] [테스트 작성됨]
 
-POST   /subscription-plans                   OWNER, MANAGER  [구현됨]
-GET    /subscription-plans                   all             [구현됨]
-PATCH  /subscription-plans/{id}              OWNER, MANAGER  [구현됨]
-DELETE /subscription-plans/{id}              OWNER, MANAGER  [구현됨]
-GET    /subscriptions                        all             [구현됨]
-PATCH  /subscriptions/{id}                   OWNER, MANAGER  [구현됨]
-PATCH  /subscriptions/items/{id}             OWNER, MANAGER  [구현됨]
+POST   /subscription-plans                   OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /subscription-plans                   all             [구현됨] [테스트 작성됨]
+PATCH  /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스트 작성됨]
+DELETE /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /subscriptions                        all             [구현됨] [테스트 작성됨]
+PATCH  /subscriptions/{id}                   OWNER, MANAGER  [구현됨] [테스트 작성됨]
+PATCH  /subscriptions/items/{id}             OWNER, MANAGER  [구현됨] [테스트 작성됨]
 
-POST   /staff                                OWNER, MANAGER  [구현됨]
-GET    /staff                                OWNER, MANAGER  [구현됨]
-GET    /staff/bookable                       all             [구현됨]
-PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨]
-DELETE /staff/{id}                           OWNER, MANAGER  [구현됨]
+POST   /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /staff/bookable                       all             [구현됨] [테스트 작성됨]
+PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨]
+DELETE /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨]
 
-GET    /bookings                             all             [구현됨]
-GET    /bookings/history                     OWNER, MANAGER  [구현됨]
-GET    /bookings/payment-history             OWNER, MANAGER, STAFF  [구현됨]
-POST   /bookings                             all             [구현됨]
-PATCH  /bookings/{id}                        all             [구현됨]
-DELETE /bookings/{id}                        all             [구현됨]
-POST   /bookings/{id}/payments               all             [구현됨]
-GET    /bookings/{id}/payments               all             [구현됨]
-POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨]
-GET    /bookings/{id}/refunds                all             [구현됨]
+GET    /bookings                             all             [구현됨] [테스트 작성됨]
+GET    /bookings/history                     OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /bookings/payment-history             OWNER, MANAGER, STAFF  [구현됨] [테스트 작성됨]
+POST   /bookings                             all             [구현됨] [테스트 작성됨]
+PATCH  /bookings/{id}                        all             [구현됨] [테스트 작성됨]
+DELETE /bookings/{id}                        all             [구현됨] [테스트 작성됨]
+POST   /bookings/{id}/payments               all             [구현됨] [테스트 작성됨]
+GET    /bookings/{id}/payments               all             [구현됨] [테스트 작성됨]
+POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /bookings/{id}/refunds                all             [구현됨] [테스트 작성됨]
 
-POST   /booking-groups                       all             [구현됨]
-POST   /booking-groups/{id}/payments         all             [구현됨]
-GET    /booking-groups/{id}/payments         all             [구현됨]
-PATCH  /booking-groups/{id}                  all             [구현됨]
-POST   /booking-groups/{id}/refund           OWNER, MANAGER  [구현됨]
-GET    /booking-groups/{id}/refunds          all             [구현됨]
-POST   /booking-groups/{id}/photos           all             [구현됨]
-DELETE /booking-groups/{id}/photos/{id}      all             [구현됨]
+POST   /booking-groups                       all             [구현됨] [테스트 작성됨]
+POST   /booking-groups/{id}/payments         all             [구현됨] [테스트 작성됨]
+GET    /booking-groups/{id}/payments         all             [구현됨] [테스트 작성됨]
+PATCH  /booking-groups/{id}                  all             [구현됨] [테스트 작성됨]
+POST   /booking-groups/{id}/refund           OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /booking-groups/{id}/refunds          all             [구현됨] [테스트 작성됨]
+POST   /booking-groups/{id}/photos           all             [구현됨] [테스트 작성됨]
+DELETE /booking-groups/{id}/photos/{id}      all             [구현됨] [테스트 작성됨]
 
-POST   /consultations                        all             [구현됨]
-GET    /consultations                        all             [구현됨]
-PATCH  /consultations/{id}                   all             [구현됨]
-DELETE /consultations/{id}                   all             [구현됨]
+POST   /consultations                        all             [구현됨] [테스트 작성됨]
+GET    /consultations                        all             [구현됨] [테스트 작성됨]
+PATCH  /consultations/{id}                   all             [구현됨] [테스트 작성됨]
+DELETE /consultations/{id}                   all             [구현됨] [테스트 작성됨]
 
 GET    /dashboard                            OWNER, MANAGER  [구현됨]
 GET    /dashboard/staff                      STAFF           [구현됨]
@@ -2096,6 +2100,22 @@ GET    /dashboard/staff                      STAFF           [구현됨]
 새 엔드포인트를 추가/삭제할 때마다 위 목록과 이 줄만 같이 고치면 됨. 아래 날짜별 기록은 그 시점의
 변경 내역(델타)일 뿐이고 각자 누적 총계를 다시 안 적음 — 과거엔 여기저기서 총계를 따로 적다가
 서로 어긋나는 문제가 있었음, 2026-10-14 정리)
+
+**테스트 작성됨 62 / 78.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
+목록과 이 줄만 같이 고치면 됨. 구현 총계와 마찬가지로 이 줄이 유일한 기준. 2026-10-20:
+`GET`/`POST`/`PATCH /services`/`DELETE /services/{id}` 4개로 시작해서, `POST`/
+`GET /customers/{id}/subscriptions` + `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`
+3개, `POST`/`GET`/`PATCH /membership-plans`/`DELETE /membership-plans/{id}` +
+`GET /memberships`/`PATCH /memberships/{id}` 6개, `POST`/`GET`/`PATCH /subscription-plans`/
+`DELETE /subscription-plans/{id}` + `GET /subscriptions`/`PATCH /subscriptions/{id}`/
+`PATCH /subscriptions/items/{id}` 7개 추가. 각각
+`domain/service/service/ServiceServiceTest`+`domain/service/controller/ServiceControllerTest`,
+`domain/subscription/service/CustomerSubscriptionServiceTest`+
+`domain/customer/controller/CustomerControllerTest`,
+`domain/membership/service/{MembershipPlanServiceTest,CustomerMembershipServiceTest}`+
+`domain/membership/controller/{MembershipPlanControllerTest,CustomerMembershipControllerTest}`,
+`domain/subscription/service/{SubscriptionPlanServiceTest,CustomerSubscriptionServiceTest}`+
+`domain/subscription/controller/{SubscriptionPlanControllerTest,CustomerSubscriptionControllerTest}` 참고)
 
 (Service/Customer/Staff CRUD, `/staff/bookable`, Booking 생성·조회·수정·삭제·결제등록이 이번에 추가됨.
 Staff는 완전삭제용 `DELETE`가 새로 생겼고, Customer는 페이지네이션·이력조회·영업시간 연동이 아직 빠짐.
@@ -2283,3 +2303,118 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 있었는데 이 문서에 반영된 적이 없던 걸 발견해서 같이 문서화, 4장 참고)도 처음으로 목록에
 추가됨. 신규 엔드포인트 +1(`GET /dashboard/staff`) + 기존 구현분 문서화 +1
 (`GET /customers/credit-topups`) = **구현 78 / 미구현 0, 총 78개**(4장·6장·8장·12장 참고).
+
+2026-10-20: **테스트 코드 작성 시작, 12장 목록에 `[테스트 작성됨]` 태그 신설.** 그동안 구현 검증은
+전부 손으로 짠 Node 스크립트로 실제 API를 호출해보는 방식뿐이었고, 회귀를 자동으로 잡아주는
+테스트 코드는 하나도 없었음(`VelaApplicationTests`의 컨텍스트 로딩 스모크테스트가 유일) —
+이제 핵심 로직부터 하나씩 JUnit 테스트로 채워나가기로 함. 첫 대상은 Service 도메인
+(`GET`/`POST`/`PATCH`/`DELETE /services`, 5장) — `ServiceServiceTest`(단위, 리포지토리 전부
+mock — 매장 범위를 벗어난 리소스 접근을 막는 가드처럼 이 세션에서 반복됐던 버그 패턴을
+회귀 테스트로 고정) + `ServiceControllerTest`(`@WebMvcTest` + 실제 `SecurityConfig` import —
+role별 `@PreAuthorize` 허용/거부를 엔드포인트 단위로 고정). 엔드포인트 신규/삭제 없음(+0,
+기존 4개에 태그만 추가) — **테스트 작성됨 4 / 78**(12장 참고). 이후 세션에서 도메인별로 이어서
+채워나갈 예정(다음 후보: `BookingService.processPayment`/`processGroupPayment`,
+`AuthService.login`/`reissue`의 멀티샵 매장 해석 로직).
+
+2026-10-20: **구독(Subscription) 도메인 테스트 추가** — `POST`/`GET /customers/{id}/subscriptions`
++ `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`(4장) 3개. 단위 테스트
+`CustomerSubscriptionServiceTest`는 구매 시 결제 합계 검증(상품가와 다르면 거부)·상품/고객
+소유권 가드에 더해, **조회 시점에 지난 주기를 지연 계산으로 채워 넣는 리필 로직**
+(`refillIfDue`, 스케줄러 없이 조회/사용 때마다 계산하는 비자명한 구조라 핵심 로직으로 판단)과
+거래 항목이 실제로 그 구독 소속인지 가리는 가드까지 커버. 컨트롤러 테스트
+`CustomerControllerTest`는 이 3개 엔드포인트 전부 OWNER/MANAGER/STAFF 전 role 허용(거부할
+role이 없어 ServiceControllerTest와 달리 403 케이스 없음) + 유효성 검증만 고정. 엔드포인트
+신규/삭제 없음(+0, 기존 3개에 태그만 추가) — **테스트 작성됨 7 / 78**(12장 참고).
+
+2026-10-20: **회원권(Membership) 도메인 테스트 추가** — `POST`/`GET`/`PATCH /membership-plans`/
+`DELETE /membership-plans/{id}`(9장 상품 CRUD) + `GET /memberships`/`PATCH /memberships/{id}`
+(매장 전체 현황·조정) 6개. 상품 CRUD는 ServiceService/ServiceController와 거의 같은 모양이지만
+`MembershipPlanServiceTest`에 **금액형/횟수형 2갈래 입력 검증**(횟수형은 서비스+충전횟수
+필수·충전금액 금지, 금액형은 반대 — `resolveService`+`validateGrantedValues`의 모든 교차
+조합)을 추가로 고정. `CustomerMembershipServiceTest`는 이번 요청 범위인 `listAllForShop`/
+`adjust`만 다루고(구매/환불/거래내역 조회는 이 요청에 없어 범위 밖 — 필요해지면 다음에),
+**잔여값이 실제로 바뀔 때만 장부에 남기는 조건**(델타 0/null/양수 케이스 구분)을 핵심으로
+검증. 엔드포인트 신규/삭제 없음(+0, 기존 6개에 태그만 추가) — **테스트 작성됨 13 / 78**
+(12장 참고).
+
+2026-10-20: **정기구독(Subscription) 도메인 테스트 추가** — `POST`/`GET`/`PATCH /subscription-plans`/
+`DELETE /subscription-plans/{id}`(10장 상품 CRUD) + `GET /subscriptions`/`PATCH /subscriptions/{id}`/
+`PATCH /subscriptions/items/{id}`(매장 전체 현황·유효기간 조정·항목별 잔여값 조정) 7개.
+`SubscriptionPlanServiceTest`는 회원권 상품보다 한 축 더 복잡한 입력 검증(금액형/횟수형 +
+이월 허용 여부 교차)을 전부 고정. `updateExpiry`/`adjustItemRemaining` 테스트는 기존
+`CustomerSubscriptionServiceTest`(구매/목록/거래내역 테스트가 이미 있던 파일)에 새
+`@Nested` 클래스로 추가 — 같은 서비스 클래스라 파일을 새로 안 만듦. `CustomerSubscriptionOverviewResponse.from()`이
+`BaseTimeEntity`의 `updatedAt`을 비교하는데(`resolveLatestUpdatedByName`), 실제 저장을
+안 거치는 단위 테스트에선 이 값이 기본적으로 `null`이라 `.isAfter()` 호출 시 NPE가 나는 걸
+발견해서 `ReflectionTestUtils`로 직접 채워 피함(`BaseTimeEntity`를 쓰는 다른 엔티티 조회
+테스트에서도 같은 함정이 있을 수 있으니 주의). 엔드포인트 신규/삭제 없음(+0, 기존 7개에
+태그만 추가) — **테스트 작성됨 20 / 78**(12장 참고). 핵심 도메인(예약/회원권/구독) CRUD+현황
+조회 레이어는 이것으로 한 바퀴 돔 — 다음은 `BookingService.processPayment`/
+`processGroupPayment`(워터폴 분배 로직), `AuthService.login`/`reissue`(멀티샵 매장 해석)
+같은 더 복잡한 핵심 로직으로 넘어갈 예정.
+
+2026-10-20: **고객(Customer) 도메인 테스트 추가** — `GET`/`POST /customers`, `PATCH
+/customers/{id}`, `DELETE /customers/{id}`, `PATCH /customers/{id}/blacklist`, `GET
+/customers/{id}/credit-transactions`, `POST /customers/{id}/credit`, `GET
+/customers/credit-topups`(4장), `GET /customers/{id}/bookings`, `GET
+/customers/{id}/payment-history`(6장), `POST`/`GET /customers/{id}/memberships`, `GET
+/customers/{id}/memberships/{id}/transactions`(9장) 13개. 신규 `CustomerServiceTest`는
+`CustomerService`의 8개 메서드 전부(목록/생성/수정/삭제/블랙리스트 등록·해제/크레딧 조회·충전/매장
+전체 충전내역)를 다루고, `CreditTransactionResponse`/`CreditTransactionOverviewResponse`가 둘 다
+`BaseTimeEntity.createdAt`에 `atZoneSameInstant`를 호출해서 실제 저장을 안 거치는 단위 테스트에서
+NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` 함정과 같은 패턴). 신규
+`BookingServiceTest`는 이번 요청 범위인 `listBookingsByCustomer`/`listPaymentHistoryForCustomer`
+2개만 다룸(`BookingService`는 의존성이 20개나 되는 1400줄짜리 클래스라 `@InjectMocks`로 생성자
+자동 와이어링을 써서 수동 생성자 호출 보일러플레이트를 피함 — `processPayment`/
+`processGroupPayment` 같은 결제 핵심 로직은 이번 범위 밖, 다음 후보로 남겨둠). `purchase`/
+`listMemberships`/`listTransactions` 테스트는 기존 `CustomerMembershipServiceTest`(이전 배치에서
+`listAllForShop`/`adjust`만 다루던 파일)에 새 `@Nested` 클래스로 추가 — 같은 서비스 클래스라 파일을
+새로 안 만듦. 컨트롤러 테스트는 13개 전부 기존 `CustomerControllerTest`(구독 3개를 이미 다루던
+파일)에 추가 — "all" 허용 엔드포인트는 role 전체 허용만, OWNER/MANAGER 전용 3개(`DELETE
+/customers/{id}`, `PATCH /customers/{id}/blacklist`, `GET /customers/credit-topups`)는 STAFF
+403까지 고정. 엔드포인트 신규/삭제 없음(+0, 기존 13개에 태그만 추가) — **테스트 작성됨 33 / 78**
+(12장 참고).
+
+2026-10-20: **Staff 도메인 테스트 추가** — `POST`/`GET /staff`, `GET /staff/bookable`, `PATCH`/
+`DELETE /staff/{id}`(8장) 5개. 신규 `StaffServiceTest`는 `createStaff()`의 "이메일이 이미
+존재하면 이 매장 소속 여부만 확인하고 없으면 신규 `User`를 만든다"는 멀티샵 계정 재사용 분기(이번
+세션 초반에 고친 버그의 회귀 테스트)와, `deleteStaff()`의 "활성 상태면 삭제 못 한다"는 가드를
+핵심으로 짚음. 컨트롤러 테스트 `StaffControllerTest`는 생성/목록/수정/삭제 4개는 OWNER/MANAGER만
+허용(STAFF 403)이고 `GET /staff/bookable`만 예약 담당자 선택용이라 STAFF까지 전부 허용 — 이 권한
+차이를 고정. 엔드포인트 신규/삭제 없음(+0, 기존 5개에 태그만 추가) — **테스트 작성됨 38 / 78**
+(12장 참고).
+
+2026-10-20: **Booking·Booking-groups·Consultation 도메인 테스트 추가** — 예약(10개, 6장)·그룹
+예약(8개, 6-1장)·상담(4개, 6-3장) 총 22개, 이번 세션 최대 규모 배치. `BookingServiceTest`(이전
+배치에서 `listBookingsByCustomer`/`listPaymentHistoryForCustomer` 2개만 다루던 파일)에
+`CreateBooking`/`ListBookings`/`ListAllForShop`/`ListPaymentHistoryForShop`/`UpdateBooking`/
+`DeleteBooking`/`ProcessPayment`/`ListPayments`/`RefundBooking`/`ListRefunds`/
+`CreateBookingGroup`/`ProcessGroupPayment`/`ListGroupPayments`/`UpdateGroupNote`/
+`RefundBookingGroup`/`ListGroupRefunds` 16개 `@Nested` 클래스를 새로 추가(83개 테스트) — 같은
+`BookingService` 클래스(생성자 의존성 20개)라 파일을 안 나눔. `listPaymentHistoryForShop`의
+"그룹에 예약이 실제로 2개 이상 묶여있을 때만 한 줄로 합친다"는 조건(1개짜리 그룹은 단건 결제
+경로를 탔으므로 그대로 개별 행)을 핵심 로직으로 짚어 3가지 분기를 모두 고정. `processPayment`/
+`processGroupPayment`의 회원권/구독/크레딧 워터풀 분배는 모든 금액 조합을 다 테스트하지 않고
+대표 시나리오(완납·초과결제·선결제 사용·회원권/구독 차감 각 1회, 그룹은 카드 한 줄로 전체 결제 +
+전체 삭제)만 고정 — 세부 입력 검증은 이미 `MembershipPlanServiceTest`/`SubscriptionPlanServiceTest`가
+커버하고 있어 범위 밖으로 둠. 신규 `BookingPhotoServiceTest`(별도 컴포넌트라 파일 분리, 8개) —
+사진이 예약이 아니라 그룹(방문) 단위로 저장되는 것(2026-10-14 변경)과 S3Client 반환값을 서비스가
+안 써서 스텁 없이도 테스트되는 것을 확인. 신규 `ConsultationServiceTest`(19개)는 `checkOverlap()`의
+"자기 테이블(상담) 2개 + Booking 테이블 교차검사 2개, 총 4번" 겹침 로직을 담당자/고객 축 각각
+독립적으로(`shopUserId=null`로 담당자 체크를 건너뛰게 만들어 불필요한 stub 없이) 고정. 컨트롤러
+테스트는 신규 `BookingControllerTest`(31개)·`BookingGroupControllerTest`(26개, 멀티파트 사진
+업로드/삭제 포함)·`ConsultationControllerTest`(14개) 3개 파일 — 환불(단건/그룹)만 OWNER/MANAGER,
+나머지는 전부 OWNER/MANAGER/STAFF 허용이라는 권한 매트릭스를 그대로 고정. 엔드포인트 신규/삭제
+없음(+0, 기존 22개에 태그만 추가) — **테스트 작성됨 60 / 78**(12장 참고).
+
+2026-10-20: **인증(Auth) 도메인 테스트 추가** — `POST /auth/login`·`POST /auth/reissue`(1장) 2개.
+나머지 auth 엔드포인트(`signup`/`check-email`/`logout`)와 `users/me`·`shop/settings`·`dashboard`
+(18개)는 단순 CRUD/조회라 리스크가 낮다고 판단해 범위 밖으로 남김 — 이 둘만 멀티샵 지원 작업 때
+직접 고친 적 있는 핵심 로직이라 추가. 신규 `AuthServiceTest`(17개)는 `login()`의 "OWNER는 소유
+매장으로 바로, 직원은 매장 코드(slug)로 매장을 먼저 정하고 그 매장에서의 role(유저 전역 role이
+아님)을 토큰에 싣는다"는 멀티샵 분기와, `reissue()`의 "로그인 시점에 저장해둔 매장을 그대로
+재사용하고(추측 안 함) 재사용 탐지 시 그 유저의 모든 세션을 무효화한다"는 토큰 로테이션 로직을
+핵심으로 짚음. 신규 `AuthControllerTest`(5개)는 이 2개 엔드포인트가 `SecurityConfig`에서
+`permitAll`이라 인증 없이 호출되는 것과 `@Valid` 검증만 고정(멀티샵 role 분기 등 실제 로직은
+`AuthServiceTest`가 이미 커버). 엔드포인트 신규/삭제 없음(+0, 기존 2개에 태그만 추가) —
+**테스트 작성됨 62 / 78**(12장 참고).
