@@ -160,6 +160,39 @@ class AuthServiceTest {
         }
 
         @Test
+        void 같은_유저가_여러_매장에_소속돼도_매장코드로_정확한_매장을_고른다() {
+            // findByUserIdAndShopId가 유저만으로는 모호해서 매장까지 같이 좁혀야 하는 핵심 이유 —
+            // 알바처럼 한 사람이 여러 매장에서 동시에 일하면 User는 하나인데 ShopUser 행은 매장마다
+            // 따로 있고, 매장마다 role도 다를 수 있음. 매장코드(slug)로 고른 매장이 바뀌면 그
+            // 매장에 해당하는 ShopUser/role만 쓰이고 다른 매장 것과 섞이지 않아야 함
+            UUID userId = UUID.randomUUID();
+            User staff = userOf(userId, "multi@vela.test", Role.STAFF);
+
+            UUID otherShopId = UUID.randomUUID();
+            User otherOwner = User.builder().email("other-owner@vela.test").password("x").name("사장2").phone("010").role(Role.OWNER).build();
+            Shop otherShop = Shop.builder().owner(otherOwner).name("다른샵").slug("shop-b").build();
+            ReflectionTestUtils.setField(otherShop, "id", otherShopId);
+
+            ShopUser shopUserInFirstShop = shopUserOf(UUID.randomUUID(), shop, staff, Role.STAFF);
+            ShopUser shopUserInOtherShop = shopUserOf(UUID.randomUUID(), otherShop, staff, Role.MANAGER);
+
+            when(userRepository.findByEmail("multi@vela.test")).thenReturn(Optional.of(staff));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+            when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
+            when(shopRepository.findBySlug("shop-b")).thenReturn(Optional.of(otherShop));
+            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(shopUserInFirstShop));
+            when(shopUserRepository.findByUserIdAndShopId(userId, otherShopId)).thenReturn(Optional.of(shopUserInOtherShop));
+
+            LoginResponse responseA = authService.login(new LoginRequest("multi@vela.test", "password1234", "test-shop"));
+            LoginResponse responseB = authService.login(new LoginRequest("multi@vela.test", "password1234", "shop-b"));
+
+            assertThat(responseA.shopId()).isEqualTo(shopId);
+            assertThat(responseA.role()).isEqualTo(Role.STAFF);
+            assertThat(responseB.shopId()).isEqualTo(otherShopId);
+            assertThat(responseB.role()).isEqualTo(Role.MANAGER);
+        }
+
+        @Test
         void 직원이_매장코드_없이_로그인하면_LOGIN_FAILED() {
             User staff = userOf(UUID.randomUUID(), "staff@vela.test", Role.STAFF);
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", null);

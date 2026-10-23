@@ -1,0 +1,2114 @@
+# 시퀀스 다이어그램
+
+`docs/api-spec.md`에 정리된 엔드포인트 중 핵심 흐름(분기가 있거나 여러 컴포넌트를 거치는 것)을
+[Mermaid](https://mermaid.js.org/) 시퀀스 다이어그램으로 그립니다. GitHub가 \`\`\`mermaid 코드
+블록을 그대로 렌더링하므로 별도 뷰어 없이 저장소에서 바로 보입니다.
+
+`docs/api-spec.md` 12장 목록의 엔드포인트를 전부 다룹니다(2026-10-23, Auth부터 시작해서 전체
+도메인으로 확장). 단순 CRUD는 다른 엔드포인트와 한 다이어그램에 묶어서 짧게, 역할 분기·멀티샵
+해석·토큰 로테이션·결제 워터풀 분배처럼 그림으로 보는 게 글보다 이해가 빠른 흐름은 "주목할 점"
+설명을 덧붙여 자세히 그립니다. 다이어그램은 실제 `*Service` 코드를 그대로 옮긴 것이고(코드
+읽고 역산한 것이라 혹시 코드가 먼저 바뀌면 다이어그램이 뒤따라가지 못할 수 있음 — 신뢰 전에
+실제 코드와 한 번 대조해보는 걸 추천), 각 흐름을 검증하는 테스트는 `docs/test-scenarios.md`를
+참고하세요.
+
+---
+
+## 1. Auth
+
+### `POST /auth/signup`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AuthController
+    participant S as AuthService
+    participant UserRepo as UserRepository
+    participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant Jwt as JwtProvider
+    participant RTRepo as RefreshTokenRepository
+
+    C->>Ctrl: POST /auth/signup {email, password, name, phone, shopName}
+    Ctrl->>S: signup(request)
+    S->>UserRepo: existsByEmail(email)
+    alt 이미 가입된 이메일
+        UserRepo-->>S: true
+        S-->>Ctrl: EMAIL_DUPLICATED (409)
+        Ctrl-->>C: 409
+    else 신규 이메일
+        UserRepo-->>S: false
+        S->>S: User.builder()<br/>role=OWNER, 비밀번호 암호화
+        S->>UserRepo: save(user)
+        loop 중복 안 날 때까지
+            S->>ShopRepo: existsBySlug(랜덤 slug)
+        end
+        S->>ShopRepo: save(shop)
+        S->>ShopUserRepo: save(ownerShopUser)<br/>role=OWNER (사장님도 예약 담당자로 배정 가능하게)
+        S->>Jwt: createAccessToken(userId, shopId, OWNER)
+        S->>Jwt: createRefreshToken(userId)
+        S->>RTRepo: save(refreshToken)
+        S-->>Ctrl: SignupResponse
+        Ctrl-->>C: 201 + accessToken/refreshToken
+    end
+```
+
+**주목할 점**: 가입 = 유저 1명 + 매장 1개 + 그 매장의 OWNER용 `ShopUser` 1개가 한 트랜잭션에서
+같이 만들어짐. `ShopUser`를 OWNER도 만들어두는 이유는 "직원 관리 목록"에선 role=OWNER를 필터링해서
+숨기면서도, 예약 담당자 선택 드롭다운(`/staff/bookable`)에는 사장님도 뜨게 하기 위함.
+
+### `GET /auth/check-email`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AuthController
+    participant S as AuthService
+    participant UserRepo as UserRepository
+
+    C->>Ctrl: GET /auth/check-email?email=...
+    Ctrl->>S: checkEmail(email)
+    S->>UserRepo: existsByEmail(email)
+    UserRepo-->>S: boolean
+    S-->>Ctrl: CheckEmailResponse(exists)
+    Ctrl-->>C: 200
+```
+
+### `POST /auth/login`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AuthController
+    participant S as AuthService
+    participant UserRepo as UserRepository
+    participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant Jwt as JwtProvider
+    participant RTRepo as RefreshTokenRepository
+
+    C->>Ctrl: POST /auth/login {email, password, shopSlug?}
+    Ctrl->>S: login(request)
+    S->>UserRepo: findByEmail(email)
+    alt 이메일 없음
+        UserRepo-->>S: empty
+        S-->>C: LOGIN_FAILED (401)
+    else 이메일 있음
+        UserRepo-->>S: user
+        S->>S: passwordEncoder.matches(password, user.password)
+        alt 비밀번호 불일치
+            S-->>C: LOGIN_FAILED (401)
+        else 비밀번호 일치
+            alt user.role == OWNER
+                S->>ShopRepo: findByOwnerId(userId)
+                alt 소유 매장 없음
+                    ShopRepo-->>S: empty
+                    S-->>C: LOGIN_FAILED (401)
+                else
+                    ShopRepo-->>S: shop
+                    Note over S: effectiveRole = OWNER (매장 1개뿐이라 모호함 없음)
+                end
+            else user.role != OWNER (직원)
+                alt shopSlug 비어있음
+                    S-->>C: LOGIN_FAILED (401)
+                else shopSlug 있음
+                    S->>ShopRepo: findBySlug(shopSlug)
+                    alt 매장코드 존재 안 함
+                        ShopRepo-->>S: empty
+                        S-->>C: LOGIN_FAILED (401)
+                    else
+                        ShopRepo-->>S: targetShop
+                        S->>ShopUserRepo: findByUserIdAndShopId(userId, targetShop.id)
+                        Note over S,ShopUserRepo: 한 유저가 여러 매장에 소속될 수 있어서<br/>findByUserId만으로는 모호함 — 매장까지 같이 좁혀야 함
+                        alt 이 매장 소속 아님
+                            ShopUserRepo-->>S: empty
+                            S-->>C: LOGIN_FAILED (401)
+                        else 이 매장 소속
+                            ShopUserRepo-->>S: shopUser
+                            alt shopUser.isActive == false
+                                S-->>C: LOGIN_FAILED (401)
+                            else 활성 직원
+                                Note over S: effectiveRole = shopUser.role<br/>(유저 전역 role이 아니라 이 매장에서의 role)
+                            end
+                        end
+                    end
+                end
+            end
+            S->>Jwt: createAccessToken(userId, shop.id, effectiveRole)
+            S->>Jwt: createRefreshToken(userId)
+            S->>RTRepo: save(refreshToken, shop 포함)
+            S-->>Ctrl: LoginResponse(role=effectiveRole, shopId, ...)
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+**주목할 점**: OWNER는 "유저 → 소유 매장"으로 바로 거슬러 올라가지만, 직원은 매장이 모호해서
+**매장 코드(slug)로 매장을 먼저 정한 뒤 그 매장 소속인지 확인**하는 순서로 감. 토큰에 실리는
+role은 유저의 전역 role이 아니라 **그 매장에서의 role**(`ShopUser.role`) — 같은 사람이 A매장에선
+STAFF, B매장에선 MANAGER일 수 있음. 실패 사유(이메일 없음/비밀번호 틀림/매장코드 없음/소속
+아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은 맞고 비밀번호만
+틀렸다" 같은 걸 못 알아내게 하기 위함.
+
+### `POST /auth/reissue`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AuthController
+    participant S as AuthService
+    participant Jwt as JwtProvider
+    participant RTRepo as RefreshTokenRepository
+    participant ShopUserRepo as ShopUserRepository
+
+    C->>Ctrl: POST /auth/reissue {refreshToken}
+    Ctrl->>S: reissue(request)
+    S->>Jwt: validate(refreshToken)
+    alt 토큰 서명/형식 무효
+        Jwt-->>S: false
+        S-->>C: INVALID_TOKEN (401)
+    else 유효
+        Jwt-->>S: true
+        S->>RTRepo: findByToken(refreshToken)
+        alt DB에 없음
+            RTRepo-->>S: empty
+            S-->>C: INVALID_TOKEN (401)
+        else 있음
+            RTRepo-->>S: stored
+            alt stored.isRevoked == true
+                Note over S,RTRepo: 이미 로테이션되어 폐기된 토큰의 재사용 시도<br/>→ 탈취 의심
+                S->>RTRepo: revokeAllByUserId(stored.user.id)
+                Note over S: @Transactional(noRollbackFor=BusinessException)<br/>라 이 revoke는 아래 예외로 롤백되지 않음
+                S-->>C: REFRESH_TOKEN_REUSED (401)
+            else stored.isExpired == true
+                S-->>C: EXPIRED_TOKEN (401)
+            else 정상
+                Note over S: shop = stored.shop<br/>(로그인 시점에 저장해둔 매장을 그대로 재사용, 추측 안 함)
+                alt stored.shop == null
+                    S-->>C: INVALID_TOKEN (401)
+                else
+                    alt user.role == OWNER
+                        Note over S: effectiveRole = OWNER
+                    else
+                        S->>ShopUserRepo: findByUserIdAndShopId(userId, shop.id)
+                        Note over S,ShopUserRepo: 로그인 이후 이 매장에서 role이<br/>바뀌었을 수 있어 매번 다시 조회
+                        alt 더 이상 이 매장 소속 아님
+                            ShopUserRepo-->>S: empty
+                            S-->>C: INVALID_TOKEN (401)
+                        else
+                            ShopUserRepo-->>S: shopUser
+                            Note over S: effectiveRole = shopUser.role
+                        end
+                    end
+                    S->>S: stored.revoke()
+                    S->>Jwt: createAccessToken(userId, shop.id, effectiveRole)
+                    S->>Jwt: createRefreshToken(userId)
+                    S->>RTRepo: save(newRefreshToken)
+                    S-->>Ctrl: ReissueResponse(newAccessToken, newRefreshToken)
+                    Ctrl-->>C: 200
+                end
+            end
+        end
+    end
+```
+
+**주목할 점**: 리프레시 토큰은 쓸 때마다 **로테이션**(기존 토큰 revoke + 새 토큰 발급)됨. 이미
+폐기된 토큰이 다시 들어오면 "탈취됐을 가능성"으로 보고 그 유저의 **모든** 리프레시 토큰을
+무효화함(세션 전체 강제 로그아웃) — 그래서 이 revoke 호출은 바로 뒤에서 던지는
+`BusinessException`에 롤백되면 안 되고, `@Transactional(noRollbackFor = BusinessException.class)`로
+예외 처리돼 있음. 매장은 로그인 시점에 토큰에 저장해둔 걸 그대로 쓰고(재추측 안 함), role만
+`ShopUser`에서 매번 다시 조회함(그 사이 승급/강등됐을 수 있어서).
+
+### `POST /auth/logout`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Filter as JwtAuthenticationFilter
+    participant Ctrl as AuthController
+    participant S as AuthService
+    participant RTRepo as RefreshTokenRepository
+
+    C->>Filter: POST /auth/logout<br/>Authorization: Bearer {accessToken}
+    Filter->>Filter: accessToken 파싱 → userId/shopId/role 추출
+    Filter->>Filter: SecurityContext에 CustomUserDetails 세팅
+    Filter->>Ctrl: (인증된 요청으로 전달)
+    Note over Ctrl: @PreAuthorize("hasRole('OWNER') or<br/>hasRole('MANAGER') or hasRole('STAFF')")
+    Ctrl->>S: logout(principal.userId)
+    S->>RTRepo: revokeAllByUserId(userId)
+    Note over S,RTRepo: 재사용 탐지(reissue)와 같은 메서드 재사용 —<br/>"이 유저의 모든 세션을 못 쓰게 만든다"는 동작이 동일
+    S-->>Ctrl: void
+    Ctrl-->>C: 204 No Content
+```
+
+**주목할 점**: `/auth/login`·`/auth/reissue`와 달리 `/auth/logout`은 인증이 필요한 엔드포인트라
+`JwtAuthenticationFilter`가 먼저 access token을 검사하고 principal을 만들어야 컨트롤러까지
+도달함. 로그아웃 처리 자체는 재사용 탐지 때 쓰는 `revokeAllByUserId`를 그대로 재사용 — 로그아웃도
+결국 "이 유저의 모든 리프레시 토큰을 무효화한다"는 점에서 동일한 동작이기 때문.
+
+> 아래부터는 매 요청이 `JwtAuthenticationFilter`를 거쳐 인증된다는 전제라, 다이어그램에서
+> 필터 단계는 생략하고 컨트롤러부터 시작합니다(로그아웃 예시에서 이미 보여줬으므로 반복 안 함).
+
+---
+
+## 1-1. User (내 정보)
+
+### `GET /users/me`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as UserController
+    participant S as UserService
+    participant Repo as UserRepository
+    participant S3Url as S3PhotoUrlService
+
+    C->>Ctrl: GET /users/me
+    Ctrl->>S: getMe(userId)
+    S->>Repo: findById(userId)
+    Repo-->>S: user (없으면 USER_NOT_FOUND)
+    opt user.profileImageKey != null
+        S->>S3Url: presignGetUrl(key)
+    end
+    S-->>Ctrl: UserMeResponse
+    Ctrl-->>C: 200
+```
+
+### `PATCH /users/me`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as UserController
+    participant S as UserService
+    participant Repo as UserRepository
+
+    C->>Ctrl: PATCH /users/me {name, phone}
+    Ctrl->>S: updateMe(userId, request)
+    S->>Repo: findById(userId)
+    S->>S: user.changeName(name)<br/>user.updatePhone(phone)
+    S-->>Ctrl: UserMeResponse
+    Ctrl-->>C: 200
+```
+
+### `PATCH /users/me/password`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as UserController
+    participant S as UserService
+    participant Repo as UserRepository
+    participant Enc as PasswordEncoder
+
+    C->>Ctrl: PATCH /users/me/password {currentPassword, newPassword}
+    Ctrl->>S: changePassword(userId, request)
+    S->>Repo: findById(userId)
+    S->>Enc: matches(currentPassword, user.password)
+    alt 불일치
+        Enc-->>S: false
+        S-->>C: INVALID_CURRENT_PASSWORD (400)
+    else 일치
+        Enc-->>S: true
+        S->>Enc: encode(newPassword)
+        S->>S: user.changePassword(encoded)
+        S-->>Ctrl: void
+        Ctrl-->>C: 200
+    end
+```
+
+### `GET /users/me/avatar-presets`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as UserController
+    participant S as UserService
+    participant S3 as S3Client
+    participant S3Url as S3PhotoUrlService
+
+    C->>Ctrl: GET /users/me/avatar-presets
+    Ctrl->>S: listAvatarPresets()
+    S->>S3: listObjectsV2(prefix="profile-image/default/")
+    S3-->>S: 객체 목록
+    S->>S: 접두사 자체(폴더 placeholder) 제외 + 이름순 정렬
+    loop 각 객체
+        S->>S3Url: presignGetUrl(key)
+    end
+    S-->>Ctrl: List<AvatarPresetResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /users/me/avatar` & `POST /users/me/avatar`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as UserController
+    participant S as UserService
+    participant Repo as UserRepository
+    participant S3 as S3Client
+
+    alt PATCH /users/me/avatar (기본 제공 이미지 선택)
+        C->>Ctrl: {key}
+        Ctrl->>S: selectAvatarPreset(userId, key)
+        alt key가 "profile-image/default/"로 안 시작함
+            S-->>C: INVALID_INPUT (400)
+        else
+            S->>Repo: findById(userId)
+            S->>S: deleteOldCustomAvatar(user)
+            Note over S,S3: 직접 업로드했던 이전 사진(profile-image/{userId}/...)만 지움 —<br/>기본 제공 이미지는 다른 유저도 같이 참조하는 공유 자산이라 절대 안 지움
+            opt 이전 키가 내 커스텀 업로드였음
+                S->>S3: deleteObject(oldKey)
+            end
+            S->>S: user.changeProfileImage(key)
+            S-->>Ctrl: UserMeResponse
+            Ctrl-->>C: 200
+        end
+    else POST /users/me/avatar (직접 업로드, multipart)
+        C->>Ctrl: file
+        Ctrl->>S: uploadAvatar(userId, file)
+        alt contentType이 jpg/png/webp가 아님
+            S-->>C: INVALID_INPUT (400)
+        else
+            S->>Repo: findById(userId)
+            S->>S: deleteOldCustomAvatar(user) (위와 동일 가드)
+            opt 이전 키가 내 커스텀 업로드였음
+                S->>S3: deleteObject(oldKey)
+            end
+            S->>S3: putObject(새 s3Key, 파일 바이트)
+            S->>S: user.changeProfileImage(새 key)
+            S-->>Ctrl: UserMeResponse
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+**주목할 점**: 두 경로(기본 이미지 선택 / 직접 업로드)가 **같은 "이전 커스텀 사진 정리" 규칙**을
+공유함 — `deleteOldCustomAvatar`가 이전 키가 `profile-image/{userId}/`로 시작하는 내 업로드본일
+때만 S3에서 지우고, 기본 제공 이미지(`profile-image/default/...`)는 다른 유저도 쓰는 공유
+자산이라 건드리지 않음.
+
+---
+
+## 2. Shop (매장 설정)
+
+### `GET /shop/settings`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ShopController
+    participant S as ShopService
+    participant Repo as ShopRepository
+
+    C->>Ctrl: GET /shop/settings
+    Ctrl->>S: getSettings(shopId)
+    S->>Repo: findById(shopId)
+    opt businessDocumentKey 있음
+        S->>S: presignGetUrl + 확장자로 pdf/image 타입 판별
+    end
+    S-->>Ctrl: ShopSettingsResponse
+    Ctrl-->>C: 200
+```
+
+### `PATCH /shop/settings` (OWNER) / `PATCH /shop/settings/business` (OWNER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ShopController
+    participant S as ShopService
+    participant Repo as ShopRepository
+
+    alt PATCH /shop/settings
+        C->>Ctrl: {name, phone, address}
+        Ctrl->>S: updateInfo(shopId, request)
+        S->>Repo: findById(shopId)
+        S->>S: shop.updateInfo(name, phone, address)
+    else PATCH /shop/settings/business
+        C->>Ctrl: {businessRegistrationNumber, businessOwnerName, businessAddress}
+        Ctrl->>S: updateBusinessInfo(shopId, request)
+        S->>Repo: findById(shopId)
+        S->>S: shop.updateBusinessInfo(...)
+    end
+    S-->>Ctrl: ShopSettingsResponse
+    Ctrl-->>C: 200
+```
+
+### `POST /shop/settings/business-document` (OWNER, multipart) / `DELETE /shop/settings/business-document` (OWNER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ShopController
+    participant S as ShopService
+    participant Repo as ShopRepository
+    participant S3 as S3Client
+
+    alt POST (업로드)
+        C->>Ctrl: file (사업자등록증)
+        Ctrl->>S: uploadBusinessDocument(shopId, file)
+        alt contentType이 jpg/png/pdf가 아님
+            S-->>C: INVALID_INPUT (400)
+        else
+            S->>Repo: findById(shopId)
+            opt 기존 문서 있음
+                S->>S3: deleteObject(기존 key)
+            end
+            S->>S3: putObject(새 s3Key, 파일 바이트)
+            S->>S: shop.updateBusinessDocument(새 key)
+        end
+    else DELETE (삭제)
+        C->>Ctrl: (바디 없음)
+        Ctrl->>S: deleteBusinessDocument(shopId)
+        S->>Repo: findById(shopId)
+        opt 기존 문서 있음
+            S->>S3: deleteObject(기존 key)
+        end
+        S->>S: shop.updateBusinessDocument(null)
+    end
+    S-->>Ctrl: ShopSettingsResponse
+    Ctrl-->>C: 200
+```
+
+---
+
+## 3. Service
+
+### `POST /services` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ServiceController
+    participant S as ServiceService
+    participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant Repo as ServiceRepository
+
+    C->>Ctrl: POST /services {name, price, durationMinutes}
+    Ctrl->>S: createService(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>ShopUserRepo: findByUserIdAndShopId(actorUserId, shopId)
+    Note over S,ShopUserRepo: 없으면 null로 두고 진행(createdBy 기록용이라 필수 아님)
+    S->>Repo: save(Service.builder()...)
+    S-->>Ctrl: ServiceResponse
+    Ctrl-->>C: 201
+```
+
+### `GET /services` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ServiceController
+    participant S as ServiceService
+    participant Repo as ServiceRepository
+
+    C->>Ctrl: GET /services
+    Ctrl->>S: listServices(shopId)
+    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    S-->>Ctrl: List<ServiceResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /services/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ServiceController
+    participant S as ServiceService
+    participant Repo as ServiceRepository
+
+    C->>Ctrl: PATCH /services/{id} {name, price, durationMinutes, isActive}
+    Ctrl->>S: updateService(shopId, serviceId, request, actorUserId)
+    S->>Repo: findById(serviceId)
+    alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
+        S-->>C: SERVICE_NOT_FOUND (404)
+    else
+        S->>S: service.update(name, price, duration, isActive, actor)
+        S-->>Ctrl: ServiceResponse
+        Ctrl-->>C: 200
+    end
+```
+
+### `DELETE /services/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ServiceController
+    participant S as ServiceService
+    participant Repo as ServiceRepository
+
+    C->>Ctrl: DELETE /services/{id}
+    Ctrl->>S: deleteService(shopId, serviceId)
+    S->>Repo: findById(serviceId)
+    alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
+        S-->>C: SERVICE_NOT_FOUND (404)
+    else 찾음
+        alt service.isActive == true
+            S-->>C: SERVICE_STILL_ACTIVE (409)
+        else 비활성 상태
+            S->>S: service.delete() (소프트 삭제)
+            S-->>Ctrl: void
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+**주목할 점**: 하드 삭제 없음 — `isDeleted` 플래그만 세우는 소프트 삭제고, **비활성화(isActive=false)
+상태여야만 삭제 가능**. 예약 생성 시점에 `service_id`를 FK로 참조하므로, 아직 쓰이고 있을지 모르는
+"활성" 서비스를 그냥 지워버리면 과거 예약 조회가 깨질 수 있어서 이 2단계(먼저 끄기 → 그 다음
+지우기) 가드를 둔 것. `MembershipPlan`/`SubscriptionPlan`의 삭제도 완전히 같은 패턴.
+
+---
+
+## 5. Staff
+
+### `POST /staff` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant ShopRepo as ShopRepository
+    participant UserRepo as UserRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant Enc as PasswordEncoder
+
+    C->>Ctrl: POST /staff {email, password, name, phone, role}
+    Ctrl->>S: createStaff(shopId, request, actorUserId)
+    alt role == OWNER
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>ShopRepo: findById(shopId)
+        ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+        S->>UserRepo: findByEmail(email)
+        alt 이미 존재하는 유저
+            UserRepo-->>S: existingUser
+            S->>ShopUserRepo: existsByShopIdAndUserId(shopId, existingUser.id)
+            alt 이미 이 매장 소속
+                S-->>C: EMAIL_DUPLICATED (409)
+            else 다른 매장 소속이거나 무소속
+                Note over S,UserRepo: 알바처럼 여러 매장에서 일할 수 있어서<br/>기존 계정(비밀번호 그대로)을 재사용 — 요청의 비밀번호는 안 씀
+                S->>S: user = existingUser (신규 저장 안 함)
+            end
+        else 신규 이메일
+            UserRepo-->>S: empty
+            S->>Enc: encode(password)
+            S->>UserRepo: save(새 User)
+        end
+        S->>ShopUserRepo: save(ShopUser(shop, user, role, createdBy=actor))
+        S-->>Ctrl: StaffResponse
+        Ctrl-->>C: 201
+    end
+```
+
+**주목할 점**: 가장 핵심인 분기는 "이메일이 이미 존재하면 계정을 새로 안 만들고 재사용" — 한 사람이
+여러 매장에서 알바처럼 겸직할 수 있어서, `User`는 이메일당 하나만 있고 매장 소속은 `ShopUser`
+행으로 따로 관리됨. 이미 **이 매장**에 소속돼 있으면(다른 매장이 아니라) 그제서야 진짜 중복으로
+막음.
+
+### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
+
+    alt GET /staff (직원 관리 목록)
+        C->>Ctrl: GET /staff
+        Ctrl->>S: listStaff(shopId)
+        S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+        S->>S: role == OWNER인 행 제외
+        Note over S: 사장님은 "직원"이 아니므로 관리 목록에서 숨김
+    else GET /staff/bookable (예약 담당자 선택용)
+        C->>Ctrl: GET /staff/bookable
+        Ctrl->>S: listBookableStaff(shopId)
+        S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+        Note over S: OWNER도 포함 — 사장님도 직접 시술을 맡을 수 있어서
+    end
+    S-->>Ctrl: List<StaffResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /staff/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
+
+    C->>Ctrl: PATCH /staff/{id} {name, phone, role, isActive}
+    Ctrl->>S: updateStaff(shopId, shopUserId, request, actorUserId)
+    alt role == OWNER
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>Repo: findById(shopUserId)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: STAFF_NOT_FOUND (404)
+        else
+            S->>S: shopUser.changeRole(role)<br/>shopUser.user.changeName(name)<br/>shopUser.user.updatePhone(phone)
+            Note over S: role은 ShopUser에만 반영 — User의 전역 role은 안 건드림<br/>(다른 매장 소속인 같은 사람의 role까지 같이 바뀌면 안 되므로)
+            alt isActive 바뀜
+                S->>S: shopUser.activate() 또는 deactivate()
+            end
+            S-->>Ctrl: StaffResponse
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+### `DELETE /staff/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
+
+    C->>Ctrl: DELETE /staff/{id}
+    Ctrl->>S: deleteStaff(shopId, shopUserId)
+    S->>Repo: findById(shopUserId)
+    alt 없음 OR 다른 매장 소속
+        S-->>C: STAFF_NOT_FOUND (404)
+    else 찾음
+        alt shopUser.isActive == true
+            S-->>C: STAFF_STILL_ACTIVE (409)
+        else 비활성 상태
+            S->>S: shopUser.delete() (소프트 삭제)
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+---
+
+## 4. Customer
+
+### `GET /customers` / `POST /customers`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerService
+    participant Repo as CustomerRepository
+    participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
+
+    alt GET /customers
+        C->>Ctrl: GET /customers
+        Ctrl->>S: listCustomers(shopId)
+        S->>Repo: findByShopIdAndIsActiveTrue(shopId)
+    else POST /customers
+        C->>Ctrl: {name, phone, memo, birthDate, gender}
+        Ctrl->>S: createCustomer(shopId, request, actorUserId)
+        S->>Repo: existsByShopIdAndPhone(shopId, phone)
+        alt 전화번호 중복
+            S-->>C: CUSTOMER_PHONE_DUPLICATED (409)
+        else
+            S->>ShopRepo: findById(shopId)
+            S->>ShopUserRepo: findByUserIdAndShopId(actorUserId, shopId)
+            S->>Repo: save(Customer.builder()...)
+        end
+    end
+    S-->>Ctrl: CustomerResponse(List)
+    Ctrl-->>C: 200/201
+```
+
+### `PATCH /customers/{id}` / `DELETE /customers/{id}` (DELETE는 OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerService
+    participant Repo as CustomerRepository
+
+    alt PATCH (수정)
+        C->>Ctrl: {name, phone, memo, birthDate, gender}
+        Ctrl->>S: updateCustomer(shopId, customerId, request, actorUserId)
+        S->>Repo: findById(customerId)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            alt 전화번호가 바뀌었고 중복됨
+                S-->>C: CUSTOMER_PHONE_DUPLICATED (409)
+            else
+                S->>S: customer.updateProfile(...)
+            end
+        end
+    else DELETE (비활성화, 하드 삭제 아님)
+        C->>Ctrl: DELETE /customers/{id}
+        Ctrl->>S: deleteCustomer(shopId, customerId)
+        S->>Repo: findById(customerId)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>S: customer.deactivate()
+        end
+    end
+    S-->>Ctrl: CustomerResponse
+    Ctrl-->>C: 200
+```
+
+### `PATCH /customers/{id}/blacklist` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerService
+    participant Repo as CustomerRepository
+
+    C->>Ctrl: PATCH /customers/{id}/blacklist {isBlacklisted, reason}
+    Ctrl->>S: updateBlacklist(shopId, customerId, request, actorUserId)
+    S->>Repo: findById(customerId)
+    alt 없음 OR 다른 매장 소속
+        S-->>C: CUSTOMER_NOT_FOUND (404)
+    else
+        alt isBlacklisted == true
+            S->>S: customer.blacklist(reason, actor)
+        else
+            S->>S: customer.unblacklist(actor)
+        end
+        S-->>Ctrl: CustomerResponse
+        Ctrl-->>C: 200
+    end
+```
+
+### `GET /customers/{id}/credit-transactions` / `POST /customers/{id}/credit` / `GET /customers/credit-topups` (마지막은 OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerService
+    participant Repo as CustomerRepository
+    participant CTRepo as CreditTransactionRepository
+
+    alt GET .../credit-transactions
+        C->>Ctrl: GET
+        Ctrl->>S: listCreditTransactions(shopId, customerId)
+        S->>Repo: findById + 매장 소속 확인
+        S->>CTRepo: findByCustomerIdOrderByCreatedAtDesc(customerId)
+    else POST .../credit (선결제 충전)
+        C->>Ctrl: {payments: [{method, amount}, ...]}
+        Ctrl->>S: addCredit(shopId, customerId, request)
+        S->>Repo: findById + 매장 소속 확인
+        S->>S: totalAmount = sum(payments)<br/>method = 결제수단이 섞이면 null
+        S->>S: customer.adjustCredit(+totalAmount)
+        S->>CTRepo: save(note="선결제 충전")
+    else GET /customers/credit-topups (매장 전체, "선결제 충전" 수동 충전만)
+        C->>Ctrl: GET
+        Ctrl->>S: listCreditTopUpsForShop(shopId)
+        S->>CTRepo: findByCustomer_Shop_IdAndNoteOrderByCreatedAtDesc(shopId, "선결제 충전")
+        Note over S,CTRepo: note 문자열 매칭으로 "수동 충전"만 가려냄 —<br/>예약 결제 초과분이 자동으로 적립되는 크레딧(다른 note)은 여기 안 섞임
+    end
+    S-->>Ctrl: Response(List)
+    Ctrl-->>C: 200
+```
+
+### `GET /customers/{id}/bookings` / `GET /customers/{id}/payment-history`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as BookingService
+    participant CustRepo as CustomerRepository
+    participant Repo as BookingRepository
+    participant S3Url as S3PhotoUrlService
+
+    alt GET .../bookings (예약 이력 전체, 취소/노쇼 포함)
+        C->>Ctrl: GET
+        Ctrl->>S: listBookingsByCustomer(shopId, customerId)
+        S->>CustRepo: findById + 매장 소속 확인
+        S->>Repo: findByCustomerIdOrderByStartsAtDesc(customerId)
+        Note over S: BookingItem 배치 로딩 +<br/>그룹(방문) 단위로 저장된 사진을 전/후로 나눠서 묶음
+        loop 사진마다
+            S->>S3Url: presignGetUrl(s3Key)
+        end
+    else GET .../payment-history (고객별 수납 이력)
+        C->>Ctrl: GET
+        Ctrl->>S: listPaymentHistoryForCustomer(shopId, customerId)
+        S->>CustRepo: findById + 매장 소속 확인
+        S->>Repo: findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc
+        Note over S: 매장 전체 수납 이력(GET /bookings/payment-history)과<br/>완전히 같은 그룹 병합 로직 재사용 — 6장 참고
+    end
+    S-->>Ctrl: List<BookingResponse>
+    Ctrl-->>C: 200
+```
+
+### `POST /customers/{id}/memberships` / `GET /customers/{id}/memberships`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerMembershipService
+    participant CustRepo as CustomerRepository
+    participant PlanRepo as MembershipPlanRepository
+    participant Repo as CustomerMembershipRepository
+    participant TxRepo as MembershipTransactionRepository
+
+    alt POST (구매)
+        C->>Ctrl: {planId, payments: [...]}
+        Ctrl->>S: purchase(shopId, customerId, request)
+        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
+        S->>PlanRepo: findById(planId)
+        alt 상품 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
+        else
+            alt plan.isActive == false
+                S-->>C: MEMBERSHIP_PLAN_INACTIVE (409)
+            else
+                alt 결제 합계 != plan.price
+                    S-->>C: INVALID_INPUT (400)
+                else
+                    S->>S: expiresAt = validDays 있으면 now+validDays, 없으면 null(무기한)
+                    S->>Repo: save(CustomerMembership.builder()...<br/>plan 스냅샷 복사)
+                    S->>TxRepo: save(note="회원권 구매")
+                end
+            end
+        end
+    else GET (고객의 회원권 목록)
+        C->>Ctrl: GET
+        Ctrl->>S: listMemberships(shopId, customerId)
+        S->>CustRepo: findById + 매장 소속 확인
+        S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
+    end
+    S-->>Ctrl: CustomerMembershipResponse(List)
+    Ctrl-->>C: 200/201
+```
+
+### `GET /customers/{id}/memberships/{id}/transactions`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerMembershipService
+    participant Repo as CustomerMembershipRepository
+    participant TxRepo as MembershipTransactionRepository
+
+    C->>Ctrl: GET
+    Ctrl->>S: listTransactions(shopId, customerId, membershipId)
+    S->>Repo: findById(membershipId)
+    alt 없음 OR 이 고객 소속 아님 OR 다른 매장 소속
+        S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
+    else
+        S->>TxRepo: findByCustomerMembershipIdOrderByCreatedAtDesc(membershipId)
+        S-->>Ctrl: List<MembershipTransactionResponse>
+        Ctrl-->>C: 200
+    end
+```
+
+### `POST /customers/{id}/subscriptions` / `GET /customers/{id}/subscriptions`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerSubscriptionService
+    participant CustRepo as CustomerRepository
+    participant PlanRepo as SubscriptionPlanRepository
+    participant PlanItemRepo as SubscriptionPlanItemRepository
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+
+    alt POST (구매)
+        C->>Ctrl: {planId, payments: [...]}
+        Ctrl->>S: purchase(shopId, customerId, request)
+        S->>CustRepo: findById + 매장 소속 확인
+        S->>PlanRepo: findById(planId)
+        alt 상품 없음/삭제됨/다른 매장
+            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+        else
+            alt plan.isActive == false
+                S-->>C: SUBSCRIPTION_PLAN_INACTIVE (409)
+            else
+                alt 결제 합계 != plan.price
+                    S-->>C: INVALID_INPUT (400)
+                else
+                    S->>Repo: save(CustomerSubscription(expiresAt=now+durationMonths))
+                    S->>PlanItemRepo: findBySubscriptionPlanId(plan.id)
+                    loop 상품의 항목(서비스)마다
+                        S->>ItemRepo: save(CustomerSubscriptionItem 스냅샷 복사<br/>+ 첫 주기분 바로 지급)
+                        S->>TxRepo: save(note="구독 구매")
+                    end
+                end
+            end
+        end
+    else GET (고객의 구독 목록)
+        C->>Ctrl: GET
+        Ctrl->>S: listSubscriptions(shopId, customerId)
+        S->>CustRepo: findById + 매장 소속 확인
+        S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
+        S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
+        loop 항목마다
+            S->>S: item.refillIfDue(now, subscription.expiresAt)
+            opt 리필됨
+                S->>TxRepo: save(note="정기 리필")
+            end
+        end
+        Note over S: 별도 스케줄러 없이 "조회할 때마다" 지난 주기를 지연 계산으로 채움 —<br/>이 메서드는 @Transactional(readOnly=true)가 아님(리필 변경사항이 flush돼야 하므로)
+    end
+    S-->>Ctrl: CustomerSubscriptionResponse(List)
+    Ctrl-->>C: 200/201
+```
+
+**주목할 점**: `listSubscriptions`는 이름만 조회지만 실제로는 **지연 리필(lazy refill)**이라는
+쓰기 동작을 겸함 — 정기적으로 돌아가는 배치/스케줄러가 전혀 없고, 그 대신 "지금 이 구독을 누군가
+조회하거나 썼다"는 시점마다 `refillIfDue()`가 현재 시각과 마지막 리필 시점을 비교해서 몇 주기가
+지났는지 계산해 한 번에 채워 넣음. 그래서 이 메서드는 다른 단순 목록 조회들과 달리
+`@Transactional(readOnly = true)`를 못 씀 — 읽기 전용 트랜잭션이면 Hibernate가 변경 감지(dirty
+checking) 결과를 flush 안 해서 리필이 저장 안 됨.
+
+### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerController
+    participant S as CustomerSubscriptionService
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+
+    C->>Ctrl: GET
+    Ctrl->>S: listItemTransactions(shopId, customerId, subscriptionId, itemId)
+    S->>Repo: findById(subscriptionId)
+    alt 없음 OR 이 고객 소속 아님 OR 다른 매장 소속
+        S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
+    else
+        S->>ItemRepo: findById(itemId)
+        alt 없음 OR 이 구독 소속 아님
+            S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
+        else
+            S->>TxRepo: findByCustomerSubscriptionItemIdOrderByCreatedAtDesc(itemId)
+            S-->>Ctrl: List<SubscriptionTransactionResponse>
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+---
+
+## 9. Membership (회원권)
+
+### `POST /membership-plans` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as MembershipPlanController
+    participant S as MembershipPlanService
+    participant ShopRepo as ShopRepository
+    participant SvcRepo as ServiceRepository
+    participant Repo as MembershipPlanRepository
+
+    C->>Ctrl: POST /membership-plans {name, type, serviceId?, price, grantedAmount?, grantedCount?, validDays?}
+    Ctrl->>S: createPlan(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    alt type == COUNT (횟수형)
+        alt serviceId == null
+            S-->>C: INVALID_INPUT (400) "서비스를 선택해주세요"
+        else
+            S->>SvcRepo: findById(serviceId)
+            alt 없음 OR 다른 매장 소속
+                S-->>C: SERVICE_NOT_FOUND (404)
+            end
+        end
+    else type == AMOUNT (금액형)
+        alt serviceId != null
+            S-->>C: INVALID_INPUT (400) "서비스를 지정할 수 없습니다"
+        end
+    end
+    alt type == AMOUNT
+        alt grantedAmount == null
+            S-->>C: INVALID_INPUT (400)
+        else alt grantedCount != null
+            S-->>C: INVALID_INPUT (400) "충전 횟수를 입력할 수 없습니다"
+        end
+    else type == COUNT
+        alt grantedCount == null
+            S-->>C: INVALID_INPUT (400)
+        else alt grantedAmount != null
+            S-->>C: INVALID_INPUT (400) "충전 금액을 입력할 수 없습니다"
+        end
+    end
+    S->>Repo: save(MembershipPlan.builder()...)
+    S-->>Ctrl: MembershipPlanResponse
+    Ctrl-->>C: 201
+```
+
+**주목할 점**: 금액형/횟수형이 **서로 반대쪽 필드를 명시적으로 금지**함(둘 다 `INVALID_INPUT`) —
+"안 쓰면 그냥 무시" 방식이 아니라 "잘못 섞어 보내면 바로 에러"로 막아서, 저장된 데이터에 두 타입이
+섞인 반쪽짜리 상태가 생기지 않게 함. `SubscriptionPlanItem`의 항목별 검증도 같은 철학(이월
+여부까지 한 축 더 있음).
+
+### `GET /membership-plans` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as MembershipPlanController
+    participant S as MembershipPlanService
+    participant Repo as MembershipPlanRepository
+
+    C->>Ctrl: GET /membership-plans
+    Ctrl->>S: listPlans(shopId)
+    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    S-->>Ctrl: List<MembershipPlanResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as MembershipPlanController
+    participant S as MembershipPlanService
+    participant Repo as MembershipPlanRepository
+
+    alt PATCH (수정)
+        C->>Ctrl: {name, serviceId?, price, grantedAmount?, grantedCount?, validDays, isActive}
+        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
+        S->>Repo: findById(planId)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
+        else
+            Note over S: 생성 때와 같은 타입별 검증(resolveService + validateGrantedValues) 재적용
+            S->>S: plan.update(name, service, price, grantedAmount, grantedCount, validDays, isActive, actor)
+        end
+    else DELETE (소프트 삭제)
+        C->>Ctrl: DELETE
+        Ctrl->>S: deletePlan(shopId, planId)
+        S->>Repo: findById(planId)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
+        else
+            alt plan.isActive == true
+                S-->>C: MEMBERSHIP_PLAN_STILL_ACTIVE (409)
+            else
+                S->>S: plan.delete()
+            end
+        end
+    end
+    S-->>Ctrl: MembershipPlanResponse / void
+    Ctrl-->>C: 200
+```
+
+### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerMembershipController
+    participant S as CustomerMembershipService
+    participant Repo as CustomerMembershipRepository
+    participant TxRepo as MembershipTransactionRepository
+
+    alt GET /memberships (매장 전체 현황)
+        C->>Ctrl: GET
+        Ctrl->>S: listAllForShop(shopId)
+        S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
+    else PATCH /memberships/{id} (유효기간 + 잔여량 조정)
+        C->>Ctrl: {expiresAt, remainingValue?}
+        Ctrl->>S: adjust(shopId, membershipId, request, actorUserId)
+        S->>Repo: findById(membershipId)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
+        else
+            S->>S: membership.updateExpiresAt(expiresAt)
+            opt remainingValue가 옴
+                S->>S: before = membership.remainingValue<br/>membership.setRemainingValue(new)<br/>delta = new - before
+                alt delta != 0
+                    S->>TxRepo: save(note="직원 조정")
+                else delta == 0
+                    Note over S,TxRepo: 값이 실제로 안 바뀌었으면 장부에 안 남김
+                end
+            end
+        end
+    end
+    S-->>Ctrl: Response(List/단건)
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 조정이 "장부에 남을지 말지"는 **값이 실제로 바뀌었는지(delta != 0)**로만 결정됨 —
+직원이 조정 화면에서 아무 변경 없이 저장을 눌러도 `MembershipTransaction`에 0원짜리 기록이
+쌓이지 않도록 하는 가드. `SubscriptionItem.adjustItemRemaining`도 동일한 패턴.
+
+---
+
+## 10. Subscription (정기구독)
+
+### `POST /subscription-plans` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as SubscriptionPlanController
+    participant S as SubscriptionPlanService
+    participant ShopRepo as ShopRepository
+    participant SvcRepo as ServiceRepository
+    participant Repo as SubscriptionPlanRepository
+    participant ItemRepo as SubscriptionPlanItemRepository
+
+    C->>Ctrl: POST /subscription-plans {name, price, durationMonths, items: [...]}
+    Ctrl->>S: createPlan(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    S->>Repo: save(SubscriptionPlan.builder()...)
+    loop 요청의 항목(item)마다
+        alt item.type == AMOUNT (금액형, 서비스 무관)
+            alt serviceId 지정됨 OR name 없음 OR amountPerCycle 없음 OR countPerCycle 있음
+                S-->>C: INVALID_INPUT (400)
+            else
+                alt allowRollover인데 rolloverCapAmount 없음, 또는 반대
+                    S-->>C: INVALID_INPUT (400)
+                end
+            end
+        else item.type == COUNT (횟수형, 서비스 전용)
+            alt serviceId 없음 OR name 있음 OR countPerCycle 없음 OR amountPerCycle 있음 OR 이월 설정함
+                S-->>C: INVALID_INPUT (400)
+            else
+                S->>SvcRepo: findById(serviceId)
+                alt 없음 OR 다른 매장 소속
+                    S-->>C: SERVICE_NOT_FOUND (404)
+                end
+            end
+        end
+        S->>ItemRepo: save(SubscriptionPlanItem)
+    end
+    S-->>Ctrl: SubscriptionPlanResponse
+    Ctrl-->>C: 201
+```
+
+**주목할 점**: 회원권 상품보다 검증 축이 하나 더 많음 — 금액형/횟수형 구분에 **이월(rollover) 허용
+여부**까지 교차 검증함(횟수형은 이월 자체가 아예 불가능, 금액형만 "이월 허용 + 한도" 쌍으로
+설정 가능). 항목은 리스트라 **루프 안에서 항목 개수만큼 같은 검증이 반복**됨.
+
+### `GET /subscription-plans` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as SubscriptionPlanController
+    participant S as SubscriptionPlanService
+    participant Repo as SubscriptionPlanRepository
+    participant ItemRepo as SubscriptionPlanItemRepository
+
+    C->>Ctrl: GET /subscription-plans
+    Ctrl->>S: listPlans(shopId)
+    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    S->>ItemRepo: findBySubscriptionPlanIdIn(상품id들)
+    S->>S: 상품id별로 항목들을 묶어서 응답에 같이 실음
+    S-->>Ctrl: List<SubscriptionPlanResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as SubscriptionPlanController
+    participant S as SubscriptionPlanService
+    participant Repo as SubscriptionPlanRepository
+    participant ItemRepo as SubscriptionPlanItemRepository
+
+    alt PATCH (수정)
+        C->>Ctrl: {name, price, durationMonths, isActive, items: [...]}
+        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
+        S->>Repo: findById(planId)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+        else
+            S->>S: plan.update(name, price, durationMonths, isActive, actor)
+            S->>ItemRepo: deleteBySubscriptionPlanId(planId)
+            Note over S,ItemRepo: 기존 항목을 전부 지우고 요청에 온 항목으로 통째로 새로 만듦<br/>(항목별 diff/patch 없음 — 생성 때와 같은 검증을 그대로 재사용하기 위한 선택)
+            loop 새 항목마다
+                S->>ItemRepo: save(SubscriptionPlanItem) (생성 때와 동일한 검증)
+            end
+        end
+    else DELETE (소프트 삭제)
+        C->>Ctrl: DELETE
+        Ctrl->>S: deletePlan(shopId, planId)
+        S->>Repo: findById(planId)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+        else
+            alt plan.isActive == true
+                S-->>C: SUBSCRIPTION_PLAN_STILL_ACTIVE (409)
+            else
+                S->>S: plan.delete()
+            end
+        end
+    end
+    S-->>Ctrl: SubscriptionPlanResponse / void
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 수정은 항목을 하나씩 비교해서 고치지 않고 **전부 지우고 요청 내용으로 새로
+만듦**(`deleteBySubscriptionPlanId` 후 재생성) — 이미 이 상품으로 구매한 고객의
+`CustomerSubscriptionItem`은 구매 시점에 스냅샷으로 복사해둬서 상품 쪽 항목이 통째로 바뀌어도
+영향 없음.
+
+### `GET /subscriptions` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerSubscriptionController
+    participant S as CustomerSubscriptionService
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+
+    C->>Ctrl: GET /subscriptions (매장 전체 현황)
+    Ctrl->>S: listAllForShop(shopId)
+    S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
+    S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
+    loop 항목마다
+        S->>S: item.refillIfDue(now, subscription.expiresAt)
+        opt 리필됨
+            S->>TxRepo: save(note="정기 리필")
+        end
+    end
+    Note over S: 고객 상세의 listSubscriptions와 같은 지연 리필 로직 재사용(4장 참고) —<br/>구독 1개에 항목(서비스)이 여러 개면 항목 하나당 한 줄로 평탄화해서 반환
+    S-->>Ctrl: List<CustomerSubscriptionOverviewResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerSubscriptionController
+    participant S as CustomerSubscriptionService
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+
+    alt PATCH /subscriptions/{id}
+        C->>Ctrl: {expiresAt}
+        Ctrl->>S: updateExpiry(shopId, subscriptionId, request, actorUserId)
+        S->>Repo: findById(subscriptionId)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
+        else
+            S->>S: subscription.updateExpiresAt(expiresAt)
+        end
+    else PATCH /subscriptions/items/{id}
+        C->>Ctrl: {remainingValue}
+        Ctrl->>S: adjustItemRemaining(shopId, itemId, request, actorUserId)
+        S->>ItemRepo: findById(itemId)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
+        else
+            S->>S: before = item.remainingValue<br/>item.setRemainingValue(new)<br/>delta = new - before
+            alt delta != 0
+                S->>TxRepo: save(note="직원 조정")
+            end
+        end
+    end
+    S-->>Ctrl: Response
+    Ctrl-->>C: 200
+```
+
+---
+
+## 6. Booking
+
+### `POST /bookings` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant ShopRepo as ShopRepository
+    participant CustRepo as CustomerRepository
+    participant ConsultRepo as ConsultationRepository
+    participant SvcRepo as ServiceRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant BookingRepo as BookingRepository
+    participant GroupRepo as BookingGroupRepository
+    participant ItemRepo as BookingItemRepository
+
+    C->>Ctrl: POST /bookings {customerId, shopUserId?, serviceId, date, startTime, note?, consultationId?}
+    Ctrl->>S: createBooking(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    S->>CustRepo: findById(customerId) + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
+    opt consultationId 있음 (상담에서 "예약 잡기"로 생성)
+        S->>ConsultRepo: findById + 매장 소속 확인 (CONSULTATION_NOT_FOUND)
+    end
+    S->>GroupRepo: save(BookingGroup) + 예약번호 발급
+    Note over S,GroupRepo: 서비스 1개짜리(단건)도 항상 그룹 1개 하위로 생성됨 —<br/>그룹 메모/그룹 결제수단 같은 "방문 단위" 기능을 단건에도 그대로 쓰기 위함(2026-10-13)
+    S->>SvcRepo: findById(serviceId)
+    alt 없음 OR 다른 매장 소속
+        S-->>C: SERVICE_NOT_FOUND (404)
+    else
+        opt shopUserId 있음
+            S->>ShopUserRepo: findById(shopUserId)
+            alt 없음 OR 다른 매장 소속
+                S-->>C: STAFF_NOT_FOUND (404)
+            end
+            S->>BookingRepo: findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(겹침 체크)
+            alt 담당자 시간 겹침
+                S-->>C: BOOKING_TIME_CONFLICT (409)
+            end
+        end
+        S->>BookingRepo: findFirstByCustomerIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(겹침 체크)
+        alt 고객 시간 겹침
+            S-->>C: BOOKING_TIME_CONFLICT (409)
+        end
+        S->>ConsultRepo: 상담 테이블에도 담당자/고객 겹침 교차 검사
+        alt 상담과 시간 겹침
+            S-->>C: BOOKING_TIME_CONFLICT (409)
+        end
+        S->>BookingRepo: save(Booking, status=CONFIRMED)
+        S->>ItemRepo: save(BookingItem, 서비스 가격/소요시간 스냅샷)
+        S-->>Ctrl: BookingResponse
+        Ctrl-->>C: 201
+    end
+```
+
+**주목할 점**: 겹침 검사가 **3군데**(담당자 vs 예약, 고객 vs 예약, 상담 테이블과의 교차검사)를
+전부 통과해야 생성됨. "서비스 1개짜리 예약도 항상 그룹 하위에 만든다"는 2026-10-13 설계
+전환이 핵심 — 그룹을 "DB에 반드시 남는 행"이 아니라 "결제/메모를 묶는 꼬리표"로 재정의해서,
+단건과 그룹을 코드 레벨에서 분기 없이 같은 생성 경로(`createSingleBooking`)로 통일함.
+
+### `GET /bookings` (기간 조회)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+
+    C->>Ctrl: GET /bookings?from=&to=
+    Ctrl->>S: listBookings(shopId, from, to)
+    S->>Repo: findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc
+    S->>ItemRepo: findByBookingIdIn(배치 로딩, N+1 방지)
+    S-->>Ctrl: List<BookingResponse>
+    Ctrl-->>C: 200
+```
+
+### `GET /bookings/history` (OWNER, MANAGER — 매장 전체, 기간 제한 없음)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+
+    C->>Ctrl: GET /bookings/history
+    Ctrl->>S: listAllForShop(shopId)
+    S->>Repo: findByShopIdOrderByStartsAtDesc(shopId)
+    S->>ItemRepo: findByBookingIdIn(배치 로딩)
+    S-->>Ctrl: List<BookingResponse>
+    Ctrl-->>C: 200
+```
+
+### `GET /bookings/payment-history` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+    participant PayRepo as BookingPaymentRepository
+    participant GroupPayRepo as BookingGroupPaymentRepository
+
+    C->>Ctrl: GET /bookings/payment-history
+    Ctrl->>S: listPaymentHistoryForShop(shopId)
+    S->>Repo: findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc
+    S->>ItemRepo: findByBookingIdIn(배치 로딩)
+    S->>S: 같은 bookingGroupId로 묶고, 그 그룹에 **실제로 예약이 2개 이상**인 것만 분리
+    alt 그룹 크기 1 이하 (단건 결제 경로를 탄 예약)
+        S->>PayRepo: findByBookingIdInOrderByCreatedAtAsc
+        Note over S: 서비스별 개별 행 그대로 유지(BookingResponse.from)
+    else 그룹 크기 2 이상 (그룹 결제 경로를 탄 묶음)
+        S->>GroupPayRepo: findByBookingGroupIdOrderByCreatedAtAsc
+        Note over S: 서비스별로 안 쪼개고 한 줄로 합산(BookingResponse.fromGroup)
+    end
+    S->>S: 개별+그룹 섞어서 결제 처리 시각(paidAt) 최근순 재정렬
+    S-->>Ctrl: List<BookingResponse>
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: "그룹이 있다"가 기준이 아니라 **"그룹에 실제로 예약이 2개 이상 묶여있다"**가
+기준임 — 단건도 이제 항상 1개짜리 그룹을 갖지만, 그런 그룹은 결제 당시 단건 경로
+(`processPayment`)를 탔기 때문에 `booking_group_payments`가 비어있어서, 그대로 그룹 취급하면
+결제수단이 하나도 안 보이는 버그가 생김. 그래서 그룹 크기로 다시 한번 나눠서 판단함.
+
+### `PATCH /bookings/{id}` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant SvcRepo as ServiceRepository
+    participant ShopUserRepo as ShopUserRepository
+
+    C->>Ctrl: PATCH /bookings/{id} {shopUserId?, serviceId, date, startTime, status, note, totalAmount, paidAmount}
+    Ctrl->>S: updateBooking(shopId, bookingId, request, actorUserId)
+    S->>Repo: findById(bookingId) + 매장 소속 확인
+    alt 없음 OR 다른 매장
+        S-->>C: BOOKING_NOT_FOUND (404)
+    else
+        alt paymentStatus == REFUNDED
+            S-->>C: BOOKING_ALREADY_REFUNDED (409)
+        else
+            S->>SvcRepo: findById(serviceId) (SERVICE_NOT_FOUND 가능)
+            opt shopUserId 있음
+                S->>ShopUserRepo: findById + STAFF_NOT_FOUND 가능
+                S->>Repo: 담당자 겹침 체크(자기 자신 제외)
+            end
+            S->>Repo: 고객 겹침 체크(자기 자신 제외) + 상담 교차검사
+            Note over S: 셋 다 BOOKING_TIME_CONFLICT (POST와 동일 3종 겹침 검사,<br/>AndIdNot으로 자기 자신만 제외)
+            S->>S: booking.update(...) — 일정/담당자/메모/상태만 변경<br/>(회원권·구독·크레딧 차감은 안 건드림)
+            Note over S: 미수금 재계산 시 이미 적용된 차감분(creditDelta 등)까지<br/>합쳐서 판단 — 안 그러면 회원권만으로 완납된 예약이<br/>메모만 고쳐도 미수금으로 잘못 떨어짐
+        end
+    end
+    S-->>Ctrl: BookingResponse
+    Ctrl-->>C: 200
+```
+
+### `DELETE /bookings/{id}` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant GroupRepo as BookingGroupRepository
+    participant ItemRepo as BookingItemRepository
+
+    C->>Ctrl: DELETE /bookings/{id}
+    Ctrl->>S: deleteBooking(shopId, bookingId)
+    S->>Repo: findById(bookingId) + 매장 소속 확인
+    alt paymentConfirmedAt != null (결제 확인을 한 번이라도 거침)
+        S-->>C: BOOKING_PAYMENT_CONFIRMED (409)
+        Note over S,C: 결제·수납번호·회원권/구독 차감 기록이 통째로 사라지는 사고 방지 —<br/>지우려면 수납 정보에서 "결제 삭제"로 먼저 미확정 상태로 되돌려야 함
+    else 결제 확인 전
+        S->>S: 고객 취소/노쇼/방문 집계 되돌림
+        S->>ItemRepo: deleteByBookingId
+        S->>Repo: delete(booking)
+        opt 이 예약이 그룹의 마지막 예약이었음
+            S->>GroupRepo: delete(group) (고아 방지)
+        end
+        S-->>Ctrl: void
+        Ctrl-->>C: 200
+    end
+```
+
+### `POST /bookings/{id}/payments` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant PayRepo as BookingPaymentRepository
+    participant MemRepo as CustomerMembershipRepository
+    participant SubRepo as CustomerSubscriptionItemRepository
+    participant CounterRepo as ReceiptNumberCounterRepository
+
+    C->>Ctrl: POST .../payments {totalAmount, discountAmount, payments[], updatedPayments[]?, deletedPaymentIds[]?, applyCreditAmount?, useMembershipId?, useSubscriptionItemId?, resetConfirmation?}
+    Ctrl->>S: processPayment(shopId, bookingId, request, actorUserId)
+    S->>Repo: findById(bookingId) + 매장 소속 확인
+    alt paymentStatus == REFUNDED
+        S-->>C: BOOKING_ALREADY_REFUNDED (409)
+    else
+        S->>PayRepo: 저장된 결제줄 중 deletedPaymentIds 삭제, updatedPayments 수정
+        S->>PayRepo: 새 payments 라인 저장
+        S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → realPaidAmount 합계
+        Note over S: 크레딧/회원권/구독을 전부 "되돌린 뒤 재적용"(idempotent reverse-then-reapply)<br/>— 같은 예약을 여러 번 고쳐도 잔액이 안 어긋나게 함
+        S->>S: customer.adjustCredit(+이전 creditDelta) (되돌리기)
+        S->>MemRepo: 이전에 쓰던 회원권 있으면 잔여 복구
+        S->>SubRepo: 이전에 쓰던 구독 항목 있으면 잔여 복구
+        alt resetConfirmation == true (결제 삭제)
+            S->>S: booking.resetPaymentConfirmation(...) — 미확정 상태로 완전 복귀
+        else 일반 결제
+            S->>S: remainingDue = billedAmount - realPaidAmount
+            opt useMembershipId 있음
+                S->>MemRepo: findById + 소유권/서비스일치/만료/잔액 검증
+                S->>S: 금액형=min(잔액,remainingDue) 차감, 횟수형=1회로 remainingDue 전액 커버
+            end
+            opt useSubscriptionItemId 있음 (남은 remainingDue에 대해)
+                S->>SubRepo: findById + 소유권/서비스일치/만료 검증 + refillIfDue
+                S->>S: 금액형=min(잔액,남은금액) 차감, 횟수형=1회로 전액 커버
+            end
+            S->>S: excess = max(실결제-청구액, 0) → 초과분은 고객 크레딧으로 적립
+            opt applyCreditAmount 있음
+                S->>S: min(요청액, 고객 크레딧 잔액, 남은 청구액)만큼 차감
+            end
+            S->>S: booking.processPayment(... creditDelta, membershipDelta, subscriptionDelta ...)
+            opt 결제 확인을 처음 누른 순간(재수정 아님)
+                S->>CounterRepo: incrementAndGet → 수납번호 발급
+            end
+        end
+        S->>S: 고객 방문 집계 갱신 + 미수금 재계산
+    end
+    S-->>Ctrl: BookingResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 이 엔드포인트가 전체 코드베이스에서 **가장 복잡한 분기**를 가짐. 핵심 패턴은
+"이전에 썼던 회원권/구독/크레딧 반영분을 전부 되돌린 뒤(reverse), 이번 요청 기준으로 처음부터
+다시 계산(reapply)"하는 것 — 같은 예약의 결제를 여러 번 고쳐도 되돌리기+재적용의 합이 항상
+0이라 수치가 어긋나지 않음. 실결제가 청구액을 넘으면(초과결제) 그 차액은 자동으로 고객 선결제
+크레딧에 적립됨(직원이 따로 조작 안 해도 됨).
+
+### `GET /bookings/{id}/payments` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant PayRepo as BookingPaymentRepository
+
+    C->>Ctrl: GET .../payments
+    Ctrl->>S: listPayments(shopId, bookingId)
+    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>PayRepo: findByBookingIdOrderByCreatedAtAsc(bookingId)
+    S-->>Ctrl: List<PaymentLineItemResponse>
+    Ctrl-->>C: 200
+```
+
+### `POST /bookings/{id}/refund` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant PayRepo as BookingPaymentRepository
+    participant RefundRepo as BookingRefundRepository
+
+    C->>Ctrl: POST .../refund {refunds: [{method, amount}], creditRefundAmount?, note}
+    Ctrl->>S: refundBooking(shopId, bookingId, request, actorUserId)
+    S->>Repo: findById + 매장 소속 확인
+    alt 그룹에 예약이 2개 이상 묶여있음
+        S-->>C: BOOKING_GROUP_REFUND_NOT_SUPPORTED (409)
+        Note over S,C: 그룹 전체 환불은 POST /booking-groups/{id}/refund로 가야 함
+    else paymentStatus == REFUNDED
+        S-->>C: BOOKING_ALREADY_REFUNDED (409)
+    else paymentConfirmedAt == null
+        S-->>C: BOOKING_NOT_REFUNDABLE (409)
+    else
+        S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → totalPaid 합계
+        alt 환불 요청 합계 > totalPaid
+            S-->>C: BOOKING_REFUND_EXCEEDS_PAID (409)
+        else
+            loop 환불 요청 줄마다
+                S->>RefundRepo: save(BookingRefund)
+            end
+            opt creditRefundAmount (또는 이 예약이 쓴 크레딧 전액)
+                S->>S: customer.adjustCredit(+creditRefundAmount)
+            end
+            S->>S: booking.markRefunded(creditRefundAmount, actor) — paymentStatus=REFUNDED(터미널)
+            Note over S: totalAmount/paidAmount/membershipId 등 "그 시점 실제 결제 내역"은<br/>이력 보존을 위해 그대로 둠 — 서비스는 이미 제공됐으므로 방문/회원권/구독<br/>사용 이력은 안 건드리고 받은 돈만 돌려줌
+            S->>S: 고객 환불 횟수 집계 + 미수금 재계산
+        end
+    end
+    S-->>Ctrl: BookingResponse
+    Ctrl-->>C: 200
+```
+
+### `GET /bookings/{id}/refunds` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingController
+    participant S as BookingService
+    participant Repo as BookingRepository
+    participant RefundRepo as BookingRefundRepository
+
+    C->>Ctrl: GET .../refunds
+    Ctrl->>S: listRefunds(shopId, bookingId)
+    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>RefundRepo: findByBookingIdOrderByCreatedAtAsc(bookingId)
+    S-->>Ctrl: List<RefundLineItemResponse>
+    Ctrl-->>C: 200
+```
+
+---
+
+## 6-1. Booking Group (그룹 예약)
+
+### `POST /booking-groups` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingService
+    participant ShopRepo as ShopRepository
+    participant CustRepo as CustomerRepository
+    participant GroupRepo as BookingGroupRepository
+
+    C->>Ctrl: POST /booking-groups {customerId, visits: [{serviceId, shopUserId?, date, startTime, note?}, ...]}
+    Ctrl->>S: createBookingGroup(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
+    S->>GroupRepo: save(BookingGroup) + 그룹 예약번호 1개 발급
+    loop visits 배열의 서비스마다
+        Note over S: POST /bookings의 createSingleBooking을 그대로 재사용<br/>(서비스/담당자 조회, 3종 겹침 검사 전부 동일)
+        S->>S: createSingleBooking(... group=이 그룹)
+    end
+    S-->>Ctrl: BookingGroupResponse(groupId, bookings[])
+    Ctrl-->>C: 201
+```
+
+### `POST /booking-groups/{id}/payments` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingService
+    participant GroupRepo as BookingGroupRepository
+    participant Repo as BookingRepository
+    participant GroupPayRepo as BookingGroupPaymentRepository
+    participant MemRepo as CustomerMembershipRepository
+    participant SubRepo as CustomerSubscriptionItemRepository
+
+    C->>Ctrl: POST .../payments {perBooking: [{bookingId, discountAmount?, useMembershipId?, useSubscriptionItemId?}, ...], payments[], applyCreditAmount?, resetConfirmation?}
+    Ctrl->>S: processGroupPayment(shopId, groupId, request, actorUserId)
+    S->>GroupRepo: findById + 매장 소속 확인
+    loop perBooking 각 항목
+        S->>Repo: findById(bookingId) + 이 그룹 소속 확인 (BOOKING_NOT_FOUND)
+    end
+    S->>S: 그룹/각 예약이 전에 쓰던 회원권·구독·크레딧 전부 되돌림(reverse)
+    alt resetConfirmation == true
+        S->>S: 각 예약 resetPaymentConfirmation + 그룹 영수증번호 clear
+        S->>GroupPayRepo: deleteByBookingGroupId(groupId)
+    else 일반 결제
+        rect rgb(245,245,245)
+            Note over S: 1단계 — 예약별 할인 적용한 청구액(billedAmount[i])부터 구함
+            loop 예약마다
+                opt useMembershipId[i]
+                    S->>MemRepo: 검증 + billedAmount[i] 기준으로 차감
+                end
+                opt useSubscriptionItemId[i] (회원권 차감 후 남은 금액 기준)
+                    S->>SubRepo: 검증 + 차감
+                end
+                Note over S: remainingDue[i] = billedAmount[i] - 회원권 - 구독 차감분
+            end
+        end
+        rect rgb(245,245,245)
+            Note over S: 2단계 — 그룹 전체 합계 결제수단을 예약 순서대로 워터폴로 분배
+            S->>GroupPayRepo: 기존 그룹 결제줄 합계부터 remainingDue[]에 순서대로 채움
+            loop payments 배열의 각 줄 (카드/현금/계좌이체)
+                S->>GroupPayRepo: save(BookingGroupPayment) — 그룹 전체에 쪼개지지 않고 그대로 저장
+                S->>S: 남은 금액을 remainingDue[] 포인터를 이어가며 예약별로 분배(newlyPaid[i])
+            end
+            opt 그 포인터가 끝까지 가도 남는 금액 (그룹 전체 초과결제)
+                S->>S: groupExcess에 누적
+            end
+        end
+        rect rgb(245,245,245)
+            Note over S: 3단계 — 선결제(크레딧)도 같은 워터폴, 그룹 레벨 초과분만 고객 크레딧에 적립
+            opt applyCreditAmount
+                S->>S: min(요청액, 고객 잔액, 그룹 전체 남은 금액)만큼 remainingDue[]에 분배
+            end
+            S->>S: netGroupCreditDelta = 크레딧 사용분 - groupExcess<br/>group.updateCreditDelta(netGroupCreditDelta)
+        end
+        opt 그룹 결제 확인을 처음 누른 순간
+            S->>S: 그룹 영수증번호 발급(그룹 전체가 하나 공유)
+        end
+        loop 예약마다
+            S->>S: booking.processPayment(finalPaid[i], creditPerBooking[i], 회원권/구독 차감분, ...)
+        end
+    end
+    S->>S: 고객 방문 집계 + 미수금 재계산
+    S-->>Ctrl: BookingGroupResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 단건 `processPayment`와 똑같이 "할인→회원권→구독" 순서로 예약 하나하나에 적용하는
+로직은 그대로 재사용하고, **카드/현금/계좌이체/선결제처럼 "어느 서비스 돈인지 안 가리는"
+결제수단만 예약 순서대로 워터폴로 분배**함 — 그래서 돈이 어디서 왔는지와 무관하게 각 예약의
+`paidAmount`가 정확히 계산되지만, 실제 결제 줄(`BookingGroupPayment`)은 예약별로 쪼개지 않고
+그룹에 그대로 저장됨("카드 70,001원 결제"가 서비스별로 안 쪼개져서 수납 이력에 한 줄로 보이는
+이유).
+
+### `GET /booking-groups/{id}/payments` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingService
+    participant GroupRepo as BookingGroupRepository
+    participant PayRepo as BookingGroupPaymentRepository
+
+    C->>Ctrl: GET .../payments
+    Ctrl->>S: listGroupPayments(shopId, groupId)
+    S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>PayRepo: findByBookingGroupIdOrderByCreatedAtAsc(groupId)
+    S-->>Ctrl: List<PaymentLineItemResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /booking-groups/{id}` (all, 메모 전용)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingService
+    participant Repo as BookingGroupRepository
+
+    C->>Ctrl: PATCH /booking-groups/{id} {note}
+    Ctrl->>S: updateGroupNote(shopId, groupId, note)
+    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>S: group.updateNote(note)
+    Note over S: 결제/금액 로직과 완전히 분리된 단순 업데이트 —<br/>서비스별 Booking.note와 별개로, 그룹에 속한 모든 예약 응답에 같은 값이 실림
+    S-->>Ctrl: BookingGroupNoteResponse
+    Ctrl-->>C: 200
+```
+
+### `POST /booking-groups/{id}/refund` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingService
+    participant GroupRepo as BookingGroupRepository
+    participant Repo as BookingRepository
+    participant PayRepo as BookingGroupPaymentRepository
+    participant RefundRepo as BookingGroupRefundRepository
+
+    C->>Ctrl: POST .../refund {refunds: [...], creditRefundAmount?, note}
+    Ctrl->>S: refundBookingGroup(shopId, groupId, request, actorUserId)
+    S->>GroupRepo: findById + 매장 소속 확인
+    S->>Repo: findByBookingGroupIdOrderByStartsAtAsc(groupId)
+    alt 예약 중 하나라도 이미 REFUNDED
+        S-->>C: BOOKING_ALREADY_REFUNDED (409)
+    else 예약 중 하나라도 결제 확인 전
+        S-->>C: BOOKING_NOT_REFUNDABLE (409)
+    else
+        S->>PayRepo: findByBookingGroupIdOrderByCreatedAtAsc → totalPaid 합계
+        alt 환불 요청 합계 > totalPaid
+            S-->>C: BOOKING_REFUND_EXCEEDS_PAID (409)
+        else
+            loop 환불 요청 줄마다
+                S->>RefundRepo: save(BookingGroupRefund) — 그룹 전체에 귀속, 예약별로 안 쪼갬
+            end
+            opt creditRefundAmount
+                S->>S: customer.adjustCredit(+금액)
+            end
+            S->>S: 요청된 크레딧 환불 총액을 각 예약 자신의 creditDelta 몫까지<br/>순서대로 워터폴로 돌려줌
+            loop 그룹에 속한 각 예약
+                S->>S: booking.markRefunded(이_예약_몫, actor)
+            end
+            S->>S: 고객 미수금 재계산
+        end
+    end
+    S-->>Ctrl: BookingGroupResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: "서비스 하나만 부분 환불"은 지원 안 하고, 그룹에 속한 예약 전부를 **한 번에
+원자적으로 REFUNDED로** 바꾸는 동작만 지원함 — 그룹 결제 확인이 항상 그룹 전체를 한 번에
+처리하는 것과 대칭되는 설계.
+
+### `GET /booking-groups/{id}/refunds` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingService
+    participant Repo as BookingGroupRefundRepository
+    participant GroupRepo as BookingGroupRepository
+
+    C->>Ctrl: GET .../refunds
+    Ctrl->>S: listGroupRefunds(shopId, groupId)
+    S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>Repo: findByBookingGroupIdOrderByCreatedAtAsc(groupId)
+    S-->>Ctrl: List<RefundLineItemResponse>
+    Ctrl-->>C: 200
+```
+
+### `POST /booking-groups/{id}/photos` (all, multipart) / `DELETE /booking-groups/{id}/photos/{id}` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as BookingGroupController
+    participant S as BookingPhotoService
+    participant GroupRepo as BookingGroupRepository
+    participant PhotoRepo as BookingPhotoRepository
+    participant S3 as S3Client
+    participant S3Url as S3PhotoUrlService
+
+    alt POST (업로드)
+        C->>Ctrl: file + type(before/after)
+        Ctrl->>S: uploadPhoto(shopId, groupId, type, file, actorUserId)
+        S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+        alt type이 before/after가 아님 OR contentType이 jpg/png/webp가 아님
+            S-->>C: INVALID_INPUT (400)
+        else
+            S->>S3: putObject("treatment-photos/{shopId}/{groupId}/{uuid}.ext")
+            S->>PhotoRepo: save(BookingPhoto)
+            S->>S3Url: presignGetUrl(새 key)
+            S-->>Ctrl: BookingPhotoResponse
+            Ctrl-->>C: 201
+        end
+    else DELETE (삭제)
+        C->>Ctrl: DELETE .../photos/{photoId}
+        Ctrl->>S: deletePhoto(shopId, groupId, photoId)
+        S->>GroupRepo: findById + 매장 소속 확인
+        S->>PhotoRepo: findByIdAndBookingGroupId(photoId, groupId)
+        alt 없음
+            S-->>C: PHOTO_NOT_FOUND (404)
+        else
+            S->>S3: deleteObject(기존 key)
+            S->>PhotoRepo: delete(photo)
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+**주목할 점**: 사진은 예약(Booking)이 아니라 **그룹(방문) 단위**로 저장됨(2026-10-14 변경) — 한
+방문에 서비스가 여러 개여도 전/후 사진은 보통 한 번씩만 찍으므로, 같은 그룹에 속한 예약들은 전부
+같은 사진을 공유해서 보여줌(`GET /customers/{id}/bookings` 응답 참고, 4장).
+
+---
+
+## 7. Consultation (상담)
+
+### `POST /consultations` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ConsultationController
+    participant S as ConsultationService
+    participant ShopRepo as ShopRepository
+    participant CustRepo as CustomerRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant ConsultRepo as ConsultationRepository
+    participant BookingRepo as BookingRepository
+
+    C->>Ctrl: POST /consultations {customerId, shopUserId?, date, startTime, endTime, note?}
+    Ctrl->>S: createConsultation(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
+    opt shopUserId 있음
+        S->>ShopUserRepo: findById + 매장 소속 확인 (STAFF_NOT_FOUND)
+    end
+    alt endTime <= startTime
+        S-->>C: INVALID_INPUT (400)
+    else
+        opt shopUserId 있음 (담당자 축)
+            S->>ConsultRepo: findFirstByShopUserId...(상담 테이블 자기 겹침)
+            alt 겹침
+                S-->>C: CONSULTATION_TIME_CONFLICT (409) "이미 다른 상담이 있어요"
+            end
+            S->>BookingRepo: findFirstByShopUserId...(예약 테이블 교차검사)
+            alt 겹침
+                S-->>C: CONSULTATION_TIME_CONFLICT (409) "이미 다른 예약이 있어요"
+            end
+        end
+        S->>ConsultRepo: findFirstByCustomerId...(상담 테이블 자기 겹침, 고객 축)
+        alt 겹침
+            S-->>C: CONSULTATION_TIME_CONFLICT (409)
+        end
+        S->>BookingRepo: findFirstByCustomerId...(예약 테이블 교차검사, 고객 축)
+        alt 겹침
+            S-->>C: CONSULTATION_TIME_CONFLICT (409)
+        end
+        S->>ConsultRepo: save(Consultation, status=CONFIRMED)
+        S-->>Ctrl: ConsultationResponse
+        Ctrl-->>C: 201
+    end
+```
+
+**주목할 점**: 겹침 검사가 **자기 테이블(상담) 2개 + Booking 테이블 교차검사 2개, 총 4번** —
+같은 상담자나 고객이 같은 시간에 "상담"과 "예약" 둘 다 잡혀 있으면 막는 교차검사 범위를
+사용자가 명시적으로 선택함(`BookingService.createBooking`도 반대 방향으로 Consultation 테이블을
+교차검사함 — 양방향으로 서로를 막아줌).
+
+### `GET /consultations` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ConsultationController
+    participant S as ConsultationService
+    participant Repo as ConsultationRepository
+
+    C->>Ctrl: GET /consultations?from=&to=
+    Ctrl->>S: listConsultations(shopId, from, to)
+    S->>Repo: findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc
+    S-->>Ctrl: List<ConsultationResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /consultations/{id}` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ConsultationController
+    participant S as ConsultationService
+    participant Repo as ConsultationRepository
+
+    C->>Ctrl: PATCH /consultations/{id} {shopUserId?, date, startTime, endTime, status, note}
+    Ctrl->>S: updateConsultation(shopId, consultationId, request, actorUserId)
+    S->>Repo: findById + 매장 소속 확인 (CONSULTATION_NOT_FOUND)
+    alt endTime <= startTime
+        S-->>C: INVALID_INPUT (400)
+    else
+        Note over S: POST와 동일한 4단계 겹침 검사(자기 자신은 AndIdNot으로 제외)
+        S->>S: consultation.update(shopUser, startsAt, endsAt, status, note, actor)
+        S-->>Ctrl: ConsultationResponse
+        Ctrl-->>C: 200
+    end
+```
+
+### `DELETE /consultations/{id}` (all)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ConsultationController
+    participant S as ConsultationService
+    participant Repo as ConsultationRepository
+    participant BookingRepo as BookingRepository
+
+    C->>Ctrl: DELETE /consultations/{id}
+    Ctrl->>S: deleteConsultation(shopId, consultationId)
+    S->>Repo: findById + 매장 소속 확인 (CONSULTATION_NOT_FOUND)
+    S->>BookingRepo: existsByConsultationId(consultationId)
+    alt 이 상담에서 나온 예약이 있음
+        S-->>C: CONSULTATION_HAS_BOOKINGS (409)
+    else
+        S->>Repo: delete(consultation)
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 상담에서 "예약 잡기"로 만들어진 예약이 하나라도 있으면 그 상담은 못 지움 — 예약의
+`consultation_id` FK가 그 상담을 참조하고 있어서, 상담을 먼저 지우면 "이 예약이 어느 상담에서
+나왔는지" 추적이 끊어지기 때문.
+
+---
+
+## 8. Dashboard
+
+### `GET /dashboard` (OWNER, MANAGER)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as DashboardController
+    participant S as DashboardService
+    participant BookingRepo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+    participant CustRepo as CustomerRepository
+    participant ConsultRepo as ConsultationRepository
+
+    C->>Ctrl: GET /dashboard
+    Ctrl->>S: getDashboard(shopId)
+    rect rgb(245,245,245)
+        Note over S: 오늘/어제 예약 건수
+        S->>BookingRepo: findByShopIdAndStartsAtBetween(오늘 범위) — 취소 제외
+        S->>BookingRepo: findByShopIdAndStartsAtBetween(어제 범위) — 취소 제외
+    end
+    rect rgb(245,245,245)
+        Note over S: 최근 6개월 월별 매출(이번 달/지난 달 비교용 포함)
+        S->>BookingRepo: findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc<br/>(6개월치만 필터)
+        S->>S: 월별로 묶어서 paidAmount 합산 × 6
+    end
+    rect rgb(245,245,245)
+        Note over S: 이번 달 인기 서비스 Top 5
+        S->>ItemRepo: findByBookingShopIdAndBookingStartsAtBetween(이번 달)
+        S->>S: 서비스명으로 그룹핑 후 건수 내림차순 상위 5개
+    end
+    rect rgb(245,245,245)
+        Note over S: 직원별 오늘 현황(완료/전체) — 예약은 결제완료(PAID) 기준,<br/>상담은 결제 개념이 없어 종료시각이 지났는지로 판단
+        S->>S: 오늘 예약을 담당자별로 그룹핑 → PAID 건수 집계
+        S->>ConsultRepo: findByShopIdAndStartsAtBetween(오늘) — 취소 제외
+        S->>S: 오늘 상담을 담당자별로 그룹핑 → 종료시각 지난 건수 집계
+    end
+    rect rgb(245,245,245)
+        Note over S: 미수금 있는 고객 전체 + 이번/지난달 신규 고객 수
+        S->>CustRepo: findByShopIdAndUnpaidAmountGreaterThanOrderByUnpaidAmountDesc(0)
+        S->>CustRepo: countByShopIdAndCreatedAtBetween(이번 달 / 지난 달)
+    end
+    S-->>Ctrl: DashboardResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 여러 도메인(Booking/Customer/Consultation)에 걸친 **읽기 전용 집계**라 어느 한쪽
+서비스에 끼워 넣지 않고 별도 도메인으로 분리됨. "완료"는 `BookingStatus.COMPLETED` 같은 전용
+상태가 아니라 **결제 완료(PaymentStatus.PAID) 여부**로 판단 — 프론트가 아직 예약상태/결제상태를
+하나로 합친 모델을 써서 COMPLETED를 UI 어디서도 실제로 설정할 수 없기 때문. 직원 "오늘 휴무"
+카드는 코드베이스에 휴무/연차 개념 자체가 없어서 범위 밖으로 빠짐.
+
+### `GET /dashboard/staff` (STAFF)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as DashboardController
+    participant S as DashboardService
+    participant ShopUserRepo as ShopUserRepository
+    participant BookingRepo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+    participant ConsultRepo as ConsultationRepository
+
+    C->>Ctrl: GET /dashboard/staff
+    Ctrl->>S: getStaffDashboard(shopId, actorUserId)
+    S->>ShopUserRepo: findByUserIdAndShopId(actorUserId, shopId)
+    alt 없음
+        S-->>C: STAFF_NOT_FOUND (404)
+    else
+        S->>BookingRepo: findByShopIdAndStartsAtBetween(오늘) → 본인이 담당자인 것만 필터
+        S->>ItemRepo: findByBookingIdIn(배치 로딩)
+        S->>ConsultRepo: findByShopIdAndStartsAtBetween(오늘) → 본인이 담당자인 것만 필터
+        S-->>Ctrl: StaffDashboardResponse(오늘 예약/상담만, 매출·미수금 없음)
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: `GET /dashboard`(OWNER/MANAGER용)와 완전히 분리된 메서드 — 매장 전체 매출/미수금처럼
+민감한 집계는 응답에 아예 담지 않고, **본인이 담당자로 배정된 오늘 예약/상담만** 돌려줌. 기존
+`getDashboard()` 로직은 한 줄도 안 건드리고 별도 메서드로 추가됨(2026-10-19).
