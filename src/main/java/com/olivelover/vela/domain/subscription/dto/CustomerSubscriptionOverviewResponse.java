@@ -46,7 +46,7 @@ public record CustomerSubscriptionOverviewResponse(
     private static String resolveLatestUpdatedByName(CustomerSubscription subscription, CustomerSubscriptionItem item) {
         boolean subscriptionIsLatest = !item.getUpdatedAt().isAfter(subscription.getUpdatedAt());
         var latest = subscriptionIsLatest ? subscription.getUpdatedBy() : item.getUpdatedBy();
-        return latest != null ? latest.getUser().getName() : null;
+        return latest != null ? latest.getName() : null;
     }
 
     public static CustomerSubscriptionOverviewResponse from(CustomerSubscription subscription, CustomerSubscriptionItem item) {

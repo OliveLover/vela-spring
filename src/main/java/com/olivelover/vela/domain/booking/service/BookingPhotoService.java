@@ -42,9 +42,9 @@ public class BookingPhotoService {
     private final S3Properties s3Properties;
     private final S3PhotoUrlService s3PhotoUrlService;
 
-    public BookingPhotoResponse uploadPhoto(UUID shopId, UUID groupId, String type, MultipartFile file, UUID actorUserId) {
+    public BookingPhotoResponse uploadPhoto(UUID shopId, UUID groupId, String type, MultipartFile file, UUID actorShopUserId) {
         BookingGroup group = findOwnedGroup(shopId, groupId);
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         PhotoType photoType = toPhotoType(type);
 

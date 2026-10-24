@@ -42,7 +42,7 @@ public class BookingGroupController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateBookingGroupRequest request
     ) {
-        BookingGroupResponse response = bookingService.createBookingGroup(principal.getShopId(), request, principal.getUserId());
+        BookingGroupResponse response = bookingService.createBookingGroup(principal.getShopId(), request, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -55,7 +55,7 @@ public class BookingGroupController {
             @PathVariable UUID groupId,
             @Valid @RequestBody ProcessGroupPaymentRequest request
     ) {
-        BookingGroupResponse response = bookingService.processGroupPayment(principal.getShopId(), groupId, request, principal.getUserId());
+        BookingGroupResponse response = bookingService.processGroupPayment(principal.getShopId(), groupId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -94,7 +94,7 @@ public class BookingGroupController {
             @PathVariable UUID groupId,
             @Valid @RequestBody ProcessRefundRequest request
     ) {
-        BookingGroupResponse response = bookingService.refundBookingGroup(principal.getShopId(), groupId, request, principal.getUserId());
+        BookingGroupResponse response = bookingService.refundBookingGroup(principal.getShopId(), groupId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -120,7 +120,7 @@ public class BookingGroupController {
             @RequestParam String type,
             @RequestPart MultipartFile file
     ) {
-        BookingPhotoResponse response = bookingPhotoService.uploadPhoto(principal.getShopId(), groupId, type, file, principal.getUserId());
+        BookingPhotoResponse response = bookingPhotoService.uploadPhoto(principal.getShopId(), groupId, type, file, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));

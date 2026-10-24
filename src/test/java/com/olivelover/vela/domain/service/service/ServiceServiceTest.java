@@ -84,7 +84,7 @@ class ServiceServiceTest {
         void 매장과_요청값으로_서비스를_생성하고_응답한다() {
             CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             ServiceResponse response = serviceService.createService(shopId, request, actorUserId);
 
@@ -114,7 +114,7 @@ class ServiceServiceTest {
         void actor로_조회되는_ShopUser가_없어도_createdBy_null로_생성된다() {
             CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             ServiceResponse response = serviceService.createService(shopId, request, actorUserId);
 
@@ -149,7 +149,7 @@ class ServiceServiceTest {
             Service existing = serviceOf(serviceId, shop, true, false);
             UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, false);
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             ServiceResponse response = serviceService.updateService(shopId, serviceId, request, actorUserId);
 

@@ -68,7 +68,7 @@ public class AuthController {
     @PostMapping("/logout")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
     public ResponseEntity<Void> logout(@AuthenticationPrincipal CustomUserDetails principal) {
-        authService.logout(principal.getUserId());
+        authService.logout(principal.getShopUserId());
         return ResponseEntity.noContent().build();
     }
 }

@@ -47,8 +47,8 @@ public record CustomerResponse(
                 customer.isBlacklisted(),
                 customer.getBlacklistReason(),
                 customer.getCreatedAt(),
-                customer.getCreatedBy() != null ? customer.getCreatedBy().getUser().getName() : null,
-                customer.getUpdatedBy() != null ? customer.getUpdatedBy().getUser().getName() : null
+                customer.getCreatedBy() != null ? customer.getCreatedBy().getName() : null,
+                customer.getUpdatedBy() != null ? customer.getUpdatedBy().getName() : null
         );
     }
 }

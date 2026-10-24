@@ -1,7 +1,11 @@
 package com.olivelover.vela.domain.staff.controller;
 
+import com.olivelover.vela.domain.staff.dto.ChangeStaffPasswordRequest;
 import com.olivelover.vela.domain.staff.dto.CreateStaffRequest;
+import com.olivelover.vela.domain.staff.dto.StaffEmailCheckResponse;
+import com.olivelover.vela.domain.staff.dto.StaffMeResponse;
 import com.olivelover.vela.domain.staff.dto.StaffResponse;
+import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.staff.service.StaffService;
 import com.olivelover.vela.global.common.ApiResponse;
@@ -24,13 +28,51 @@ public class StaffController {
 
     private final StaffService staffService;
 
+    // 직원 자기 정보(/staff/me) — MANAGER/STAFF 세션엔 User가 없어서 /users/me를 못 씀
+    // (2026-10-24, User/ShopUser 완전 분리 — /users/me는 OWNER 전용으로 좁힘)
+    @GetMapping("/me")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<StaffMeResponse>> getMe(@AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseEntity.ok(ApiResponse.success(staffService.getMe(principal.getShopUserId())));
+    }
+
+    @PatchMapping("/me")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<StaffMeResponse>> updateMe(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @Valid @RequestBody UpdateStaffMeRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(staffService.updateMe(principal.getShopUserId(), request)));
+    }
+
+    @PatchMapping("/me/password")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<Void>> changeMyPassword(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @Valid @RequestBody ChangeStaffPasswordRequest request
+    ) {
+        staffService.changeMyPassword(principal.getShopUserId(), request);
+        return ResponseEntity.ok(ApiResponse.success());
+    }
+
+    @GetMapping("/check-email")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<StaffEmailCheckResponse>> checkEmail(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam String email
+    ) {
+        StaffEmailCheckResponse response = staffService.checkEmail(principal.getShopId(), email);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
     public ResponseEntity<ApiResponse<StaffResponse>> create(
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateStaffRequest request
     ) {
-        StaffResponse response = staffService.createStaff(principal.getShopId(), request, principal.getUserId());
+        StaffResponse response = staffService.createStaff(principal.getShopId(), request, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -64,7 +106,7 @@ public class StaffController {
             @PathVariable UUID shopUserId,
             @Valid @RequestBody UpdateStaffRequest request
     ) {
-        StaffResponse response = staffService.updateStaff(principal.getShopId(), shopUserId, request, principal.getUserId());
+        StaffResponse response = staffService.updateStaff(principal.getShopId(), shopUserId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

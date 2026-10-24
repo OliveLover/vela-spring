@@ -25,6 +25,7 @@ public class JwtProvider {
 
     private static final String CLAIM_SHOP_ID = "shopId";
     private static final String CLAIM_ROLE = "role";
+    private static final String CLAIM_USER_ID = "userId";
 
     private final JwtProperties properties;
 
@@ -35,26 +36,30 @@ public class JwtProvider {
         this.key = Keys.hmacShaKeyFor(properties.secret().getBytes(StandardCharsets.UTF_8));
     }
 
-    public String createAccessToken(UUID userId, UUID shopId, Role role) {
+    // subject(sub)는 shopUserId — OWNER도 가입 시 자기 매장의 ShopUser를 항상 같이 가지므로
+    // 모든 세션에 예외 없이 존재함. userId는 OWNER 세션에서만 채워지는 별도 클레임(/users/me
+    // 같은 User 전용 기능에서만 씀, 2026-10-24 User/ShopUser 분리)
+    public String createAccessToken(UUID shopUserId, UUID shopId, Role role, UUID userId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + properties.accessTokenValidity());
 
         return Jwts.builder()
-                .subject(userId.toString())
+                .subject(shopUserId.toString())
                 .claim(CLAIM_SHOP_ID, shopId != null ? shopId.toString() : null)
                 .claim(CLAIM_ROLE, role.name())
+                .claim(CLAIM_USER_ID, userId != null ? userId.toString() : null)
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(key)
                 .compact();
     }
 
-    public String createRefreshToken(UUID userId) {
+    public String createRefreshToken(UUID shopUserId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + properties.refreshTokenValidity());
 
         return Jwts.builder()
-                .subject(userId.toString())
+                .subject(shopUserId.toString())
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(key)
@@ -86,8 +91,13 @@ public class JwtProvider {
         }
     }
 
-    public UUID getUserId(String token) {
+    public UUID getShopUserId(String token) {
         return UUID.fromString(parse(token).getSubject());
+    }
+
+    public UUID getUserId(String token) {
+        String userId = parse(token).get(CLAIM_USER_ID, String.class);
+        return userId != null ? UUID.fromString(userId) : null;
     }
 
     public UUID getShopId(String token) {

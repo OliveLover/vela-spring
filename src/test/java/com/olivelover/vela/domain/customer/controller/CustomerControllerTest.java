@@ -70,10 +70,10 @@ class CustomerControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -197,7 +197,7 @@ class CustomerControllerTest {
     @ParameterizedTest
     @EnumSource(Role.class)
     void 고객_생성은_모든_role이_허용된다(Role role) throws Exception {
-        when(customerService.createCustomer(eq(shopId), any(), eq(userId))).thenReturn(sampleCustomerResponse());
+        when(customerService.createCustomer(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleCustomerResponse());
         CreateCustomerRequest request = new CreateCustomerRequest("새고객", "010-1111-2222", null, null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/customers")
@@ -226,7 +226,7 @@ class CustomerControllerTest {
     @EnumSource(Role.class)
     void 고객_수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
-        when(customerService.updateCustomer(eq(shopId), eq(customerId), any(), eq(userId))).thenReturn(sampleCustomerResponse());
+        when(customerService.updateCustomer(eq(shopId), eq(customerId), any(), eq(shopUserId))).thenReturn(sampleCustomerResponse());
         UpdateCustomerRequest request = new UpdateCustomerRequest("변경이름", "010-0000-0000", null, null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/customers/" + customerId)
@@ -274,7 +274,7 @@ class CustomerControllerTest {
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 블랙리스트_등록은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
-        when(customerService.updateBlacklist(eq(shopId), eq(customerId), any(), eq(userId))).thenReturn(sampleCustomerResponse());
+        when(customerService.updateBlacklist(eq(shopId), eq(customerId), any(), eq(shopUserId))).thenReturn(sampleCustomerResponse());
         BlacklistCustomerRequest request = new BlacklistCustomerRequest(true, "노쇼 반복");
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/customers/" + customerId + "/blacklist")

@@ -26,7 +26,11 @@
 
 ## 1. Auth
 
-### `POST /auth/signup` `AUTH-01` ✅
+> **2026-10-25 전면 재작성** — `User`/`ShopUser` 완전 분리(AWS IAM "루트 계정/하위 사용자" 모델).
+> 직원(MANAGER/STAFF)은 더 이상 `User`를 거치지 않고 `ShopUser` 자신의 email/password로 완전히
+> 독립된 매장별 계정이 됨. 아래 다이어그램 전부 새로 그림, ✅ 표시도 전부 리셋.
+
+### `POST /auth/signup` `AUTH-01`
 
 ```mermaid
 sequenceDiagram
@@ -42,7 +46,7 @@ sequenceDiagram
     C->>Ctrl: POST /auth/signup {email, password, name, phone, shopName}
     Ctrl->>S: signup(request)
     S->>UserRepo: existsByEmail(email)
-    alt 이미 가입된 이메일
+    alt 이미 존재하는 이메일
         UserRepo-->>S: true
         S-->>Ctrl: EMAIL_DUPLICATED (409)
         Ctrl-->>C: 409
@@ -54,18 +58,24 @@ sequenceDiagram
             S->>ShopRepo: existsBySlug(랜덤 slug)
         end
         S->>ShopRepo: save(shop)
-        S->>ShopUserRepo: save(ownerShopUser)<br/>role=OWNER (사장님도 예약 담당자로 배정 가능하게)
-        S->>Jwt: createAccessToken(userId, shopId, OWNER)
-        S->>Jwt: createRefreshToken(userId)
-        S->>RTRepo: save(refreshToken)
+        S->>ShopUserRepo: save(ownerShopUser)<br/>role=OWNER, email/name/phone은 user를 그대로 미러링
+        S->>Jwt: createAccessToken(ownerShopUser.id, shop.id, OWNER, user.id)
+        S->>Jwt: createRefreshToken(ownerShopUser.id)
+        S->>RTRepo: save(refreshToken)<br/>shopUser = ownerShopUser
         S-->>Ctrl: SignupResponse
         Ctrl-->>C: 201 + accessToken/refreshToken
     end
 ```
 
-**주목할 점**: 가입 = 유저 1명 + 매장 1개 + 그 매장의 OWNER용 `ShopUser` 1개가 한 트랜잭션에서
-같이 만들어짐. `ShopUser`를 OWNER도 만들어두는 이유는 "직원 관리 목록"에선 role=OWNER를 필터링해서
-숨기면서도, 예약 담당자 선택 드롭다운(`/staff/bookable`)에는 사장님도 뜨게 하기 위함.
+**주목할 점**: 가입 = 매장 1개 + 그 매장의 OWNER용 `ShopUser` 1개가 한 트랜잭션에서 같이 만들어짐.
+`users` 테이블엔 이제 **매장 소유자만** 들어감(직원은 `StaffService.createStaff()`가 더 이상
+`User`를 안 만듦) — 그래서 `existsByEmail` 하나로 "진짜 중복"을 가릴 수 있음(2026-10-25,
+예전엔 "다른 매장 직원으로만 있던 계정 재사용" 분기가 있었는데 그 대상 자체가 사라짐).
+`ownerShopUser`의 email/name/phone은 `user`를 그대로 **미러링한 표시 전용 사본** —
+`listBookableStaff()`/감사이력 표시(`createdByName` 등)가 OWNER/직원 구분 없이 항상 `ShopUser`
+필드만 읽으면 되게 하기 위함(로그인은 여전히 `User`로). JWT 주체(subject)는 `ownerShopUser.id`
+(모든 세션에 항상 존재), `userId`는 OWNER 세션에서만 채워지는 별도 nullable 클레임(`/users/me`
+전용).
 
 ### `GET /auth/check-email` `AUTH-02`
 
@@ -84,6 +94,11 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
+**주목할 점**: `signup()`과 완전히 같은 기준(`existsByEmail`)으로 다시 단순해짐(2026-10-25) —
+`users`/`shop_users`가 완전히 분리된 네임스페이스가 되면서, "다른 매장 직원으로만 있으면
+통과시켜야 한다" 같은 교차 판단이 더 이상 필요 없어짐. 직원 등록 화면(`AddStaffModal.tsx`)은
+여전히 기준이 달라서(`STAFF-06`, "이 매장에 이미 있는가") 별개로 유지.
+
 ### `POST /auth/login` `AUTH-03`
 
 ```mermaid
@@ -99,71 +114,54 @@ sequenceDiagram
 
     C->>Ctrl: POST /auth/login {email, password, shopSlug?}
     Ctrl->>S: login(request)
-    S->>UserRepo: findByEmail(email)
-    alt 이메일 없음
-        UserRepo-->>S: empty
-        S-->>C: LOGIN_FAILED (401)
-    else 이메일 있음
-        UserRepo-->>S: user
-        S->>S: passwordEncoder.matches(password, user.password)
-        alt 비밀번호 불일치
+    alt shopSlug 비어있음 (사장님 탭) — loginAsOwner
+        S->>UserRepo: findByEmail(email)
+        alt 이메일 없음 또는 비밀번호 불일치
             S-->>C: LOGIN_FAILED (401)
-        else 비밀번호 일치
-            alt shopSlug 비어있음 (사장님 로그인 탭)
-                alt user.role != OWNER
+        else 인증 성공
+            S->>ShopRepo: findByOwnerId(user.id)
+            alt 소유 매장 없음
+                S-->>C: LOGIN_FAILED (401)
+            else
+                S->>ShopUserRepo: findByUserIdAndShopId(user.id, shop.id)
+                Note over S,ShopUserRepo: 본인 ShopUser(=signup() 때 같이 만들어진 행)를 찾음
+                S->>S: effectiveRole = OWNER, userId 클레임 채움
+            end
+        end
+    else shopSlug 있음 (직원 탭) — loginAsStaff
+        S->>ShopRepo: findBySlug(shopSlug)
+        alt 매장코드 존재 안 함
+            S-->>C: LOGIN_FAILED (401)
+        else
+            S->>ShopUserRepo: findByShopIdAndEmail(shop.id, email)
+            Note over S,UserRepo: User는 한 번도 안 거침(여기선 UserRepo 호출 자체가 없음) —<br/>ShopUser 자신의 email/password로 직접 인증(2026-10-25)
+            alt 이 매장에 그 이메일 없음
+                S-->>C: LOGIN_FAILED (401)
+            else
+                S->>S: passwordEncoder.matches(password, shopUser.password)
+                alt 비밀번호 불일치 또는 비활성
                     S-->>C: LOGIN_FAILED (401)
                 else
-                    S->>ShopRepo: findByOwnerId(userId)
-                    alt 소유 매장 없음
-                        ShopRepo-->>S: empty
-                        S-->>C: LOGIN_FAILED (401)
-                    else
-                        ShopRepo-->>S: shop
-                        Note over S: effectiveRole = OWNER
-                    end
-                end
-            else shopSlug 있음 (직원 로그인 탭)
-                S->>ShopRepo: findBySlug(shopSlug)
-                alt 매장코드 존재 안 함
-                    ShopRepo-->>S: empty
-                    S-->>C: LOGIN_FAILED (401)
-                else
-                    ShopRepo-->>S: targetShop
-                    S->>ShopUserRepo: findByUserIdAndShopId(userId, targetShop.id)
-                    Note over S,ShopUserRepo: user.role(전역)이 OWNER여도 여기서 분기 안 함 —<br/>이 사람이 다른 매장 OWNER이면서 동시에 이 매장 직원일 수도 있어서<br/>(2026-10-24 수정 전엔 user.role==OWNER로 먼저 분기해서<br/>이 경우 shopSlug를 아예 무시하고 본인 매장으로 새버리는 버그가 있었음)
-                    alt 이 매장 소속 아님
-                        ShopUserRepo-->>S: empty
-                        S-->>C: LOGIN_FAILED (401)
-                    else 이 매장 소속
-                        ShopUserRepo-->>S: shopUser
-                        alt shopUser.isActive == false
-                            S-->>C: LOGIN_FAILED (401)
-                        else 활성 직원
-                            Note over S: effectiveRole = shopUser.role<br/>(유저 전역 role이 아니라 이 매장에서의 role)
-                        end
-                    end
+                    S->>S: effectiveRole = shopUser.role, userId = null
                 end
             end
-            S->>Jwt: createAccessToken(userId, shop.id, effectiveRole)
-            S->>Jwt: createRefreshToken(userId)
-            S->>RTRepo: save(refreshToken, shop 포함)
-            S-->>Ctrl: LoginResponse(role=effectiveRole, shopId, ...)
-            Ctrl-->>C: 200
         end
     end
+    S->>Jwt: createAccessToken(shopUser.id, shop.id, effectiveRole, userId)
+    S->>Jwt: createRefreshToken(shopUser.id)
+    S->>RTRepo: save(refreshToken)<br/>shopUser = shopUser
+    S-->>Ctrl: LoginResponse(shopUserId, userId, role=effectiveRole, shopId, ...)
+    Ctrl-->>C: 200
 ```
 
-**주목할 점**: 분기 기준은 **"매장코드(shopSlug)를 보냈는지"**이지 user의 전역 role이 아님
-(2026-10-24 수정) — 처음엔 `user.role == OWNER`로 먼저 갈라서 "OWNER는 무조건 본인 소유 매장"
-취급했는데, `StaffService.createStaff()`가 이메일만 보고 기존 계정을 재사용하는 바람에 **다른
-매장의 OWNER를 내 매장 직원으로 영입하는 것도 막혀있지 않음** — 이런 사람은 shopSlug를 정확히
-보내도 `user.role==OWNER` 분기에 먼저 걸려서 shopSlug가 통째로 무시되고 항상 본인 매장으로
-로그인돼버리는 버그가 있었음. 지금은 shopSlug가 있으면 user의 전역 role과 무관하게 항상 그
-매장의 `ShopUser`를 기준으로 판단해서, 같은 사람이 A매장에선 OWNER, B매장에선 STAFF처럼 매장마다
-다른 역할을 가져도 정확히 그 매장의 role로 로그인됨. 토큰에 실리는 role은 유저의 전역 role이
-아니라 **그 매장에서의 role**(`ShopUser.role`). 실패 사유(이메일 없음/비밀번호 틀림/매장코드
-없음/소속 아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은 맞고
-비밀번호만 틀렸다" 같은 걸 못 알아내게 하기 위함.
+**주목할 점**: 사장님 탭과 직원 탭이 **완전히 분리된 두 경로**(2026-10-25) — 사장님은 `User`로
+인증하고 본인의 `ShopUser`를 찾아서 토큰을 발급하고, 직원은 `User`를 아예 거치지 않고
+`ShopUser` 자신의 email/password로 직접 인증함. 예전엔 한 `User`를 여러 매장이 공유해서 "전역
+role과 매장 role이 다를 수 있다"는 혼동이 반복됐는데(다른 매장 OWNER가 내 매장 직원이기도 한
+경우 등), 이제 애초에 공유되는 `User`가 없어서 그 혼동 자체가 구조적으로 불가능함. JWT 주체는
+항상 `shopUser.id`, `userId` 클레임은 사장님 세션에서만 채워짐. 실패 사유(이메일 없음/비밀번호
+틀림/매장코드 없음/소속 아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은
+맞고 비밀번호만 틀렸다" 같은 걸 못 알아내게 하기 위함.
 
 ### `POST /auth/reissue` `AUTH-04`
 
@@ -174,7 +172,6 @@ sequenceDiagram
     participant S as AuthService
     participant Jwt as JwtProvider
     participant RTRepo as RefreshTokenRepository
-    participant ShopUserRepo as ShopUserRepository
 
     C->>Ctrl: POST /auth/reissue {refreshToken}
     Ctrl->>S: reissue(request)
@@ -192,33 +189,22 @@ sequenceDiagram
             RTRepo-->>S: stored
             alt stored.isRevoked == true
                 Note over S,RTRepo: 이미 로테이션되어 폐기된 토큰의 재사용 시도<br/>→ 탈취 의심
-                S->>RTRepo: revokeAllByUserId(stored.user.id)
+                S->>RTRepo: revokeAllByShopUserId(stored.shopUser.id)
                 Note over S: @Transactional(noRollbackFor=BusinessException)<br/>라 이 revoke는 아래 예외로 롤백되지 않음
                 S-->>C: REFRESH_TOKEN_REUSED (401)
             else stored.isExpired == true
                 S-->>C: EXPIRED_TOKEN (401)
             else 정상
-                Note over S: shop = stored.shop<br/>(로그인 시점에 저장해둔 매장을 그대로 재사용, 추측 안 함)
-                alt stored.shop == null
+                S->>S: shopUser = stored.getShopUser()<br/>(JPA 지연 로딩 — DB에서 다시 읽힘)
+                alt shopUser.isDeleted 또는 !isActive
                     S-->>C: INVALID_TOKEN (401)
+                    Note over S: 2026-10-25 추가 — 예전엔 비활성/삭제된 직원의<br/>리프레시 토큰이 만료 전까지 계속 유효하던 갭이 있었음
                 else
-                    alt user.role == OWNER
-                        Note over S: effectiveRole = OWNER
-                    else
-                        S->>ShopUserRepo: findByUserIdAndShopId(userId, shop.id)
-                        Note over S,ShopUserRepo: 로그인 이후 이 매장에서 role이<br/>바뀌었을 수 있어 매번 다시 조회
-                        alt 더 이상 이 매장 소속 아님
-                            ShopUserRepo-->>S: empty
-                            S-->>C: INVALID_TOKEN (401)
-                        else
-                            ShopUserRepo-->>S: shopUser
-                            Note over S: effectiveRole = shopUser.role
-                        end
-                    end
+                    S->>S: userId = shopUser.user?.id (OWNER면 값, 직원이면 null)<br/>shop = shopUser.shop
                     S->>S: stored.revoke()
-                    S->>Jwt: createAccessToken(userId, shop.id, effectiveRole)
-                    S->>Jwt: createRefreshToken(userId)
-                    S->>RTRepo: save(newRefreshToken)
+                    S->>Jwt: createAccessToken(shopUser.id, shop.id, shopUser.role, userId)
+                    S->>Jwt: createRefreshToken(shopUser.id)
+                    S->>RTRepo: save(newRefreshToken)<br/>shopUser = shopUser
                     S-->>Ctrl: ReissueResponse(newAccessToken, newRefreshToken)
                     Ctrl-->>C: 200
                 end
@@ -227,12 +213,14 @@ sequenceDiagram
     end
 ```
 
-**주목할 점**: 리프레시 토큰은 쓸 때마다 **로테이션**(기존 토큰 revoke + 새 토큰 발급)됨. 이미
-폐기된 토큰이 다시 들어오면 "탈취됐을 가능성"으로 보고 그 유저의 **모든** 리프레시 토큰을
-무효화함(세션 전체 강제 로그아웃) — 그래서 이 revoke 호출은 바로 뒤에서 던지는
-`BusinessException`에 롤백되면 안 되고, `@Transactional(noRollbackFor = BusinessException.class)`로
-예외 처리돼 있음. 매장은 로그인 시점에 토큰에 저장해둔 걸 그대로 쓰고(재추측 안 함), role만
-`ShopUser`에서 매번 다시 조회함(그 사이 승급/강등됐을 수 있어서).
+**주목할 점**: 리프레시 토큰은 쓸 때마다 **로테이션**됨. 이미 폐기된 토큰이 다시 들어오면
+"탈취됐을 가능성"으로 보고 **이 로그인 세션**(`shopUserId` 기준)의 모든 리프레시 토큰을
+무효화함 — `revokeAllByShopUserId`라서, 같은 사람이 다른 매장에 가진 다른 세션은 안 건드림
+(2026-10-25, 예전 `revokeAllByUserId`는 그 사람의 **모든 매장** 세션을 한꺼번에 날렸음). role은
+`stored.getShopUser()`를 다시 불러와서(JPA 지연 로딩, 캐시 안 믿음) 그 값을 그대로 씀 — 예전엔
+"전역 role과 매장 role이 다를 수 있다"는 이유로 `shopUserRepository.findByUserIdAndShopId`를
+또 호출해서 재조회했는데, 이제 재조회할 "두 번째 신원" 자체가 없어져서 그 호출이 통째로
+사라짐(권한 상승 버그 클래스가 구조적으로 불가능해짐).
 
 ### `POST /auth/logout` `AUTH-05`
 
@@ -245,21 +233,21 @@ sequenceDiagram
     participant RTRepo as RefreshTokenRepository
 
     C->>Filter: POST /auth/logout<br/>Authorization: Bearer {accessToken}
-    Filter->>Filter: accessToken 파싱 → userId/shopId/role 추출
+    Filter->>Filter: accessToken 파싱 → shopUserId/shopId/role/userId 추출
     Filter->>Filter: SecurityContext에 CustomUserDetails 세팅
     Filter->>Ctrl: (인증된 요청으로 전달)
     Note over Ctrl: @PreAuthorize("hasRole('OWNER') or<br/>hasRole('MANAGER') or hasRole('STAFF')")
-    Ctrl->>S: logout(principal.userId)
-    S->>RTRepo: revokeAllByUserId(userId)
-    Note over S,RTRepo: 재사용 탐지(reissue)와 같은 메서드 재사용 —<br/>"이 유저의 모든 세션을 못 쓰게 만든다"는 동작이 동일
+    Ctrl->>S: logout(principal.shopUserId)
+    S->>RTRepo: revokeAllByShopUserId(shopUserId)
+    Note over S,RTRepo: 재사용 탐지(reissue)와 같은 메서드 재사용 —<br/>"이 로그인 세션을 못 쓰게 만든다"는 동작이 동일
     S-->>Ctrl: void
     Ctrl-->>C: 204 No Content
 ```
 
 **주목할 점**: `/auth/login`·`/auth/reissue`와 달리 `/auth/logout`은 인증이 필요한 엔드포인트라
 `JwtAuthenticationFilter`가 먼저 access token을 검사하고 principal을 만들어야 컨트롤러까지
-도달함. 로그아웃 처리 자체는 재사용 탐지 때 쓰는 `revokeAllByUserId`를 그대로 재사용 — 로그아웃도
-결국 "이 유저의 모든 리프레시 토큰을 무효화한다"는 점에서 동일한 동작이기 때문.
+도달함. 로그아웃도 `revokeAllByShopUserId`를 재사용 — **이 로그인 세션**만 무효화되고(2026-10-25),
+같은 사람의 다른 매장 세션은 영향받지 않음.
 
 > 아래부터는 매 요청이 `JwtAuthenticationFilter`를 거쳐 인증된다는 전제라, 다이어그램에서
 > 필터 단계는 생략하고 컨트롤러부터 시작합니다(로그아웃 예시에서 이미 보여줬으므로 반복 안 함).
@@ -267,6 +255,11 @@ sequenceDiagram
 ---
 
 ## 1-1. User (내 정보)
+
+> **2026-10-25**: 이 장 전체(`USER-01`~`USER-06`)가 **OWNER 전용**으로 좁혀짐 — 직원(MANAGER/
+> STAFF)은 더 이상 `User`가 없어서(`User`/`ShopUser` 완전 분리) `/users/me`를 쓸 수 없고,
+> 대신 `/staff/me`(5장 `STAFF-07`~`STAFF-09`)를 씀. `PATCH /users/me`는 추가로 `ShopUser`
+> 표시용 사본(OWNER 본인 행의 email/name/phone)도 같이 동기화하도록 바뀜(아래 참고).
 
 ### `GET /users/me` `USER-01`
 
@@ -298,10 +291,17 @@ sequenceDiagram
     participant S as UserService
     participant Repo as UserRepository
 
+    participant ShopUserRepo as ShopUserRepository
+
     C->>Ctrl: PATCH /users/me {name, phone}
     Ctrl->>S: updateMe(userId, request)
     S->>Repo: findById(userId)
     S->>S: user.changeName(name)<br/>user.updatePhone(phone)
+    S->>ShopUserRepo: findByUserId(userId)
+    opt 본인 ShopUser 행 있음
+        S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
+        Note over S,ShopUserRepo: 2026-10-25 추가 — 안 하면 listBookableStaff()/감사이력<br/>표시가 User를 바꿔도 옛날 이름으로 남음(ShopUser가<br/>표시용 사본을 따로 들고 있어서)
+    end
     S-->>Ctrl: UserMeResponse
     Ctrl-->>C: 200
 ```
@@ -584,6 +584,32 @@ sequenceDiagram
 
 ## 5. Staff
 
+> **2026-10-25 전면 재작성** — `User`/`ShopUser` 완전 분리로 `createStaff()`의 "기존 User
+> 재사용" 분기가 통째로 삭제됨. 아래 다이어그램 전부 새로 그림, ✅ 표시도 전부 리셋. `/staff/me`
+> 3개(`STAFF-07~09`)는 이번에 신설.
+
+### `GET /staff/check-email` (OWNER, MANAGER) `STAFF-06`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant ShopUserRepo as ShopUserRepository
+
+    C->>Ctrl: GET /staff/check-email?email=...
+    Ctrl->>S: checkEmail(shopId, email)
+    S->>ShopUserRepo: existsByShopIdAndEmail(shopId, email)
+    ShopUserRepo-->>S: boolean
+    S-->>Ctrl: exists
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 2026-10-25 — `UserRepository` 의존이 통째로 사라지고 `ShopUserRepository.
+existsByShopIdAndEmail` 하나로 단순해짐. 직원이 더 이상 `User`를 거치지 않으니 "이 매장에
+이미 이 이메일이 있는가"만 보면 끝 — 예전처럼 `AUTH-02`와 기준을 맞출 필요도 없어짐(둘 다 이제
+각자의 테이블에서 단순 존재 확인).
+
 ### `POST /staff` (OWNER, MANAGER) `STAFF-01`
 
 ```mermaid
@@ -592,42 +618,36 @@ sequenceDiagram
     participant Ctrl as StaffController
     participant S as StaffService
     participant ShopRepo as ShopRepository
-    participant UserRepo as UserRepository
     participant ShopUserRepo as ShopUserRepository
     participant Enc as PasswordEncoder
 
     C->>Ctrl: POST /staff {email, password, name, phone, role}
-    Ctrl->>S: createStaff(shopId, request, actorUserId)
+    Ctrl->>S: createStaff(shopId, request, actorShopUserId)
     alt role == OWNER
         S-->>C: INVALID_INPUT (400)
     else
         S->>ShopRepo: findById(shopId)
         ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
-        S->>UserRepo: findByEmail(email)
-        alt 이미 존재하는 유저
-            UserRepo-->>S: existingUser
-            S->>ShopUserRepo: existsByShopIdAndUserId(shopId, existingUser.id)
-            alt 이미 이 매장 소속
-                S-->>C: EMAIL_DUPLICATED (409)
-            else 다른 매장 소속이거나 무소속
-                Note over S,UserRepo: 알바처럼 여러 매장에서 일할 수 있어서<br/>기존 계정(비밀번호 그대로)을 재사용 — 요청의 비밀번호는 안 씀
-                S->>S: user = existingUser (신규 저장 안 함)
-            end
-        else 신규 이메일
-            UserRepo-->>S: empty
+        S->>ShopUserRepo: existsByShopIdAndEmail(shopId, email)
+        alt 이미 이 매장에 같은 이메일
+            S-->>C: EMAIL_DUPLICATED (409)
+        else
+            S->>ShopUserRepo: findById(actorShopUserId)
+            Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
             S->>Enc: encode(password)
-            S->>UserRepo: save(새 User)
+            S->>ShopUserRepo: save(ShopUser(shop, email, password, name, phone, role, createdBy))
+            Note over S,ShopUserRepo: user는 설정 안 함(null) — User를 아예 안 만듦
+            S-->>Ctrl: StaffResponse
+            Ctrl-->>C: 201
         end
-        S->>ShopUserRepo: save(ShopUser(shop, user, role, createdBy=actor))
-        S-->>Ctrl: StaffResponse
-        Ctrl-->>C: 201
     end
 ```
 
-**주목할 점**: 가장 핵심인 분기는 "이메일이 이미 존재하면 계정을 새로 안 만들고 재사용" — 한 사람이
-여러 매장에서 알바처럼 겸직할 수 있어서, `User`는 이메일당 하나만 있고 매장 소속은 `ShopUser`
-행으로 따로 관리됨. 이미 **이 매장**에 소속돼 있으면(다른 매장이 아니라) 그제서야 진짜 중복으로
-막음.
+**주목할 점**: 2026-10-25 — 예전엔 "이메일이 이미 존재하면 User를 재사용할지, 이 매장에 이미
+있으면 중복으로 막을지"를 가르는 2단 분기였는데, 이제 `User`를 아예 안 만들기 때문에 그 분기
+자체가 사라짐. `ShopUser`가 `email`/`password`/`name`/`phone`을 전부 자기 컬럼으로 직접 가지는
+완전히 독립된 매장별 계정이 됨 — 같은 사람이 여러 매장에서 일해도 매장마다 비밀번호가 다를 수
+있고, 한쪽을 고쳐도 다른 쪽엔 영향 없음.
 
 ### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` `STAFF-03`
 
@@ -648,7 +668,7 @@ sequenceDiagram
         C->>Ctrl: GET /staff/bookable
         Ctrl->>S: listBookableStaff(shopId)
         S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
-        Note over S: OWNER도 포함 — 사장님도 직접 시술을 맡을 수 있어서
+        Note over S: OWNER도 포함 — 사장님도 직접 시술을 맡을 수 있어서<br/>(OWNER 행도 email/name/phone이 User를 미러링하고 있어<br/>표시가 끊김없이 됨)
     end
     S-->>Ctrl: List<StaffResponse>
     Ctrl-->>C: 200
@@ -664,7 +684,7 @@ sequenceDiagram
     participant Repo as ShopUserRepository
 
     C->>Ctrl: PATCH /staff/{id} {name, phone, role, isActive}
-    Ctrl->>S: updateStaff(shopId, shopUserId, request, actorUserId)
+    Ctrl->>S: updateStaff(shopId, shopUserId, request, actorShopUserId)
     alt role == OWNER
         S-->>C: INVALID_INPUT (400)
     else
@@ -672,8 +692,8 @@ sequenceDiagram
         alt 없음 OR 다른 매장 소속
             S-->>C: STAFF_NOT_FOUND (404)
         else
-            S->>S: shopUser.changeRole(role)<br/>shopUser.user.changeName(name)<br/>shopUser.user.updatePhone(phone)
-            Note over S: role은 ShopUser에만 반영 — User의 전역 role은 안 건드림<br/>(다른 매장 소속인 같은 사람의 role까지 같이 바뀌면 안 되므로)
+            S->>S: shopUser.changeRole(role)<br/>shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
+            Note over S: 2026-10-25 — 이제 ShopUser 자신의 필드만 바꾸면 됨.<br/>예전엔 shopUser.user.changeName()처럼 공유 User를 고쳐서<br/>같은 사람이 소속된 다른 매장 이름까지 같이 바뀌는 숨은<br/>버그가 있었는데, 공유되는 User가 없어져서 구조적으로 사라짐
             alt isActive 바뀜
                 S->>S: shopUser.activate() 또는 deactivate()
             end
@@ -706,6 +726,47 @@ sequenceDiagram
         end
     end
 ```
+
+### `GET`/`PATCH /staff/me`, `PATCH /staff/me/password` (MANAGER, STAFF) `STAFF-07` `STAFF-08` `STAFF-09`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
+    participant Enc as PasswordEncoder
+
+    alt GET /staff/me
+        C->>Ctrl: GET /staff/me
+        Ctrl->>S: getMe(principal.shopUserId)
+        S->>Repo: findById(shopUserId)
+        S-->>Ctrl: StaffMeResponse
+    else PATCH /staff/me
+        C->>Ctrl: PATCH /staff/me {name, phone}
+        Ctrl->>S: updateMe(principal.shopUserId, request)
+        S->>Repo: findById(shopUserId)
+        S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
+        S-->>Ctrl: StaffMeResponse
+    else PATCH /staff/me/password
+        C->>Ctrl: PATCH /staff/me/password {currentPassword, newPassword}
+        Ctrl->>S: changeMyPassword(principal.shopUserId, request)
+        S->>Repo: findById(shopUserId)
+        S->>Enc: matches(currentPassword, shopUser.password)
+        alt 불일치
+            S-->>C: INVALID_CURRENT_PASSWORD (400)
+        else
+            S->>Enc: encode(newPassword)
+            S->>S: shopUser.changePassword(encoded)
+        end
+    end
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 신규(2026-10-25) — 직원(MANAGER/STAFF)은 더 이상 `User`가 없어서 `/users/me`를
+못 씀(그쪽은 이제 OWNER 전용으로 좁혀짐, `USER-01`~`USER-06` 참고). `principal.shopUserId`가
+곧 수정 대상 행이라 `shopId` 교차 확인 자체가 필요 없음 — 토큰 주체가 자기 자신이므로 "다른
+매장 소속이면 거부" 같은 가드가 원천적으로 불필요.
 
 ---
 

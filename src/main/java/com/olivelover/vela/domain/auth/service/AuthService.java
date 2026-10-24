@@ -50,6 +50,8 @@ public class AuthService {
         return slug;
     }
 
+    // users 테이블엔 이제 매장 소유자(OWNER)만 들어감(2026-10-24, User/ShopUser 완전 분리) —
+    // StaffService.createStaff()가 더 이상 User를 만들지 않으므로 단순 존재 체크로 충분함
     @Transactional(readOnly = true)
     public CheckEmailResponse checkEmail(String email) {
         return new CheckEmailResponse(userRepository.existsByEmail(email));
@@ -76,94 +78,102 @@ public class AuthService {
                 .build();
         shopRepository.save(shop);
 
-        // 사장님도 예약 담당자로 배정 가능하도록 shop_user 행을 만들어둠 (직원 관리 목록에는 role=OWNER로 필터링되어 노출 안 됨)
+        // 사장님도 예약 담당자로 배정 가능하도록 shop_user 행을 만들어둠(직원 관리 목록에는
+        // role=OWNER로 필터링되어 노출 안 됨). email/name/phone은 User를 그대로 미러링한
+        // 표시 전용 사본 — listBookableStaff()/감사이력 표시가 OWNER·직원 구분 없이 항상
+        // ShopUser 필드만 읽으면 되게 하기 위함(비밀번호는 복사 안 함, 오너 로그인은 계속 User로)
         ShopUser ownerShopUser = ShopUser.builder()
                 .shop(shop)
                 .user(user)
+                .email(user.getEmail())
+                .name(user.getName())
+                .phone(user.getPhone())
                 .role(Role.OWNER)
                 .build();
         shopUserRepository.save(ownerShopUser);
 
-        String accessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), user.getRole());
-        String refreshToken = jwtProvider.createRefreshToken(user.getId());
+        String accessToken = jwtProvider.createAccessToken(ownerShopUser.getId(), shop.getId(), Role.OWNER, user.getId());
+        String refreshToken = jwtProvider.createRefreshToken(ownerShopUser.getId());
 
         refreshTokenRepository.save(RefreshToken.builder()
-                .user(user)
-                .shop(shop)
+                .shopUser(ownerShopUser)
                 .token(refreshToken)
                 .expiresAt(jwtProvider.getRefreshTokenExpiry())
                 .build());
 
         return new SignupResponse(
+                ownerShopUser.getId(),
                 user.getId(),
                 user.getEmail(),
                 user.getName(),
-                user.getRole(),
+                Role.OWNER,
                 shop.getId(),
                 accessToken,
                 refreshToken
         );
     }
 
+    // 매장코드(shopSlug) 유무로 완전히 다른 두 경로를 탐 — 사장님은 User(email+password)로
+    // 인증하고, 직원은 더 이상 User를 거치지 않고 ShopUser 자신의 email+password로 직접
+    // 인증함(2026-10-24, User/ShopUser 완전 분리). 실패 사유는 구분해서 안 알려줌(기존 관례)
     public LoginResponse login(LoginRequest request) {
+        if (request.shopSlug() == null || request.shopSlug().isBlank()) {
+            return loginAsOwner(request);
+        }
+        return loginAsStaff(request);
+    }
+
+    private LoginResponse loginAsOwner(LoginRequest request) {
         User user = userRepository.findByEmail(request.email())
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
-
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
+        Shop shop = shopRepository.findByOwnerId(user.getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+        ShopUser shopUser = shopUserRepository.findByUserIdAndShopId(user.getId(), shop.getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
 
-        // 한 유저가 여러 매장에 소속될 수 있어서(알바처럼 여러 매장에서 일하는 경우), "유저 →
-        // 매장"으로 거슬러 올라가면 모호해짐. 그래서 매장코드(slug)를 보냈는지로 분기함 — user.role이
-        // 전역 OWNER라고 해서 곧바로 "그 사람 소유 매장"으로 단정하면 안 됨: OWNER가 동시에 다른
-        // 매장의 직원(ShopUser.role=STAFF/MANAGER)일 수도 있어서, user.role만 보고 분기하면 그
-        // 사람이 매장코드를 정확히 보내도 무시된 채 항상 본인 소유 매장으로 로그인돼버리는 버그가
-        // 있었음(2026-10-24 수정). 매장코드를 안 보낸 경우에만 "본인 소유 매장" 경로를 쓰고(기존
-        // 사장님 로그인 탭 그대로), 보낸 경우엔 전역 role과 무관하게 항상 그 매장의 ShopUser 기준으로
-        // 판단함. 틀린 이유는 구분해서 안 알려줌(기존 LOGIN_FAILED 관례와 동일)
-        Shop shop;
-        Role effectiveRole;
-        if (request.shopSlug() == null || request.shopSlug().isBlank()) {
-            if (user.getRole() != Role.OWNER) {
-                throw new BusinessException(ErrorCode.LOGIN_FAILED);
-            }
-            shop = shopRepository.findByOwnerId(user.getId())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
-            effectiveRole = Role.OWNER;
-        } else {
-            Shop targetShop = shopRepository.findBySlug(request.shopSlug())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
-            ShopUser shopUser = shopUserRepository.findByUserIdAndShopId(user.getId(), targetShop.getId())
-                    .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
-            if (!shopUser.isActive()) {
-                throw new BusinessException(ErrorCode.LOGIN_FAILED);
-            }
-            shop = targetShop;
-            // 같은 유저라도 매장마다 역할이 다를 수 있어서(여러 매장에서 일하는 경우), 유저의
-            // 전역 role이 아니라 "이 매장에서의" role을 토큰에 실음
-            effectiveRole = shopUser.getRole();
+        return issueLoginResponse(shopUser, Role.OWNER, user.getId(), resolvePictureUrl(user));
+    }
+
+    private LoginResponse loginAsStaff(LoginRequest request) {
+        Shop shop = shopRepository.findBySlug(request.shopSlug())
+                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+        ShopUser shopUser = shopUserRepository.findByShopIdAndEmail(shop.getId(), request.email())
+                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+        if (!passwordEncoder.matches(request.password(), shopUser.getPassword())) {
+            throw new BusinessException(ErrorCode.LOGIN_FAILED);
+        }
+        if (!shopUser.isActive()) {
+            throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
 
-        String accessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), effectiveRole);
-        String refreshToken = jwtProvider.createRefreshToken(user.getId());
+        return issueLoginResponse(shopUser, shopUser.getRole(), null, null);
+    }
+
+    private LoginResponse issueLoginResponse(ShopUser shopUser, Role effectiveRole, UUID userId, String pictureUrl) {
+        Shop shop = shopUser.getShop();
+        String accessToken = jwtProvider.createAccessToken(shopUser.getId(), shop.getId(), effectiveRole, userId);
+        String refreshToken = jwtProvider.createRefreshToken(shopUser.getId());
 
         refreshTokenRepository.save(RefreshToken.builder()
-                .user(user)
-                .shop(shop)
+                .shopUser(shopUser)
                 .token(refreshToken)
                 .expiresAt(jwtProvider.getRefreshTokenExpiry())
                 .build());
 
         return new LoginResponse(
-                user.getId(),
-                user.getName(),
-                user.getEmail(),
+                shopUser.getId(),
+                userId,
+                shopUser.getName(),
+                shopUser.getEmail(),
                 effectiveRole,
                 shop.getId(),
                 shop.getName(),
                 accessToken,
                 refreshToken,
-                resolvePictureUrl(user)
+                pictureUrl
         );
     }
 
@@ -171,7 +181,7 @@ public class AuthService {
         return user.getProfileImageKey() != null ? s3PhotoUrlService.presignGetUrl(user.getProfileImageKey()) : null;
     }
 
-    // 재사용 탐지 시 revokeAllByUserId를 실행한 뒤 BusinessException을 던지는데,
+    // 재사용 탐지 시 revokeAllByShopUserId를 실행한 뒤 BusinessException을 던지는데,
     // 기본 rollback 정책이면 그 예외 때문에 방금 실행한 revoke UPDATE까지 롤백되어 버림
     // (탈취 의심 세션이 살아남는 심각한 문제) -> BusinessException은 롤백하지 않도록 예외 처리
     @Transactional(noRollbackFor = BusinessException.class)
@@ -186,8 +196,8 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_TOKEN));
 
         if (stored.isRevoked()) {
-            // 이미 로테이션되어 폐기된 토큰의 재사용 시도 → 탈취 의심, 해당 유저 세션 전체 무효화
-            refreshTokenRepository.revokeAllByUserId(stored.getUser().getId(), OffsetDateTime.now());
+            // 이미 로테이션되어 폐기된 토큰의 재사용 시도 → 탈취 의심, 이 로그인 세션 전체 무효화
+            refreshTokenRepository.revokeAllByShopUserId(stored.getShopUser().getId(), OffsetDateTime.now());
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_REUSED);
         }
 
@@ -195,30 +205,24 @@ public class AuthService {
             throw new BusinessException(ErrorCode.EXPIRED_TOKEN);
         }
 
-        User user = stored.getUser();
-        // 매장을 다시 추측하지 않고, 로그인 시점에 이 토큰에 저장해둔 매장을 그대로 재사용
-        // (한 유저가 여러 매장에 소속될 수 있어서 재발급 시점엔 더 이상 추측이 안 됨)
-        Shop shop = stored.getShop();
-        if (shop == null) {
+        // 토큰이 가리키는 ShopUser를 그대로 다시 불러옴 — 전역 role과 매장 role이 달라서 생기던
+        // 혼동 자체가 없어짐(재조회할 두 번째 신원이 없음, 2026-10-24 User/ShopUser 분리).
+        // 비활성화/삭제된 직원의 리프레시 토큰이 만료 전까지 계속 유효하던 갭도 겸사겸사 막음
+        ShopUser shopUser = stored.getShopUser();
+        if (shopUser.isDeleted() || !shopUser.isActive()) {
             throw new BusinessException(ErrorCode.INVALID_TOKEN);
         }
 
-        // OWNER는 역할이 바뀔 일이 없어 그대로 사용. 그 외엔 로그인 이후 이 매장에서의 역할이
-        // 바뀌었을 수도 있으니(예: STAFF -> MANAGER) 매번 ShopUser에서 다시 조회
-        Role effectiveRole = user.getRole() == Role.OWNER
-                ? Role.OWNER
-                : shopUserRepository.findByUserIdAndShopId(user.getId(), shop.getId())
-                        .map(ShopUser::getRole)
-                        .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_TOKEN));
+        UUID userId = shopUser.getUser() != null ? shopUser.getUser().getId() : null;
+        Shop shop = shopUser.getShop();
 
         stored.revoke();
 
-        String newAccessToken = jwtProvider.createAccessToken(user.getId(), shop.getId(), effectiveRole);
-        String newRefreshToken = jwtProvider.createRefreshToken(user.getId());
+        String newAccessToken = jwtProvider.createAccessToken(shopUser.getId(), shop.getId(), shopUser.getRole(), userId);
+        String newRefreshToken = jwtProvider.createRefreshToken(shopUser.getId());
 
         refreshTokenRepository.save(RefreshToken.builder()
-                .user(user)
-                .shop(shop)
+                .shopUser(shopUser)
                 .token(newRefreshToken)
                 .expiresAt(jwtProvider.getRefreshTokenExpiry())
                 .build());
@@ -226,9 +230,7 @@ public class AuthService {
         return new ReissueResponse(newAccessToken, newRefreshToken);
     }
 
-    // 재사용 탐지 때 쓰는 것과 같은 메서드 재사용 — 로그아웃도 결국 "이 유저의 모든 세션을
-    // 더 이상 못 쓰게 만든다"는 점에서 동일한 동작이라 별도 메서드를 새로 안 만듦
-    public void logout(UUID userId) {
-        refreshTokenRepository.revokeAllByUserId(userId, OffsetDateTime.now());
+    public void logout(UUID shopUserId) {
+        refreshTokenRepository.revokeAllByShopUserId(shopUserId, OffsetDateTime.now());
     }
 }

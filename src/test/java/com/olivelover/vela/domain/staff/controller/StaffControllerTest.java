@@ -1,7 +1,10 @@
 package com.olivelover.vela.domain.staff.controller;
 
+import com.olivelover.vela.domain.staff.dto.ChangeStaffPasswordRequest;
 import com.olivelover.vela.domain.staff.dto.CreateStaffRequest;
+import com.olivelover.vela.domain.staff.dto.StaffMeResponse;
 import com.olivelover.vela.domain.staff.dto.StaffResponse;
+import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.staff.service.StaffService;
 import com.olivelover.vela.domain.user.entity.Role;
@@ -49,10 +52,10 @@ class StaffControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -79,7 +82,7 @@ class StaffControllerTest {
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
-        when(staffService.createStaff(eq(shopId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(staffService.createStaff(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.STAFF);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/staff")
@@ -150,7 +153,7 @@ class StaffControllerTest {
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
         UUID shopUserId = UUID.randomUUID();
-        when(staffService.updateStaff(eq(shopId), eq(shopUserId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(staffService.updateStaff(eq(shopId), eq(shopUserId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateStaffRequest request = new UpdateStaffRequest("변경이름", "010-0000-0000", Role.STAFF, true);
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/staff/" + shopUserId)
@@ -192,5 +195,80 @@ class StaffControllerTest {
 
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/v1/staff/" + shopUserId).with(as(role)))
                 .andExpect(status().isNoContent());
+    }
+
+    private StaffMeResponse sampleMeResponse() {
+        return new StaffMeResponse(shopUserId, "staff@vela.test", "직원", "010-0000-0000", Role.STAFF);
+    }
+
+    // STAFF-07-C01
+    @Test
+    void 내_정보_조회는_OWNER를_거부한다() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/staff/me").with(as(Role.OWNER)))
+                .andExpect(status().isForbidden());
+    }
+
+    // STAFF-07-C02
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"MANAGER", "STAFF"})
+    void 내_정보_조회는_MANAGER_STAFF를_허용한다(Role role) throws Exception {
+        when(staffService.getMe(shopUserId)).thenReturn(sampleMeResponse());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/staff/me").with(as(role)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.email").value("staff@vela.test"));
+    }
+
+    // STAFF-08-C01
+    @Test
+    void 내_정보_수정은_OWNER를_거부한다() throws Exception {
+        UpdateStaffMeRequest request = new UpdateStaffMeRequest("새이름", "010-1234-5678");
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/staff/me")
+                        .with(as(Role.OWNER))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    // STAFF-08-C02
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"MANAGER", "STAFF"})
+    void 내_정보_수정은_MANAGER_STAFF를_허용한다(Role role) throws Exception {
+        when(staffService.updateMe(eq(shopUserId), any())).thenReturn(sampleMeResponse());
+        UpdateStaffMeRequest request = new UpdateStaffMeRequest("새이름", "010-1234-5678");
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/staff/me")
+                        .with(as(role))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    // STAFF-09-C01
+    @Test
+    void 비밀번호_변경은_OWNER를_거부한다() throws Exception {
+        ChangeStaffPasswordRequest request = new ChangeStaffPasswordRequest("old1234", "new12345");
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/staff/me/password")
+                        .with(as(Role.OWNER))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    // STAFF-09-C02
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"MANAGER", "STAFF"})
+    void 비밀번호_변경은_MANAGER_STAFF를_허용한다(Role role) throws Exception {
+        ChangeStaffPasswordRequest request = new ChangeStaffPasswordRequest("old1234", "new12345");
+
+        mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/staff/me/password")
+                        .with(as(role))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
     }
 }

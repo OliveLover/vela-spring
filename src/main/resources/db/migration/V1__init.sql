@@ -1,6 +1,7 @@
 -- ================================================================
--- V1~V2를 하나로 합친 초기 스키마 (2026-10-19 재squash)
--- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 V1~V2가 이미 적용돼 있다면
+-- 초기 스키마 (2026-10-25 재squash — 직전 V1 + shop_users/refresh_tokens 분리
+-- 재설계였던 V2__shop_user_self_contained_identity.sql을 합침)
+-- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 이미 마이그레이션이 적용돼 있다면
 -- 이 파일을 적용하면 안 됨(Flyway가 체크섬 불일치로 거부함). 신규/초기화된 DB 전용.
 -- ================================================================
 
@@ -50,31 +51,22 @@ CREATE INDEX idx_shops_owner_id ON shops (owner_id);
 CREATE INDEX idx_shops_slug     ON shops (slug);
 
 -- ================================================================
--- Refresh Tokens (로테이션 + 재사용 감지)
--- ================================================================
-CREATE TABLE refresh_tokens (
-    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id     UUID         NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    -- 로그인 시점에 고른 매장 — 한 유저가 여러 매장에 소속될 수 있어서, 재발급(reissue) 시점에
-    -- 매장을 다시 추측하지 않고 이 값을 그대로 재사용함
-    shop_id     UUID         REFERENCES shops (id),
-    token       VARCHAR(500) UNIQUE NOT NULL,
-    expires_at  TIMESTAMPTZ  NOT NULL,
-    revoked_at  TIMESTAMPTZ,                            -- NULL = 유효
-    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_refresh_tokens_token    ON refresh_tokens (token);
-CREATE INDEX idx_refresh_tokens_user_id  ON refresh_tokens (user_id);
-CREATE INDEX idx_refresh_tokens_shop_id  ON refresh_tokens (shop_id);
-
--- ================================================================
 -- Shop Users (매장 소속 - OWNER / MANAGER / STAFF)
+-- refresh_tokens가 이 테이블을 참조하므로(V2) refresh_tokens보다 먼저 만듦
 -- ================================================================
 CREATE TABLE shop_users (
     id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     shop_id     UUID        NOT NULL REFERENCES shops (id),
-    user_id     UUID        NOT NULL REFERENCES users (id),
+    -- OWNER 본인 행만 채워짐(가입 시 자기 User를 그대로 가리킴) — 직원(STAFF/MANAGER) 행은
+    -- 더 이상 User를 참조하지 않고 아래 email/password/name/phone을 자기 자신의 로그인
+    -- 정보로 직접 가짐(V2, "User는 IAM 루트 계정 / ShopUser는 IAM 하위 사용자" 분리)
+    user_id     UUID        REFERENCES users (id),
+    -- 직원 행에선 로그인에 실제로 쓰이는 값, OWNER 행에선 User를 그대로 미러링한 표시 전용
+    -- 사본(로그인은 여전히 User로 함) (V2)
+    email       VARCHAR(255),
+    password    VARCHAR(255),
+    name        VARCHAR(100),
+    phone       VARCHAR(20),
     role        VARCHAR(20) NOT NULL CHECK (role IN ('OWNER', 'MANAGER', 'STAFF')),
     is_active   BOOLEAN     NOT NULL DEFAULT TRUE,
     joined_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -86,12 +78,30 @@ CREATE TABLE shop_users (
     -- 등록자/수정자(자기 자신 테이블 참조, V15)
     created_by_shop_user_id UUID REFERENCES shop_users (id),
     updated_by_shop_user_id UUID REFERENCES shop_users (id),
-    UNIQUE (shop_id, user_id)
+    UNIQUE (shop_id, email)  -- V2: UNIQUE(shop_id, user_id)에서 변경
 );
 
 CREATE INDEX idx_shop_users_shop_id ON shop_users (shop_id);
 CREATE INDEX idx_shop_users_user_id ON shop_users (user_id);
 CREATE INDEX idx_shop_users_shop_id_is_deleted ON shop_users (shop_id, is_deleted);
+
+-- ================================================================
+-- Refresh Tokens (로테이션 + 재사용 감지)
+-- ================================================================
+CREATE TABLE refresh_tokens (
+    id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    -- 이 로그인 세션의 주체 — OWNER도 가입 시 자기 매장의 ShopUser를 항상 같이 가지므로
+    -- 모든 세션에 예외 없이 존재함. 매장은 shop_user_id로 파생되므로 별도 shop_id는 필요
+    -- 없음(V2, 기존 user_id+shop_id 2개 FK를 이 하나로 통합)
+    shop_user_id  UUID         NOT NULL REFERENCES shop_users (id) ON DELETE CASCADE,
+    token         VARCHAR(500) UNIQUE NOT NULL,
+    expires_at    TIMESTAMPTZ  NOT NULL,
+    revoked_at    TIMESTAMPTZ,                            -- NULL = 유효
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_refresh_tokens_token         ON refresh_tokens (token);
+CREATE INDEX idx_refresh_tokens_shop_user_id  ON refresh_tokens (shop_user_id);
 
 -- ================================================================
 -- Services (시술 메뉴)

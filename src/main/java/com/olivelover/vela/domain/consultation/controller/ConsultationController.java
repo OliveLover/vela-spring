@@ -32,7 +32,7 @@ public class ConsultationController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateConsultationRequest request
     ) {
-        ConsultationResponse response = consultationService.createConsultation(principal.getShopId(), request, principal.getUserId());
+        ConsultationResponse response = consultationService.createConsultation(principal.getShopId(), request, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -56,7 +56,7 @@ public class ConsultationController {
             @PathVariable UUID consultationId,
             @Valid @RequestBody UpdateConsultationRequest request
     ) {
-        ConsultationResponse response = consultationService.updateConsultation(principal.getShopId(), consultationId, request, principal.getUserId());
+        ConsultationResponse response = consultationService.updateConsultation(principal.getShopId(), consultationId, request, principal.getShopUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

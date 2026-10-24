@@ -27,9 +27,27 @@ public class ShopUser extends BaseTimeEntity {
     @JoinColumn(name = "shop_id", nullable = false)
     private Shop shop;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false)
+    // OWNER 본인 행만 채워짐(가입 시 자기 User를 그대로 가리킴) — 직원(STAFF/MANAGER) 행은
+    // 더 이상 User를 참조하지 않고 아래 email/password/name/phone을 자기 자신의 로그인
+    // 정보로 직접 가짐(2026-10-24, "User는 IAM 루트 계정 / ShopUser는 IAM 하위 사용자" 분리)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
     private User user;
+
+    // 직원 행에선 로그인에 실제로 쓰이는 값, OWNER 행에선 User를 그대로 미러링한 표시 전용
+    // 사본(로그인은 여전히 User로 함) — listBookableStaff()/감사이력(createdByName 등) 같은
+    // 표시 로직이 OWNER/직원 구분 없이 항상 이 필드만 읽으면 되게 하기 위함
+    @Column(name = "email", length = 255)
+    private String email;
+
+    @Column(name = "password", length = 255)
+    private String password;
+
+    @Column(name = "name", length = 100)
+    private String name;
+
+    @Column(name = "phone", length = 20)
+    private String phone;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
@@ -63,9 +81,14 @@ public class ShopUser extends BaseTimeEntity {
     }
 
     @Builder
-    private ShopUser(Shop shop, User user, Role role, ShopUser createdBy) {
+    private ShopUser(Shop shop, User user, String email, String password, String name, String phone,
+                      Role role, ShopUser createdBy) {
         this.shop = shop;
         this.user = user;
+        this.email = email;
+        this.password = password;
+        this.name = name;
+        this.phone = phone;
         this.role = role;
         this.isActive = true;
         this.isDeleted = false;
@@ -85,6 +108,18 @@ public class ShopUser extends BaseTimeEntity {
 
     public void changeRole(Role role) {
         this.role = role;
+    }
+
+    public void changeName(String name) {
+        this.name = name;
+    }
+
+    public void updatePhone(String phone) {
+        this.phone = phone;
+    }
+
+    public void changePassword(String encodedPassword) {
+        this.password = encodedPassword;
     }
 
     public void markUpdatedBy(ShopUser updatedBy) {

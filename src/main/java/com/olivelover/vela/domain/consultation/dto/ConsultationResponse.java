@@ -44,15 +44,15 @@ public record ConsultationResponse(
                 customer.getBirthDate(),
                 customer.getGender(),
                 shopUser != null ? shopUser.getId() : null,
-                shopUser != null ? shopUser.getUser().getName() : null,
+                shopUser != null ? shopUser.getName() : null,
                 shopUser != null ? shopUser.getRole() : null,
                 localStartsAt.toLocalDate(),
                 localStartsAt.toLocalTime(),
                 localEndsAt.toLocalTime(),
                 toFrontendStatus(consultation.getStatus()),
                 consultation.getNote(),
-                consultation.getCreatedBy() != null ? consultation.getCreatedBy().getUser().getName() : null,
-                consultation.getUpdatedBy() != null ? consultation.getUpdatedBy().getUser().getName() : null
+                consultation.getCreatedBy() != null ? consultation.getCreatedBy().getName() : null,
+                consultation.getUpdatedBy() != null ? consultation.getUpdatedBy().getName() : null
         );
     }
 

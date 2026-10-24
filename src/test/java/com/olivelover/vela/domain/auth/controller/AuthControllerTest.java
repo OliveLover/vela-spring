@@ -42,7 +42,7 @@ class AuthControllerTest {
 
     private LoginResponse sampleLoginResponse() {
         return new LoginResponse(
-                UUID.randomUUID(), "사장", "owner@vela.test", Role.OWNER,
+                UUID.randomUUID(), UUID.randomUUID(), "사장", "owner@vela.test", Role.OWNER,
                 UUID.randomUUID(), "테스트샵", "access-token", "refresh-token", null
         );
     }

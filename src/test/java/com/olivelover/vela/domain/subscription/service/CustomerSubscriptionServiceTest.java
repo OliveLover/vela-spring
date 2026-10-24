@@ -535,7 +535,7 @@ class CustomerSubscriptionServiceTest {
             UpdateCustomerSubscriptionRequest request = new UpdateCustomerSubscriptionRequest(newExpiry);
             when(customerSubscriptionRepository.findById(subscription.getId())).thenReturn(Optional.of(subscription));
             when(customerSubscriptionItemRepository.findByCustomerSubscriptionId(subscription.getId())).thenReturn(List.of());
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             CustomerSubscriptionResponse response = service.updateExpiry(shopId, subscription.getId(), request, actorUserId);
 
@@ -582,7 +582,7 @@ class CustomerSubscriptionServiceTest {
             item.setRemainingValue(3000);
             UpdateCustomerSubscriptionItemRequest request = new UpdateCustomerSubscriptionItemRequest(8000);
             when(customerSubscriptionItemRepository.findById(item.getId())).thenReturn(Optional.of(item));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             CustomerSubscriptionItemResponse response = service.adjustItemRemaining(shopId, item.getId(), request, actorUserId);
 
@@ -599,7 +599,7 @@ class CustomerSubscriptionServiceTest {
             item.setRemainingValue(3000);
             UpdateCustomerSubscriptionItemRequest request = new UpdateCustomerSubscriptionItemRequest(3000);
             when(customerSubscriptionItemRepository.findById(item.getId())).thenReturn(Optional.of(item));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             service.adjustItemRemaining(shopId, item.getId(), request, actorUserId);
 

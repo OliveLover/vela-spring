@@ -326,7 +326,7 @@ class SubscriptionPlanServiceTest {
             UpdateSubscriptionPlanRequest request = new UpdateSubscriptionPlanRequest(
                     "새이름", 50000, 2, List.of(amountItem("포인트", 20000, false, null)), false);
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
             when(subscriptionPlanItemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             SubscriptionPlanResponse response = subscriptionPlanService.updatePlan(shopId, planId, request, actorUserId);

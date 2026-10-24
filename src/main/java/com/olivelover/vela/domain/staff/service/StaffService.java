@@ -4,12 +4,14 @@ import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
+import com.olivelover.vela.domain.staff.dto.ChangeStaffPasswordRequest;
 import com.olivelover.vela.domain.staff.dto.CreateStaffRequest;
+import com.olivelover.vela.domain.staff.dto.StaffEmailCheckResponse;
+import com.olivelover.vela.domain.staff.dto.StaffMeResponse;
 import com.olivelover.vela.domain.staff.dto.StaffResponse;
+import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.user.entity.Role;
-import com.olivelover.vela.domain.user.entity.User;
-import com.olivelover.vela.domain.user.repository.UserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -25,43 +27,37 @@ import java.util.UUID;
 @Transactional
 public class StaffService {
 
-    private final UserRepository userRepository;
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public StaffResponse createStaff(UUID shopId, CreateStaffRequest request, UUID actorUserId) {
+    // 직원(ShopUser)은 더 이상 User를 거치지 않고 자기 email을 직접 가지므로, "이 매장에 이미
+    // 있는 이메일인가"만 보면 됨(2026-10-24, User/ShopUser 완전 분리 — 예전엔 User 테이블까지
+    // 거슬러 올라가 "다른 매장 소속이면 재사용 허용" 분기가 있었는데, 이제 매장마다 완전히
+    // 독립된 계정이라 그 분기 자체가 사라짐)
+    @Transactional(readOnly = true)
+    public StaffEmailCheckResponse checkEmail(UUID shopId, String email) {
+        return new StaffEmailCheckResponse(shopUserRepository.existsByShopIdAndEmail(shopId, email));
+    }
+
+    public StaffResponse createStaff(UUID shopId, CreateStaffRequest request, UUID actorShopUserId) {
         if (request.role() == Role.OWNER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
-
-        // 같은 사람이 알바처럼 여러 매장에서 동시에 일할 수 있어서, 이메일이 이미 존재하면
-        // (다른 매장 소속이든 뭐든) 바로 중복으로 막지 않고 "이 매장에"는 아직 없는지만 확인함.
-        // 이미 이 매장 소속이면 진짜 중복, 아니면 기존 계정(비밀번호도 그대로)에 이 매장
-        // 소속만 새로 추가 — 요청에 담긴 비밀번호는 이 경우 쓰이지 않음(본인 계정 비번 유지)
-        User user = userRepository.findByEmail(request.email()).orElse(null);
-        if (user != null) {
-            if (shopUserRepository.existsByShopIdAndUserId(shopId, user.getId())) {
-                throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
-            }
-        } else {
-            user = User.builder()
-                    .email(request.email())
-                    .password(passwordEncoder.encode(request.password()))
-                    .name(request.name())
-                    .phone(request.phone())
-                    .role(request.role())
-                    .build();
-            userRepository.save(user);
+        if (shopUserRepository.existsByShopIdAndEmail(shopId, request.email())) {
+            throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
         }
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         ShopUser shopUser = ShopUser.builder()
                 .shop(shop)
-                .user(user)
+                .email(request.email())
+                .password(passwordEncoder.encode(request.password()))
+                .name(request.name())
+                .phone(request.phone())
                 .role(request.role())
                 .createdBy(actor)
                 .build();
@@ -87,19 +83,20 @@ public class StaffService {
                 .toList();
     }
 
-    public StaffResponse updateStaff(UUID shopId, UUID shopUserId, UpdateStaffRequest request, UUID actorUserId) {
+    public StaffResponse updateStaff(UUID shopId, UUID shopUserId, UpdateStaffRequest request, UUID actorShopUserId) {
         if (request.role() == Role.OWNER) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
         ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
-        // role은 매장마다 다를 수 있어서 ShopUser에만 반영 — 유저의 전역 role은 더 이상 안 건드림
-        // (다른 매장에 소속된 같은 사람의 role까지 같이 바뀌어 버리는 걸 막기 위함)
+        // 이제 이 ShopUser 자신의 필드만 바꾸면 됨 — 예전엔 shopUser.getUser()를 거쳐 공유
+        // User를 고쳐서, 같은 사람이 소속된 다른 매장까지 이름/전화번호가 같이 바뀌는 숨은
+        // 버그가 있었는데, 애초에 공유되는 User가 없어져서 구조적으로 사라짐(2026-10-24)
         shopUser.changeRole(request.role());
-        shopUser.getUser().changeName(request.name());
-        shopUser.getUser().updatePhone(request.phone());
+        shopUser.changeName(request.name());
+        shopUser.updatePhone(request.phone());
         shopUser.markUpdatedBy(actor);
 
         if (request.isActive() && !shopUser.isActive()) {
@@ -119,6 +116,32 @@ public class StaffService {
         }
 
         shopUser.delete();
+    }
+
+    // 직원 자기 정보 수정(/staff/me) — 토큰 주체 자체가 수정 대상 행이라 shopId 교차 확인 불필요
+    @Transactional(readOnly = true)
+    public StaffMeResponse getMe(UUID shopUserId) {
+        return StaffMeResponse.from(findShopUser(shopUserId));
+    }
+
+    public StaffMeResponse updateMe(UUID shopUserId, UpdateStaffMeRequest request) {
+        ShopUser shopUser = findShopUser(shopUserId);
+        shopUser.changeName(request.name());
+        shopUser.updatePhone(request.phone());
+        return StaffMeResponse.from(shopUser);
+    }
+
+    public void changeMyPassword(UUID shopUserId, ChangeStaffPasswordRequest request) {
+        ShopUser shopUser = findShopUser(shopUserId);
+        if (!passwordEncoder.matches(request.currentPassword(), shopUser.getPassword())) {
+            throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
+        }
+        shopUser.changePassword(passwordEncoder.encode(request.newPassword()));
+    }
+
+    private ShopUser findShopUser(UUID shopUserId) {
+        return shopUserRepository.findById(shopUserId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
     }
 
     private ShopUser findOwnedShopUser(UUID shopId, UUID shopUserId) {

@@ -19,7 +19,7 @@ public record MembershipRefundLineItemResponse(
                 refund.getId(),
                 refund.getMethod().name(),
                 refund.getAmount(),
-                refund.getRefundedBy() != null ? refund.getRefundedBy().getUser().getName() : null,
+                refund.getRefundedBy() != null ? refund.getRefundedBy().getName() : null,
                 refund.getNote(),
                 refund.getCreatedAt().atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime()
         );

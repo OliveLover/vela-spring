@@ -50,10 +50,10 @@ class ConsultationControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -69,7 +69,7 @@ class ConsultationControllerTest {
     @ParameterizedTest
     @EnumSource(Role.class)
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
-        when(consultationService.createConsultation(eq(shopId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(consultationService.createConsultation(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateConsultationRequest request = new CreateConsultationRequest(
                 UUID.randomUUID(), null, LocalDate.now(), LocalTime.of(10, 0), LocalTime.of(10, 30), "메모");
 
@@ -114,7 +114,7 @@ class ConsultationControllerTest {
     @EnumSource(Role.class)
     void 수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID consultationId = UUID.randomUUID();
-        when(consultationService.updateConsultation(eq(shopId), eq(consultationId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(consultationService.updateConsultation(eq(shopId), eq(consultationId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateConsultationRequest request = new UpdateConsultationRequest(
                 null, LocalDate.now(), LocalTime.of(11, 0), LocalTime.of(11, 30), "confirmed", "수정메모");
 

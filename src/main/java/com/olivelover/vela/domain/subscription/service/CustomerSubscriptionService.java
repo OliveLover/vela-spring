@@ -150,14 +150,14 @@ public class CustomerSubscriptionService {
 
     // "회원권·구독 조정" 화면에서 구독의 유효기간을 직접 조정 — 이름/가격 등 나머지 스냅샷
     // 필드는 안 건드림. 회원권과 달리 구독엔 무기한이 없어서 expiresAt은 항상 값이 있어야 함
-    public CustomerSubscriptionResponse updateExpiry(UUID shopId, UUID subscriptionId, UpdateCustomerSubscriptionRequest request, UUID actorUserId) {
+    public CustomerSubscriptionResponse updateExpiry(UUID shopId, UUID subscriptionId, UpdateCustomerSubscriptionRequest request, UUID actorShopUserId) {
         CustomerSubscription subscription = customerSubscriptionRepository.findById(subscriptionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND));
         if (!subscription.getCustomer().getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         subscription.updateExpiresAt(request.expiresAt());
         subscription.markUpdatedBy(actor);
 
@@ -168,14 +168,14 @@ public class CustomerSubscriptionService {
 
     // "회원권·구독 조정" 화면에서 구독 항목 하나의 남은 금액/횟수를 직접 조정 — 회원권 조정과
     // 같은 패턴으로 변화가 있으면 subscription_transactions에 기록을 남김
-    public CustomerSubscriptionItemResponse adjustItemRemaining(UUID shopId, UUID itemId, UpdateCustomerSubscriptionItemRequest request, UUID actorUserId) {
+    public CustomerSubscriptionItemResponse adjustItemRemaining(UUID shopId, UUID itemId, UpdateCustomerSubscriptionItemRequest request, UUID actorShopUserId) {
         CustomerSubscriptionItem item = customerSubscriptionItemRepository.findById(itemId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND));
         if (!item.getCustomerSubscription().getCustomer().getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         int before = item.getRemainingValue();
         item.setRemainingValue(request.remainingValue());
         item.markUpdatedBy(actor);
@@ -196,7 +196,7 @@ public class CustomerSubscriptionService {
     // 환불 방법·금액을 직접 고르고(합계는 pricePaid를 못 넘음), 남은 금액/횟수는 그 구독에 속한 모든
     // 항목(CustomerSubscriptionItem)을 전부 소멸(0)시켜 다시 못 쓰게 막음. ProcessRefundRequest의
     // creditRefundAmount는 무시. 한 번 환불되면 재환불 불가(터미널)
-    public List<CustomerSubscriptionOverviewResponse> refund(UUID shopId, UUID subscriptionId, ProcessRefundRequest request, UUID actorUserId) {
+    public List<CustomerSubscriptionOverviewResponse> refund(UUID shopId, UUID subscriptionId, ProcessRefundRequest request, UUID actorShopUserId) {
         CustomerSubscription subscription = findOwnedSubscription(shopId, subscriptionId);
         if (subscription.isRefunded()) {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_REFUNDED);
@@ -211,7 +211,7 @@ public class CustomerSubscriptionService {
             throw new BusinessException(ErrorCode.SUBSCRIPTION_REFUND_EXCEEDS_PAID);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         for (PaymentLineItemRequest line : requestedRefunds) {
             subscriptionRefundRepository.save(SubscriptionRefund.builder()
                     .customerSubscription(subscription)

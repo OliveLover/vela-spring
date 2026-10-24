@@ -31,6 +31,6 @@ public class DashboardController {
     @GetMapping("/staff")
     @PreAuthorize("hasRole('STAFF')")
     public ResponseEntity<ApiResponse<StaffDashboardResponse>> getStaffDashboard(@AuthenticationPrincipal CustomUserDetails principal) {
-        return ResponseEntity.ok(ApiResponse.success(dashboardService.getStaffDashboard(principal.getShopId(), principal.getUserId())));
+        return ResponseEntity.ok(ApiResponse.success(dashboardService.getStaffDashboard(principal.getShopId(), principal.getShopUserId())));
     }
 }

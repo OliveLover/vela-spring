@@ -1,7 +1,6 @@
 package com.olivelover.vela.domain.auth.entity;
 
-import com.olivelover.vela.domain.shop.entity.Shop;
-import com.olivelover.vela.domain.user.entity.User;
+import com.olivelover.vela.domain.shop.entity.ShopUser;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -22,15 +21,12 @@ public class RefreshToken {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
+    // 이 로그인 세션의 주체 — OWNER도 가입 시 자기 매장의 ShopUser를 항상 같이 가지므로
+    // 모든 세션에 예외 없이 존재함. 매장은 shopUser.getShop()으로 파생되므로 별도 FK 불필요
+    // (2026-10-24, User/ShopUser 완전 분리와 함께 user+shop 2개 FK를 이 하나로 통합)
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false)
-    private User user;
-
-    // 로그인 시점에 고른 매장 — 한 유저가 여러 매장에 소속될 수 있어서, 재발급(reissue) 시점에
-    // 매장을 다시 추측하지 않고 이 값을 그대로 재사용함
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "shop_id")
-    private Shop shop;
+    @JoinColumn(name = "shop_user_id", nullable = false)
+    private ShopUser shopUser;
 
     @Column(name = "token", nullable = false, unique = true, length = 500)
     private String token;
@@ -50,9 +46,8 @@ public class RefreshToken {
     }
 
     @Builder
-    private RefreshToken(User user, Shop shop, String token, OffsetDateTime expiresAt) {
-        this.user = user;
-        this.shop = shop;
+    private RefreshToken(ShopUser shopUser, String token, OffsetDateTime expiresAt) {
+        this.shopUser = shopUser;
         this.token = token;
         this.expiresAt = expiresAt;
     }

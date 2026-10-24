@@ -55,10 +55,10 @@ class BookingControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -81,7 +81,7 @@ class BookingControllerTest {
     @ParameterizedTest
     @EnumSource(Role.class)
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
-        when(bookingService.createBooking(eq(shopId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(bookingService.createBooking(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateBookingRequest request = new CreateBookingRequest(
                 UUID.randomUUID(), null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), "메모", null);
 
@@ -155,7 +155,7 @@ class BookingControllerTest {
     @EnumSource(Role.class)
     void 수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
-        when(bookingService.updateBooking(eq(shopId), eq(bookingId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(bookingService.updateBooking(eq(shopId), eq(bookingId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateBookingRequest request = new UpdateBookingRequest(
                 null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), "confirmed", "메모", 20000, 10000);
 
@@ -172,7 +172,7 @@ class BookingControllerTest {
     @EnumSource(Role.class)
     void 결제등록은_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
-        when(bookingService.processPayment(eq(shopId), eq(bookingId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(bookingService.processPayment(eq(shopId), eq(bookingId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         ProcessPaymentRequest request = new ProcessPaymentRequest(
                 20000, 0, List.of(new PaymentLineItemRequest("CARD", 20000)), null, null, null, null, null, null, null, null);
 
@@ -214,7 +214,7 @@ class BookingControllerTest {
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 환불은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
-        when(bookingService.refundBooking(eq(shopId), eq(bookingId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(bookingService.refundBooking(eq(shopId), eq(bookingId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         ProcessRefundRequest request = new ProcessRefundRequest(List.of(new PaymentLineItemRequest("CARD", 10000)), null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/bookings/" + bookingId + "/refund")

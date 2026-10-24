@@ -199,6 +199,7 @@ class ConsultationServiceTest {
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(staffOfOtherShop));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.createConsultation(shopId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
@@ -220,6 +221,7 @@ class ConsultationServiceTest {
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
             when(consultationRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
                     eq(shopUserId), any(), any(), any())).thenReturn(Optional.of(existing));
 
@@ -243,6 +245,7 @@ class ConsultationServiceTest {
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
             when(consultationRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
                     eq(shopUserId), any(), any(), any())).thenReturn(Optional.empty());
             when(bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(

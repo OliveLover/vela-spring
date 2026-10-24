@@ -50,7 +50,7 @@ public class CustomerMembershipController {
             @Valid @RequestBody UpdateCustomerMembershipRequest request
     ) {
         CustomerMembershipOverviewResponse response =
-                customerMembershipService.adjust(principal.getShopId(), membershipId, request, principal.getUserId());
+                customerMembershipService.adjust(principal.getShopId(), membershipId, request, principal.getShopUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -63,7 +63,7 @@ public class CustomerMembershipController {
             @Valid @RequestBody ProcessRefundRequest request
     ) {
         CustomerMembershipOverviewResponse response =
-                customerMembershipService.refund(principal.getShopId(), membershipId, request, principal.getUserId());
+                customerMembershipService.refund(principal.getShopId(), membershipId, request, principal.getShopUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

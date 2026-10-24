@@ -2013,7 +2013,7 @@ Response `201`
 
 ```
 POST   /auth/signup                          public          [구현됨] [테스트 작성됨] `AUTH-01`
-GET    /auth/check-email                     public          [구현됨] `AUTH-02`
+GET    /auth/check-email                     public          [구현됨] [테스트 작성됨] `AUTH-02`
 POST   /auth/login                           public          [구현됨] [테스트 작성됨] `AUTH-03`
 POST   /auth/reissue                         public          [구현됨] [테스트 작성됨] `AUTH-04`
 POST   /auth/logout                          all             [구현됨] `AUTH-05`
@@ -2075,6 +2075,10 @@ GET    /staff                                OWNER, MANAGER  [구현됨] [테스
 GET    /staff/bookable                       all             [구현됨] [테스트 작성됨] `STAFF-03`
 PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-04`
 DELETE /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-05`
+GET    /staff/check-email                    OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-06`
+GET    /staff/me                             MANAGER, STAFF  [구현됨] [테스트 작성됨] `STAFF-07`
+PATCH  /staff/me                             MANAGER, STAFF  [구현됨] [테스트 작성됨] `STAFF-08`
+PATCH  /staff/me/password                    MANAGER, STAFF  [구현됨] [테스트 작성됨] `STAFF-09`
 
 GET    /bookings                             all             [구현됨] [테스트 작성됨] `BKG-01`
 GET    /bookings/history                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `BKG-02`
@@ -2105,12 +2109,12 @@ GET    /dashboard                            OWNER, MANAGER  [구현됨] `DASH-0
 GET    /dashboard/staff                      STAFF           [구현됨] `DASH-02`
 ```
 
-**구현 78 / 미구현 0, 총 78개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
+**구현 82 / 미구현 0, 총 82개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
 새 엔드포인트를 추가/삭제할 때마다 위 목록과 이 줄만 같이 고치면 됨. 아래 날짜별 기록은 그 시점의
 변경 내역(델타)일 뿐이고 각자 누적 총계를 다시 안 적음 — 과거엔 여기저기서 총계를 따로 적다가
 서로 어긋나는 문제가 있었음, 2026-10-14 정리)
 
-**테스트 작성됨 63 / 78.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
+**테스트 작성됨 68 / 82.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
 목록과 이 줄만 같이 고치면 됨. 구현 총계와 마찬가지로 이 줄이 유일한 기준. 2026-10-20:
 `GET`/`POST`/`PATCH /services`/`DELETE /services/{id}` 4개로 시작해서, `POST`/
 `GET /customers/{id}/subscriptions` + `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`
@@ -2435,3 +2439,79 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 (`generateUniqueSlug()`의 `do-while` 재시도 로직 — `existsBySlug`를 `true, false` 순서로
 스텁해서 재시도가 실제로 일어나는지 `verify(times(2))`로 직접 확인). 엔드포인트 신규/삭제
 없음(+0, 기존 1개에 태그만 추가) — **테스트 작성됨 63 / 78**(12장 참고).
+
+2026-10-24: **"알바하다 자기 가게 차리기" 봉쇄 버그 + 연쇄된 권한 상승 버그 수정** —
+`StaffService.createStaff()`는 이메일이 이미 존재하면 기존 `User`를 재사용해서 직원으로만
+등록하는데, `signup()`은 그 이메일이 `User`로 존재하기만 해도 무조건 `EMAIL_DUPLICATED`로
+막고 있었음. 그래서 다른 매장 직원으로 먼저 등록된 사람은 영원히 자기 가게를 못 차리는
+버그였음(사용자 발견). "이미 **자기 소유 매장**이 있는가"로 기준을 바꿔서, 없으면 기존 `User`를
+재사용해서 새 매장의 OWNER로 만들어줌(`AUTH-01-S02` 재검증 필요하도록 변경, `AUTH-01-S04` 추가).
+이 수정 과정에서 같은 패턴의 버그가 `reissue()`에도 있는 걸 추가로 발견함: "다른 매장 OWNER가
+내 매장 직원이기도 한" 사람이 그 매장에서 로그인한 토큰을 재발급하면, `user.role`(전역)이
+OWNER라는 이유만으로 **실제로는 그 매장에서 STAFF인데도 OWNER 권한 토큰이 재발급**되는 권한
+상승 버그였음 — OWNER도 `signup()` 때 자기 매장에 `ShopUser`(role=OWNER)가 항상 같이 만들어지므로,
+전역 role과 무관하게 항상 `ShopUser`를 조회하는 쪽으로 통일해서 고침(`AUTH-04-S02` 재검증
+필요하도록 변경, `AUTH-04-S09` 추가). `login()`의 사장님 탭 분기도 같은 이유로 `user.role`
+사전 체크를 제거(결과는 기존과 동일, `findByOwnerId` 결과만으로 판단). 엔드포인트 신규/삭제
+없음(+0) — 테스트 작성됨 수는 변동 없음(기존 테스트 2개 교체 + 신규 2개 추가, `docs/
+test-scenarios.md`/`docs/sequence.md` 참고).
+
+2026-10-24: **위 수정을 사용자가 직접 웹에서 테스트하다가 발견한 연쇄 버그 2개 수정** —
+`GET /auth/check-email`(`AUTH-02`)이 여전히 `existsByEmail`만 보고 있어서, `signup()`은 이제
+통과시킬 사람(자기 소유 매장 없는 직원 계정)인데도 **프론트 가입 폼이 이 응답으로 제출 버튼
+자체를 막아버려서** 수정이 사실상 무의미해지는 문제였음. `checkEmail()`을 `signup()`과 같은
+기준("이미 자기 소유 매장이 있는가")으로 맞춤(`AUTH-02` 재분류: CRUD로 보고 범위 밖이었다가
+테스트 추가, `AUTH-02-S01~S03`). 같은 조사 중 `POST /staff`(직원 등록) 화면도 똑같이
+`check-email`을 썼는데, 이쪽은 "이 매장에 이미 소속돼 있는가"(`createStaff()`의 재사용 기준)가
+달라야 해서, 신규 엔드포인트 `GET /staff/check-email`(`STAFF-06`)을 따로 만들어 분리함(기존
+`AUTH-02`는 가입 화면 전용으로 유지) — 이건 알고 보니 원래부터 있던 버그로, "같은 사람이 여러
+매장에서 알바"하는 `createStaff()`의 재사용 로직을 프론트에서 한 번도 제대로 못 써봤던 상태였음.
+신규 엔드포인트 +1 — **구현 79 / 미구현 0, 총 79개, 테스트 작성됨 65 / 79**(12장 참고).
+
+2026-10-25: **`User`/`ShopUser` 완전 분리 — IAM 루트 계정/하위 사용자 모델로 재설계.**
+위에서 반복 패치했던 버그 체인(가입 차단, check-email 불일치, 재발급 권한 상승)의 근본
+원인이 "직원(ShopUser)이 매장 소유자(User)를 공유 FK로 참조하는 구조" 자체였음을 사용자가
+AWS IAM 비유로 짚어서, 패치 대신 구조를 바꿈:
+- `ShopUser.user_id`가 선택값이 됨. 직원은 더 이상 `User`를 안 만들고(`email`/`password`/
+  `name`/`phone`을 `ShopUser` 자신이 직접 가짐), 매장별로 완전히 독립된 계정이 됨 — 한
+  사람이 여러 매장에서 일해도 서로 비밀번호가 다를 수 있고, 한쪽을 고쳐도 다른 쪽엔 영향
+  없음. OWNER 본인의 `ShopUser` 행만 `user_id`를 채우고 나머지 필드는 `User`를 미러링한
+  표시 전용 사본.
+- JWT 주체(subject)가 `userId`에서 `shopUserId`로 바뀜(모든 세션에 항상 존재 — OWNER도
+  가입 시 자기 매장의 `ShopUser`를 항상 같이 가짐). `userId`는 OWNER 세션에서만 채워지는
+  별도 nullable 클레임으로 남아 `/users/me`를 계속 지원.
+- `RefreshToken.user`+`.shop` 2개 FK를 `.shopUser` 하나로 통합 — 로그아웃/재사용탐지
+  무효화 범위가 "그 사람의 모든 세션"에서 "이 로그인 세션 하나"로 좁아짐(부수적 개선).
+- `login()`이 사장님 탭(User 인증)과 직원 탭(ShopUser 자체 인증, User 테이블 아예 안 건드림)
+  으로 완전히 분리됨. `reissue()`는 재조회할 "두 번째 신원" 자체가 없어져서 권한 혼동
+  버그가 구조적으로 불가능해짐(겸사겸사 "비활성/삭제된 직원의 토큰이 계속 유효하던 갭"도
+  고침).
+- `checkEmail()`/`signup()`의 "자기 소유 매장이 있는가" 조인이 통째로 필요 없어짐 —
+  `users` 테이블엔 이제 OWNER만 들어가서 단순 `existsByEmail`로 되돌아감. `StaffService.
+  createStaff()`의 "기존 User 재사용" 분기도 전부 삭제(더 이상 재사용할 공유 계정이 없음).
+  `updateStaff()`가 직원 이름을 고치면 그 사람의 다른 매장 계정까지 바뀌던 숨은 버그도
+  구조적으로 사라짐.
+- 직원 자기 정보 수정용 신규 엔드포인트 `GET`/`PATCH /staff/me`, `PATCH /staff/me/password`
+  (`STAFF-07`~`STAFF-09`) 추가 — `/users/me`는 OWNER 전용으로 좁힘(직원 세션엔 `userId`가
+  없어서).
+- 표시 로직 15개 파일(`BookingResponse`/`ConsultationResponse`/`StaffResponse`/
+  `ServiceResponse`/`CustomerResponse`/회원권·구독 응답 DTO들/`DashboardService`/
+  `BookingService`/`ConsultationService`)이 `shopUser.getUser().getName()` 대신
+  `shopUser.getName()`을 직접 읽도록 수정. 작업자 조회 패턴이 있던 13개 파일도
+  `shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)`(2컬럼 조합 조회) →
+  `findById(actorShopUserId)`(단순 PK 조회)로 단순화.
+- DB 마이그레이션 `V2__shop_user_self_contained_identity.sql` — `shop_users`에
+  `email`/`password`/`name`/`phone` 컬럼 추가 + `user_id` NOT NULL 해제, 기존 직원 행의
+  로그인 정보를 연결된 `users` 행에서 복사해온 뒤(기존에 여러 매장이 공유하던 계정을 실제로
+  쪼갬) 분리, 스태프 전용으로만 존재하던 `users` 행 정리, `UNIQUE(shop_id, user_id)` →
+  `UNIQUE(shop_id, email)`. `refresh_tokens`도 `user_id`+`shop_id` → `shop_user_id`로 교체
+  (개발 중 데이터라 기존 세션은 비우고 재로그인 전제).
+- `AuthServiceTest`/`StaffServiceTest` 전면 재작성(멀티샵 계정 재사용·권한 혼동 관련 옛
+  회귀 테스트는 재현 자체가 불가능해져 삭제), 감사-스탬프 패턴이 있던 서비스 테스트들은
+  스텁 메서드만 기계적으로 교체. 프론트는 `userId`가 195곳에서 전부 캐시 키로만 쓰이는
+  걸 확인하고 그 부분은 안 건드렸고, `MyPagePage`(OWNER/직원 분기), 로그인·가입 응답의
+  `shop_user_id` 필드, `StaffMember.user_id`(nullable화)만 수정. 신규 엔드포인트 +3(`STAFF-07`
+  `~STAFF-09`) — **구현 82 / 미구현 0, 총 82개, 테스트 작성됨 68 / 82**(12장 참고).
+  `docs/test-scenarios.md`/`docs/sequence.md`의 Auth·Staff 도메인 상세 시나리오/다이어그램은
+  이 재설계로 메커니즘이 통째로 바뀌어서 전면 재작성이 필요 — 이번엔 범위 밖으로 남겨둠
+  (다음에 이어서 정리).

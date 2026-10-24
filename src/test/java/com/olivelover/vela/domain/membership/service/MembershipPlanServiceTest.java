@@ -90,7 +90,7 @@ class MembershipPlanServiceTest {
         void 금액형_회원권을_정상_생성한다() {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, 100000, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             MembershipPlanResponse response = membershipPlanService.createPlan(shopId, request, actorUserId);
 
@@ -108,7 +108,7 @@ class MembershipPlanServiceTest {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("발관리 6회권", MembershipType.COUNT, serviceId, 270000, null, 6, 180);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             MembershipPlanResponse response = membershipPlanService.createPlan(shopId, request, actorUserId);
 
@@ -251,7 +251,7 @@ class MembershipPlanServiceTest {
             MembershipPlan existing = planOf(planId, shop, true, false);
             UpdateMembershipPlanRequest request = new UpdateMembershipPlanRequest("새이름", null, 150000, 150000, null, null, false);
             when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(existing));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             MembershipPlanResponse response = membershipPlanService.updatePlan(shopId, planId, request, actorUserId);
 

@@ -37,10 +37,10 @@ public class SubscriptionPlanService {
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
 
-    public SubscriptionPlanResponse createPlan(UUID shopId, CreateSubscriptionPlanRequest request, UUID actorUserId) {
+    public SubscriptionPlanResponse createPlan(UUID shopId, CreateSubscriptionPlanRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         SubscriptionPlan plan = SubscriptionPlan.builder()
                 .shop(shop)
@@ -70,9 +70,9 @@ public class SubscriptionPlanService {
                 .toList();
     }
 
-    public SubscriptionPlanResponse updatePlan(UUID shopId, UUID planId, UpdateSubscriptionPlanRequest request, UUID actorUserId) {
+    public SubscriptionPlanResponse updatePlan(UUID shopId, UUID planId, UpdateSubscriptionPlanRequest request, UUID actorShopUserId) {
         SubscriptionPlan plan = findOwnedPlan(shopId, planId);
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         plan.update(request.name(), request.price(), request.durationMonths(), request.isActive(), actor);
 
         subscriptionPlanItemRepository.deleteBySubscriptionPlanId(planId);

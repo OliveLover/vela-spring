@@ -33,37 +33,55 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ## 1. Auth
 
+> **2026-10-25 전면 재작성** — `User`/`ShopUser`를 완전히 분리하는 재설계(AWS IAM의 "루트
+> 계정(User)/하위 사용자(ShopUser)" 모델)를 하면서 이 장 전체의 메커니즘이 통째로 바뀌었습니다.
+> 직원(MANAGER/STAFF)은 더 이상 `User`를 공유하지 않고 `ShopUser` 자신의 `email`/`password`/
+> `name`/`phone`으로 완전히 독립된 매장별 계정이 됐습니다. 이 변경으로 "한 User를 여러 매장이
+> 공유해서 생기던" 버그 체인(가입 차단, check-email 불일치, 재발급 권한 상승 등 — 전부 바로 위
+> 체인지로그에 기록됨)이 재현 자체가 불가능해져서, 그 버그들을 검증하던 회귀 테스트는 전부
+> 삭제하고 새 메커니즘 기준으로 다시 짰습니다. 아래 체크박스는 전부 리셋 — 전부 재검증 필요.
+
 ### `POST /auth/signup` — public `AUTH-01`
 
 **서비스**: `AuthServiceTest.Signup` (`domain/auth/service/AuthServiceTest.java`)
-- [x] `AUTH-01-S01` 정상 가입하면 매장과 OWNER ShopUser를 같이 생성한다
-- [x] `AUTH-01-S02` 이메일이 이미 존재하면 EMAIL_DUPLICATED
-- [x] `AUTH-01-S03` 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다 *(2026-10-24 — 처음엔
-  "단순 CRUD"로 범위 밖이었는데, 사용자가 `generateUniqueSlug()`의 `do-while` 재시도 로직을
-  지적해서 추가. `existsBySlug`를 `true, false` 순서로 스텁해서 첫 번째 충돌 후 실제로 재시도가
-  일어나는지 `verify(times(2))`로 직접 확인)*
+- [ ] `AUTH-01-S01` 정상 가입하면 매장과 OWNER ShopUser를 같이 생성한다 *(OWNER의 ShopUser도
+  email/name/phone을 User에서 그대로 미러링해서 생성되는지까지 ArgumentCaptor로 확인)*
+- [ ] `AUTH-01-S02` 이미 존재하는 이메일이면 EMAIL_DUPLICATED *(2026-10-25 — `users` 테이블엔
+  이제 매장 소유자만 들어가므로(직원은 더 이상 User를 안 만듦), 다시 단순한 `existsByEmail`
+  기준으로 돌아옴)*
+- [ ] `AUTH-01-S03` 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다 *(`generateUniqueSlug()`의
+  `do-while` 재시도 로직 — `existsBySlug`를 `true, false` 순서로 스텁해서 첫 번째 충돌 후 실제로
+  재시도가 일어나는지 `verify(times(2))`로 직접 확인)*
 
 > 컨트롤러 테스트는 없음(`@Valid` 검증만 있는 단순 바인딩이라 범위 밖).
+
+### `GET /auth/check-email` — public `AUTH-02`
+
+**서비스**: `AuthServiceTest.CheckEmail` (`domain/auth/service/AuthServiceTest.java`)
+- [ ] `AUTH-02-S01` 존재하지 않는 이메일이면 exists false
+- [ ] `AUTH-02-S02` 이미 존재하는 이메일이면 exists true *(2026-10-25 — `signup()`과 마찬가지로
+  단순 `existsByEmail`로 돌아옴. "다른 매장 직원으로만 있으면" 같은 교차 판단은 더 이상 필요
+  없음 — `users`/`shop_users`가 완전히 분리된 네임스페이스라서)*
+
+> 컨트롤러 테스트는 없음(단순 바인딩이라 범위 밖).
 
 ### `POST /auth/login` — public `AUTH-03`
 
 **서비스**: `AuthServiceTest.Login` (`domain/auth/service/AuthServiceTest.java`)
-- [ ] `AUTH-03-S01` OWNER는 소유 매장으로 로그인한다
+- [ ] `AUTH-03-S01` OWNER는 소유 매장으로 로그인한다 *(User 인증 → `findByOwnerId`로 매장 →
+  `findByUserIdAndShopId`로 본인 ShopUser까지 찾아서 응답에 `userId`도 실리는지 확인)*
 - [ ] `AUTH-03-S02` 비밀번호가 틀리면 LOGIN_FAILED
 - [ ] `AUTH-03-S03` 이메일이 없으면 LOGIN_FAILED
 - [ ] `AUTH-03-S04` OWNER인데 소유 매장이 없으면 LOGIN_FAILED
-- [ ] `AUTH-03-S05` 직원은 매장코드로 찾은 매장에서의 role을 토큰에 싣는다 *(유저 전역 role이 아니라
-  그 매장에서의 role을 쓰는 멀티샵 핵심 로직)*
-- [ ] `AUTH-03-S06` 같은 유저가 여러 매장에 소속돼도 매장코드로 정확한 매장을 고른다 *(한 사람이
-  알바처럼 여러 매장에서 일하면 User는 하나인데 ShopUser 행은 매장마다 따로 있고 role도 다를 수
-  있음 — `findByUserIdAndShopId`로 유저+매장을 같이 좁혀야 하는 이유를 직접 검증)*
-- [ ] `AUTH-03-S07` 다른 매장 OWNER가 내 매장에 직원으로도 소속돼있으면 매장코드로 직원 role을 받는다
-  *(2026-10-24 회귀 테스트 — `StaffService.createStaff()`는 이메일이 이미 존재하면 전역 role과
-  무관하게 계정을 재사용해서 ShopUser만 새로 추가하므로, "다른 매장의 OWNER를 내 매장 직원으로
-  영입"하는 것도 막혀있지 않음. 예전 `login()`은 `user.role == OWNER`만 보고 먼저 분기해서, 이런
-  사람이 shopSlug를 정확히 보내도 무시하고 항상 본인 소유 매장으로 로그인시켜버리는 버그가
-  있었음 — 사용자가 코드를 직접 읽다가 발견. 분기 기준을 "shopSlug 유무"로 바꿔서 고침)*
-- [ ] `AUTH-03-S08` 직원이 매장코드 없이 로그인하면 LOGIN_FAILED
+- [ ] `AUTH-03-S05` 직원은 매장의 ShopUser 자체 비밀번호로 로그인한다 *(2026-10-25 — 직원 로그인이
+  `User`를 완전히 안 거침: `userRepository.findByEmail`이 한 번도 호출 안 되는지
+  `verify(never())`로 직접 확인. 응답의 `userId`는 null)*
+- [ ] `AUTH-03-S06` 같은 이메일이 다른 매장에 독립된 직원 계정으로도 있을 수 있다 *(회귀 테스트 —
+  한쪽은 자기 매장을 소유한 User(사장님 탭), 다른 쪽은 완전히 별개 매장의 독립된 직원 ShopUser
+  (직원 탭, 비밀번호도 다름)로 서로 아무 연관이 없음을 확인. `userRepository`가 전혀 안 불림)*
+- [ ] `AUTH-03-S07` 직원 비밀번호가 틀리면 LOGIN_FAILED
+- [ ] `AUTH-03-S08` 직원이 매장코드 없이 로그인하면 LOGIN_FAILED *(직원 이메일은 `users` 테이블에
+  아예 없어서 사장님 탭 경로로는 처음부터 못 찾음)*
 - [ ] `AUTH-03-S09` 매장코드가 존재하지 않으면 LOGIN_FAILED
 - [ ] `AUTH-03-S10` 이 매장 소속이 아니면 LOGIN_FAILED
 - [ ] `AUTH-03-S11` 비활성화된 직원이면 LOGIN_FAILED
@@ -76,23 +94,26 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /auth/reissue` — public `AUTH-04`
 
 **서비스**: `AuthServiceTest.Reissue` (`domain/auth/service/AuthServiceTest.java`)
-- [ ] `AUTH-04-S01` 직원 토큰을 재발급하면 그 매장에서의 role을 다시 조회한다 *(로그인 이후 이 매장에서
-  role이 바뀌었을 수 있어 토큰에 캐시된 값을 안 믿고 매번 다시 조회)*
-- [ ] `AUTH-04-S02` OWNER는 매장조회 없이 OWNER role을 유지한다
+- [ ] `AUTH-04-S01` 유효한 토큰이면 재발급하고 현재 role을 그대로 싣는다 *(2026-10-25 — `stored.
+  getShopUser()`는 JPA 지연 로딩이라 재발급마다 DB에서 다시 읽힘. 재조회할 "두 번째 신원" 자체가
+  없어져서 예전처럼 `shopUserRepository.findByUserIdAndShopId`를 또 호출할 필요가 없어짐)*
+- [ ] `AUTH-04-S02` OWNER 세션이면 userId 클레임도 같이 실어서 재발급한다
 - [ ] `AUTH-04-S03` 토큰이 유효하지 않으면 INVALID_TOKEN
 - [ ] `AUTH-04-S04` 저장된 토큰이 없으면 INVALID_TOKEN
-- [ ] `AUTH-04-S05` 이미 폐기된 토큰이면 REFRESH_TOKEN_REUSED로 전체 세션을 무효화한다 *(토큰 재사용
-  탐지 → 탈취 의심 시 해당 유저의 모든 리프레시 토큰 폐기)*
+- [ ] `AUTH-04-S05` 이미 폐기된 토큰이면 REFRESH_TOKEN_REUSED로 이 세션을 무효화한다 *(토큰 재사용
+  탐지 → 탈취 의심 시 `revokeAllByShopUserId` 호출. 2026-10-25 — 무효화 범위가 "그 사람의 모든
+  매장 세션"에서 "이 로그인 세션 하나"로 좁아짐, `RefreshToken.shopUser` 단일 FK 덕분)*
 - [ ] `AUTH-04-S06` 만료된 토큰이면 EXPIRED_TOKEN
-- [ ] `AUTH-04-S07` 저장된 매장정보가 없으면 INVALID_TOKEN
-- [ ] `AUTH-04-S08` 매장에서의 role을 못 찾으면 INVALID_TOKEN
+- [ ] `AUTH-04-S07` 비활성화된 직원이면 INVALID_TOKEN *(2026-10-25 겸사겸사 고침 — 예전엔 비활성화/
+  삭제된 직원의 리프레시 토큰이 만료 전까지 계속 유효하던 갭이 있었음)*
+- [ ] `AUTH-04-S08` 삭제된 직원이면 INVALID_TOKEN
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
 - [ ] `AUTH-04-C01` 재발급에 성공하면 200과 새 토큰을 반환한다
 - [ ] `AUTH-04-C02` refresh_token이 비어있으면 400
 
-> `check-email`(`AUTH-02`)/`logout`(`AUTH-05`)은 단순 CRUD라 범위 밖(테스트 없음, ID는
-> api-spec.md에 부여돼 있지만 하위 시나리오 없음).
+> `logout`(`AUTH-05`)은 단순 CRUD라 범위 밖(테스트 없음, ID는 api-spec.md에 부여돼 있지만 하위
+> 시나리오 없음).
 
 ---
 
@@ -326,14 +347,28 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ## 5. Staff
 
+> **2026-10-25 전면 재작성** — `User`/`ShopUser` 완전 분리로 `createStaff()`의 "기존 User
+> 재사용" 분기 자체가 삭제됨(더 이상 재사용할 공유 계정이 없음). 이 장 전체 체크박스 리셋.
+
+### `GET /staff/check-email` — OWNER, MANAGER `STAFF-06`
+
+**서비스**: `StaffServiceTest.CheckEmail` (`domain/staff/service/StaffServiceTest.java`)
+- [ ] `STAFF-06-S01` 이 매장에 없는 이메일이면 exists false
+- [ ] `STAFF-06-S02` 이미 이 매장에 있으면 exists true *(2026-10-25 — `shopUserRepository.
+  existsByShopIdAndEmail` 하나로 단순화됨. `UserRepository` 의존 자체가 없어짐)*
+
+> 컨트롤러 테스트는 없음(단순 바인딩이라 범위 밖).
+
 ### `POST /staff` — OWNER, MANAGER `STAFF-01`
 
 **서비스**: `StaffServiceTest.CreateStaff` (`domain/staff/service/StaffServiceTest.java`)
-- [ ] `STAFF-01-S01` 신규 이메일이면 유저를 새로 만들어 직원으로 등록한다
-- [ ] `STAFF-01-S02` 기존 유저이고 이 매장에 없으면 계정을 재사용한다 *(멀티샵 계정 재사용 핵심 로직)*
-- [ ] `STAFF-01-S03` 기존 유저가 이미 이 매장 소속이면 EMAIL_DUPLICATED
-- [ ] `STAFF-01-S04` OWNER role로 생성하면 INVALID_INPUT
-- [ ] `STAFF-01-S05` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `STAFF-01-S01` 새 직원을 매장 범위 자체 계정으로 등록한다 *(2026-10-25 — User를 안 만들고
+  ShopUser 자신의 email/password(암호화)/name/phone으로 바로 생성되는지 ArgumentCaptor로 확인,
+  `saved.getUser()`가 null인지까지 확인)*
+- [ ] `STAFF-01-S02` 이미 이 매장에 같은 이메일이 있으면 EMAIL_DUPLICATED *(예전엔 "기존 유저 재사용
+  vs 진짜 중복"을 가르는 분기였는데, 이제 재사용 자체가 없어져서 단순 중복 체크 하나로 통합됨)*
+- [ ] `STAFF-01-S03` OWNER role로 생성하면 INVALID_INPUT
+- [ ] `STAFF-01-S04` 매장이 없으면 SHOP_NOT_FOUND
 
 **컨트롤러**: `StaffControllerTest` (`domain/staff/controller/StaffControllerTest.java`)
 - [ ] `STAFF-01-C01` 생성은 STAFF를 거부한다
@@ -384,6 +419,38 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 **컨트롤러**: `StaffControllerTest`
 - [ ] `STAFF-05-C01` 삭제는 STAFF를 거부한다
 - [ ] `STAFF-05-C02` 삭제는 OWNER/MANAGER를 허용한다
+
+### `GET /staff/me` — MANAGER, STAFF `STAFF-07`
+
+**신규(2026-10-25)** — 직원 자기 정보 조회. `/users/me`는 OWNER 전용으로 좁혀져서(직원 세션엔
+`userId`가 없음), 직원용으로 따로 만듦. `principal.getShopUserId()`로 바로 자기 행을 찾아서
+`shopId` 교차 확인 자체가 필요 없음(토큰 주체가 곧 그 행).
+
+**서비스**: `StaffServiceTest.Me` (`domain/staff/service/StaffServiceTest.java`)
+- [ ] `STAFF-07-S01` 내 정보를 조회한다
+
+**컨트롤러**: `StaffControllerTest` (`domain/staff/controller/StaffControllerTest.java`)
+- [ ] `STAFF-07-C01` 내 정보 조회는 OWNER를 거부한다
+- [ ] `STAFF-07-C02` 내 정보 조회는 MANAGER/STAFF를 허용한다
+
+### `PATCH /staff/me` — MANAGER, STAFF `STAFF-08`
+
+**서비스**: `StaffServiceTest.Me`
+- [ ] `STAFF-08-S01` 내 이름과 전화번호를 수정한다
+
+**컨트롤러**: `StaffControllerTest`
+- [ ] `STAFF-08-C01` 내 정보 수정은 OWNER를 거부한다
+- [ ] `STAFF-08-C02` 내 정보 수정은 MANAGER/STAFF를 허용한다
+
+### `PATCH /staff/me/password` — MANAGER, STAFF `STAFF-09`
+
+**서비스**: `StaffServiceTest.Me`
+- [ ] `STAFF-09-S01` 현재 비밀번호가 맞으면 변경한다
+- [ ] `STAFF-09-S02` 현재 비밀번호가 틀리면 INVALID_CURRENT_PASSWORD
+
+**컨트롤러**: `StaffControllerTest`
+- [ ] `STAFF-09-C01` 비밀번호 변경은 OWNER를 거부한다
+- [ ] `STAFF-09-C02` 비밀번호 변경은 MANAGER/STAFF를 허용한다
 
 ---
 
@@ -836,12 +903,15 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ---
 
-## 아직 테스트가 없는 엔드포인트 (15개)
+## 아직 테스트가 없는 엔드포인트 (14개)
 
-`auth/check-email`(`AUTH-02`)·`auth/logout`(`AUTH-05`), `users/me` 전체(`USER-01`~`USER-06`),
-`shop/settings` 전체(`SHOP-01`~`SHOP-05`), `dashboard`(`DASH-01`, `DASH-02`). 전부 단순 CRUD/조회
-위주라 상대적으로 리스크가 낮다고 판단해 범위 밖으로 남겨뒀습니다(2026-10-20 판단,
-`docs/api-spec.md` 12장 참고) — 단, `auth/signup`(`AUTH-01`)은 겉보기엔 CRUD 같았지만 실제로는
-이메일 중복 체크·슬러그 재시도 루프 같은 로직이 있어서 2026-10-24에 재분류해서 테스트를
-추가했습니다(위 1장 참고) — "단순해 보인다"는 판단도 항상 맞는 건 아니라는 교훈. ID는
-api-spec.md와 sequence.md에 이미 부여돼 있어서, 나중에 테스트를 추가하면 바로 이어서 쓰면 됩니다.
+`auth/logout`(`AUTH-05`), `users/me` 전체(`USER-01`~`USER-06`, 2026-10-25부터 OWNER 전용 —
+직원용 대응 엔드포인트는 `staff/me`로 분리됐고 그쪽은 테스트가 있음, 위 5장 `STAFF-07`~`STAFF-09`
+참고), `shop/settings` 전체(`SHOP-01`~`SHOP-05`), `dashboard`(`DASH-01`, `DASH-02`). 전부 단순
+CRUD/조회 위주라 상대적으로
+리스크가 낮다고 판단해 범위 밖으로 남겨뒀습니다(2026-10-20 판단, `docs/api-spec.md` 12장 참고) —
+단, `auth/signup`(`AUTH-01`)과 `auth/check-email`(`AUTH-02`)은 겉보기엔 CRUD 같았지만 실제로는
+이메일 중복 체크·슬러그 재시도 루프(`AUTH-01`) / `signup()`과 기준이 어긋나면 프론트를 막아버리는
+숨은 연결(`AUTH-02`) 같은 로직이 있어서 2026-10-24에 재분류해서 테스트를 추가했습니다(위 1장
+참고) — "단순해 보인다"는 판단도 항상 맞는 건 아니라는 교훈. ID는 api-spec.md와 sequence.md에
+이미 부여돼 있어서, 나중에 테스트를 추가하면 바로 이어서 쓰면 됩니다.

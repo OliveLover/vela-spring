@@ -27,8 +27,8 @@ public record SubscriptionPlanResponse(
                 items.stream().map(SubscriptionPlanItemResponse::from).toList(),
                 plan.isActive(),
                 plan.getCreatedAt(),
-                plan.getCreatedBy() != null ? plan.getCreatedBy().getUser().getName() : null,
-                plan.getUpdatedBy() != null ? plan.getUpdatedBy().getUser().getName() : null
+                plan.getCreatedBy() != null ? plan.getCreatedBy().getName() : null,
+                plan.getUpdatedBy() != null ? plan.getUpdatedBy().getName() : null
         );
     }
 }

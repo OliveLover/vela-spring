@@ -135,7 +135,7 @@ public record BookingResponse(
                 customer.getBirthDate(),
                 customer.getGender(),
                 shopUser != null ? shopUser.getId() : null,
-                shopUser != null ? shopUser.getUser().getName() : null,
+                shopUser != null ? shopUser.getName() : null,
                 shopUser != null ? shopUser.getRole() : null,
                 item.getService() != null ? item.getService().getId() : null,
                 item.getName(),
@@ -155,10 +155,10 @@ public record BookingResponse(
                 booking.getSubscriptionItemId(),
                 booking.getSubscriptionDelta(),
                 booking.getCreditDelta(),
-                booking.getCreatedBy() != null ? booking.getCreatedBy().getUser().getName() : null,
-                booking.getUpdatedBy() != null ? booking.getUpdatedBy().getUser().getName() : null,
+                booking.getCreatedBy() != null ? booking.getCreatedBy().getName() : null,
+                booking.getUpdatedBy() != null ? booking.getUpdatedBy().getName() : null,
                 booking.getPaymentConfirmedAt() != null ? toLocalZone(booking.getPaymentConfirmedAt()) : null,
-                booking.getPaidBy() != null ? booking.getPaidBy().getUser().getName() : null,
+                booking.getPaidBy() != null ? booking.getPaidBy().getName() : null,
                 // 영수증 번호는 결제 당시 실제로 쓰인 경로(단건 processPayment는 예약 자신에,
                 // 그룹결제 processGroupPayment는 그룹에 찍음)를 따라가야 함 — 그룹이 있어도 1개짜리
                 // 그룹(단건 결제 경로를 탄)은 그룹 쪽 영수증번호가 비어 있으니 예약 자신 걸로 폴백
@@ -191,7 +191,7 @@ public record BookingResponse(
                 .map(b -> itemByBookingId.get(b.getId()).getName())
                 .collect(Collectors.joining(", "));
         List<String> staffNames = bookings.stream()
-                .map(b -> b.getShopUser() != null ? b.getShopUser().getUser().getName() : null)
+                .map(b -> b.getShopUser() != null ? b.getShopUser().getName() : null)
                 .filter(name -> name != null)
                 .collect(Collectors.toCollection(LinkedHashSet::new))
                 .stream().toList();
@@ -212,7 +212,7 @@ public record BookingResponse(
                 .map(BookingResponse::toLocalZone)
                 .orElse(null);
         String paidByName = bookings.stream()
-                .map(b -> b.getPaidBy() != null ? b.getPaidBy().getUser().getName() : null)
+                .map(b -> b.getPaidBy() != null ? b.getPaidBy().getName() : null)
                 .filter(name -> name != null)
                 .findFirst()
                 .orElse(null);

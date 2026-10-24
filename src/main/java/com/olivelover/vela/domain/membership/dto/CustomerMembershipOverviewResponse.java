@@ -52,7 +52,7 @@ public record CustomerMembershipOverviewResponse(
                 membership.getPurchasedAt(),
                 membership.getExpiresAt(),
                 membership.isExpired(),
-                membership.getUpdatedBy() != null ? membership.getUpdatedBy().getUser().getName() : null,
+                membership.getUpdatedBy() != null ? membership.getUpdatedBy().getName() : null,
                 membership.getRefundedAt(),
                 membership.isRefunded(),
                 membership.getCheckoutId()

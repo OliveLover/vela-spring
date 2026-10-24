@@ -35,13 +35,13 @@ public class UserController {
     private final UserService userService;
 
     @GetMapping
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<UserMeResponse>> getMe(@AuthenticationPrincipal CustomUserDetails principal) {
         return ResponseEntity.ok(ApiResponse.success(userService.getMe(principal.getUserId())));
     }
 
     @PatchMapping
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<UserMeResponse>> updateMe(
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody UpdateUserMeRequest request
@@ -50,7 +50,7 @@ public class UserController {
     }
 
     @PatchMapping("/password")
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<Void>> changePassword(
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody ChangePasswordRequest request
@@ -60,13 +60,13 @@ public class UserController {
     }
 
     @GetMapping("/avatar-presets")
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<List<AvatarPresetResponse>>> listAvatarPresets() {
         return ResponseEntity.ok(ApiResponse.success(userService.listAvatarPresets()));
     }
 
     @PatchMapping("/avatar")
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<UserMeResponse>> selectAvatarPreset(
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody SelectAvatarPresetRequest request
@@ -75,7 +75,7 @@ public class UserController {
     }
 
     @PostMapping(value = "/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    @PreAuthorize("hasRole('OWNER')")
     public ResponseEntity<ApiResponse<UserMeResponse>> uploadAvatar(
             @AuthenticationPrincipal CustomUserDetails principal,
             @RequestPart MultipartFile file

@@ -120,14 +120,14 @@ public class CustomerMembershipService {
     // "회원권·구독 조정" 화면에서 유효기간 + 남은 금액/횟수를 직접 조정 — 이름/가격/충전량 등
     // 나머지 스냅샷 필드는 안 건드림. 남은 값이 바뀌면 다른 조정과 똑같이 membership_transactions에
     // 기록을 남겨서 장부에서 추적 가능하게 함
-    public CustomerMembershipOverviewResponse adjust(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request, UUID actorUserId) {
+    public CustomerMembershipOverviewResponse adjust(UUID shopId, UUID membershipId, UpdateCustomerMembershipRequest request, UUID actorShopUserId) {
         CustomerMembership membership = customerMembershipRepository.findById(membershipId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND));
         if (!membership.getCustomer().getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         membership.updateExpiresAt(request.expiresAt());
         membership.markUpdatedBy(actor);
 
@@ -152,7 +152,7 @@ public class CustomerMembershipService {
     // 방법·금액을 직접 고르고(합계는 pricePaid를 못 넘음), 남은 금액/횟수는 환불로 전부 소멸(0)시켜
     // 다시 못 쓰게 막음. ProcessRefundRequest의 creditRefundAmount는 회원권엔 크레딧 개념이 없어
     // 무시(예약 환불 DTO를 그대로 재사용하기 위한 트레이드오프). 한 번 환불되면 재환불 불가(터미널)
-    public CustomerMembershipOverviewResponse refund(UUID shopId, UUID membershipId, ProcessRefundRequest request, UUID actorUserId) {
+    public CustomerMembershipOverviewResponse refund(UUID shopId, UUID membershipId, ProcessRefundRequest request, UUID actorShopUserId) {
         CustomerMembership membership = findOwnedMembership(shopId, membershipId);
         if (membership.isRefunded()) {
             throw new BusinessException(ErrorCode.MEMBERSHIP_ALREADY_REFUNDED);
@@ -167,7 +167,7 @@ public class CustomerMembershipService {
             throw new BusinessException(ErrorCode.MEMBERSHIP_REFUND_EXCEEDS_PAID);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         for (PaymentLineItemRequest line : requestedRefunds) {
             membershipRefundRepository.save(MembershipRefund.builder()
                     .customerMembership(membership)

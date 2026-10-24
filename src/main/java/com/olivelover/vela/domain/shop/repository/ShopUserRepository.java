@@ -9,11 +9,18 @@ import java.util.UUID;
 
 public interface ShopUserRepository extends JpaRepository<ShopUser, UUID> {
 
-    // 한 유저가 여러 매장에 소속될 수 있어서(알바처럼 여러 매장에서 일하는 경우), "지금 요청이
-    // 어느 매장 맥락인지"까지 같이 좁혀야 정확함 — findByUserId만 쓰면 결과가 여러 개일 때 예외가 남
+    // OWNER 로그인 전용 — User가 자기 매장에서의 ShopUser(role=OWNER)를 찾을 때만 씀
+    // (직원은 더 이상 User를 안 거치므로 이 조회를 쓸 일이 없음, 2026-10-24)
     Optional<ShopUser> findByUserIdAndShopId(UUID userId, UUID shopId);
 
-    boolean existsByShopIdAndUserId(UUID shopId, UUID userId);
+    // OWNER 본인 마이페이지(/users/me)에서 이름/전화번호를 바꿨을 때, 표시용 사본도 같이
+    // 동기화하기 위한 조회 — User 1명당 OWNER 행은 항상 1개뿐이라 unique
+    Optional<ShopUser> findByUserId(UUID userId);
+
+    // 직원 로그인(매장코드+이메일+비밀번호) 전용
+    Optional<ShopUser> findByShopIdAndEmail(UUID shopId, String email);
+
+    boolean existsByShopIdAndEmail(UUID shopId, String email);
 
     List<ShopUser> findByShopIdAndIsDeletedFalse(UUID shopId);
 }

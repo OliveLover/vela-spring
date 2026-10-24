@@ -49,10 +49,10 @@ class MembershipPlanControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -67,7 +67,7 @@ class MembershipPlanControllerTest {
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER만_허용한다(Role role) throws Exception {
-        when(membershipPlanService.createPlan(eq(shopId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(membershipPlanService.createPlan(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, 100000, null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/membership-plans")
@@ -130,7 +130,7 @@ class MembershipPlanControllerTest {
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
-        when(membershipPlanService.updatePlan(eq(shopId), any(), any(), eq(userId))).thenReturn(sampleResponse());
+        when(membershipPlanService.updatePlan(eq(shopId), any(), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateMembershipPlanRequest request = new UpdateMembershipPlanRequest("새이름", null, 150000, 150000, null, null, true);
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/membership-plans/" + UUID.randomUUID())

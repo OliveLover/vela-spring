@@ -49,10 +49,10 @@ class CustomerMembershipControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -93,7 +93,7 @@ class CustomerMembershipControllerTest {
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 조정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
-        when(customerMembershipService.adjust(eq(shopId), any(), any(), eq(userId))).thenReturn(sampleResponse());
+        when(customerMembershipService.adjust(eq(shopId), any(), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateCustomerMembershipRequest request = new UpdateCustomerMembershipRequest(OffsetDateTime.now(), 50000);
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/memberships/" + UUID.randomUUID())

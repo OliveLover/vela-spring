@@ -21,15 +21,15 @@ public record StaffResponse(
     public static StaffResponse from(ShopUser shopUser) {
         return new StaffResponse(
                 shopUser.getId(),
-                shopUser.getUser().getId(),
-                shopUser.getUser().getName(),
-                shopUser.getUser().getEmail(),
-                shopUser.getUser().getPhone(),
+                shopUser.getUser() != null ? shopUser.getUser().getId() : null,
+                shopUser.getName(),
+                shopUser.getEmail(),
+                shopUser.getPhone(),
                 shopUser.getRole(),
                 shopUser.isActive(),
                 shopUser.getCreatedAt(),
-                shopUser.getCreatedBy() != null ? shopUser.getCreatedBy().getUser().getName() : null,
-                shopUser.getUpdatedBy() != null ? shopUser.getUpdatedBy().getUser().getName() : null
+                shopUser.getCreatedBy() != null ? shopUser.getCreatedBy().getName() : null,
+                shopUser.getUpdatedBy() != null ? shopUser.getUpdatedBy().getName() : null
         );
     }
 }

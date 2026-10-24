@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.auth.service;
 
+import com.olivelover.vela.domain.auth.dto.CheckEmailResponse;
 import com.olivelover.vela.domain.auth.dto.LoginRequest;
 import com.olivelover.vela.domain.auth.dto.LoginResponse;
 import com.olivelover.vela.domain.auth.dto.ReissueRequest;
@@ -42,10 +43,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-// 핵심 로직 테스트 21호 — auth/login·auth/reissue 2개. login()의 "OWNER는 소유 매장으로 바로,
-// 직원은 매장 코드(slug)로 매장을 먼저 정하고 그 매장에서의 role을 토큰에 싣는다"는 멀티샵 분기와,
-// reissue()의 "로그인 시점에 저장해둔 매장을 그대로 재사용하고(추측 안 함), 재사용 탐지 시
-// 그 유저의 모든 세션을 무효화한다"는 로테이션 로직이 핵심.
+// 핵심 로직 테스트 21호 — auth 전체(가입/이메일중복확인/로그인/재발급). 2026-10-24
+// User/ShopUser 완전 분리(IAM 루트 계정/하위 사용자 모델)로 전면 재작성 — 예전엔 직원도
+// User를 공유해서 "전역 role과 매장 role이 다를 수 있다"는 혼동이 반복됐는데, 이제 직원은
+// ShopUser 자신의 email/password/name/phone으로 완전히 독립된 계정이라 그 혼동 자체가
+// 구조적으로 불가능해짐(옛 멀티샵 재사용/권한혼동 회귀 테스트들은 재현 불가능해져 삭제).
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
@@ -79,8 +81,22 @@ class AuthServiceTest {
         return user;
     }
 
-    private ShopUser shopUserOf(UUID id, Shop owningShop, User user, Role role) {
-        ShopUser shopUser = ShopUser.builder().shop(owningShop).user(user).role(role).createdBy(null).build();
+    // OWNER 본인의 ShopUser — User를 그대로 미러링한 표시용 사본을 가짐(로그인은 User로)
+    private ShopUser ownerShopUserOf(UUID id, Shop owningShop, User user) {
+        ShopUser shopUser = ShopUser.builder()
+                .shop(owningShop).user(user)
+                .email(user.getEmail()).name(user.getName()).phone(user.getPhone())
+                .role(Role.OWNER).createdBy(null).build();
+        ReflectionTestUtils.setField(shopUser, "id", id);
+        return shopUser;
+    }
+
+    // 직원의 ShopUser — User 없이 자기 자신의 email/password/name/phone으로 완전히 독립된 계정
+    private ShopUser staffShopUserOf(UUID id, Shop owningShop, String email, Role role) {
+        ShopUser shopUser = ShopUser.builder()
+                .shop(owningShop)
+                .email(email).password("encoded").name("직원").phone("010-0000-0000")
+                .role(role).createdBy(null).build();
         ReflectionTestUtils.setField(shopUser, "id", id);
         return shopUser;
     }
@@ -98,7 +114,7 @@ class AuthServiceTest {
             when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
             when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
             when(shopRepository.existsBySlug(any())).thenReturn(false);
-            when(jwtProvider.createAccessToken(any(), any(), any())).thenReturn("access-token");
+            when(jwtProvider.createAccessToken(any(), any(), any(), any())).thenReturn("access-token");
             when(jwtProvider.createRefreshToken(any())).thenReturn("refresh-token");
 
             SignupResponse response = authService.signup(request);
@@ -129,20 +145,25 @@ class AuthServiceTest {
             assertThat(savedShopUser.getRole()).isEqualTo(Role.OWNER);
             assertThat(savedShopUser.getShop()).isSameAs(savedShop);
             assertThat(savedShopUser.getUser()).isSameAs(savedUser);
+            // OWNER 행도 표시용으로 이름/이메일을 미러링해둠(감사이력 표시가 User를 안 거치고
+            // 항상 ShopUser만 읽게 하기 위함)
+            assertThat(savedShopUser.getEmail()).isEqualTo("new-owner@vela.test");
+            assertThat(savedShopUser.getName()).isEqualTo("사장님");
 
             ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
             verify(refreshTokenRepository).save(tokenCaptor.capture());
             RefreshToken savedToken = tokenCaptor.getValue();
             assertThat(savedToken.getToken()).isEqualTo("refresh-token");
-            assertThat(savedToken.getUser()).isSameAs(savedUser);
-            assertThat(savedToken.getShop()).isSameAs(savedShop);
+            assertThat(savedToken.getShopUser()).isSameAs(savedShopUser);
         }
 
         // AUTH-01-S02
         @Test
-        void 이메일이_이미_존재하면_EMAIL_DUPLICATED() {
-            SignupRequest request = new SignupRequest("exists@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+        void 이미_존재하는_이메일이면_EMAIL_DUPLICATED() {
+            // 2026-10-24 — users 테이블엔 이제 매장 소유자만 들어가므로(직원은 더 이상 User를
+            // 안 만듦), "이메일이 User로 존재하는가"가 다시 그대로 진짜 중복 기준이 됨
             when(userRepository.existsByEmail("exists@vela.test")).thenReturn(true);
+            SignupRequest request = new SignupRequest("exists@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
 
             assertThatThrownBy(() -> authService.signup(request))
                     .isInstanceOf(BusinessException.class)
@@ -172,22 +193,50 @@ class AuthServiceTest {
     }
 
     @Nested
+    class CheckEmail {
+
+        // AUTH-02-S01
+        @Test
+        void 존재하지_않는_이메일이면_exists_false() {
+            when(userRepository.existsByEmail("none@vela.test")).thenReturn(false);
+
+            CheckEmailResponse response = authService.checkEmail("none@vela.test");
+
+            assertThat(response.exists()).isFalse();
+        }
+
+        // AUTH-02-S02
+        @Test
+        void 이미_존재하는_이메일이면_exists_true() {
+            when(userRepository.existsByEmail("exists@vela.test")).thenReturn(true);
+
+            CheckEmailResponse response = authService.checkEmail("exists@vela.test");
+
+            assertThat(response.exists()).isTrue();
+        }
+    }
+
+    @Nested
     class Login {
 
         // AUTH-03-S01
         @Test
         void OWNER는_소유_매장으로_로그인한다() {
             UUID userId = UUID.randomUUID();
+            UUID shopUserId = UUID.randomUUID();
             User owner = userOf(userId, "owner@vela.test", Role.OWNER);
+            ShopUser ownerShopUser = ownerShopUserOf(shopUserId, shop, owner);
             LoginRequest request = new LoginRequest("owner@vela.test", "password1234", null);
             when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(owner));
             when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findByOwnerId(userId)).thenReturn(Optional.of(shop));
+            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(ownerShopUser));
 
             LoginResponse response = authService.login(request);
 
             assertThat(response.role()).isEqualTo(Role.OWNER);
             assertThat(response.shopId()).isEqualTo(shopId);
+            assertThat(response.userId()).isEqualTo(userId);
             verify(refreshTokenRepository).save(any());
         }
 
@@ -235,99 +284,70 @@ class AuthServiceTest {
 
         // AUTH-03-S05
         @Test
-        void 직원은_매장코드로_찾은_매장에서의_role을_토큰에_싣는다() {
-            UUID userId = UUID.randomUUID();
+        void 직원은_매장의_ShopUser_자체_비밀번호로_로그인한다() {
+            // 2026-10-24 — 직원은 더 이상 User를 안 거침: userRepository는 한 번도 안 불림
             UUID shopUserId = UUID.randomUUID();
-            // 유저 전역 role은 STAFF지만, 이 매장에서는 MANAGER로 승급돼 있을 수 있음 — 토큰엔
-            // 전역 role이 아니라 이 매장에서의 role(effectiveRole)이 실려야 함
-            User staff = userOf(userId, "staff@vela.test", Role.STAFF);
-            ShopUser shopUser = shopUserOf(shopUserId, shop, staff, Role.MANAGER);
+            ShopUser shopUser = staffShopUserOf(shopUserId, shop, "staff@vela.test", Role.MANAGER);
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "test-shop");
-            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.of(staff));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.of(shopUser));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
 
             LoginResponse response = authService.login(request);
 
             assertThat(response.role()).isEqualTo(Role.MANAGER);
             assertThat(response.shopId()).isEqualTo(shopId);
+            assertThat(response.userId()).isNull();
+            verify(userRepository, never()).findByEmail(any());
         }
 
         // AUTH-03-S06
         @Test
-        void 같은_유저가_여러_매장에_소속돼도_매장코드로_정확한_매장을_고른다() {
-            // findByUserIdAndShopId가 유저만으로는 모호해서 매장까지 같이 좁혀야 하는 핵심 이유 —
-            // 알바처럼 한 사람이 여러 매장에서 동시에 일하면 User는 하나인데 ShopUser 행은 매장마다
-            // 따로 있고, 매장마다 role도 다를 수 있음. 매장코드(slug)로 고른 매장이 바뀌면 그
-            // 매장에 해당하는 ShopUser/role만 쓰이고 다른 매장 것과 섞이지 않아야 함
-            UUID userId = UUID.randomUUID();
-            User staff = userOf(userId, "multi@vela.test", Role.STAFF);
-
-            UUID otherShopId = UUID.randomUUID();
-            User otherOwner = User.builder().email("other-owner@vela.test").password("x").name("사장2").phone("010").role(Role.OWNER).build();
-            Shop otherShop = Shop.builder().owner(otherOwner).name("다른샵").slug("shop-b").build();
-            ReflectionTestUtils.setField(otherShop, "id", otherShopId);
-
-            ShopUser shopUserInFirstShop = shopUserOf(UUID.randomUUID(), shop, staff, Role.STAFF);
-            ShopUser shopUserInOtherShop = shopUserOf(UUID.randomUUID(), otherShop, staff, Role.MANAGER);
-
-            when(userRepository.findByEmail("multi@vela.test")).thenReturn(Optional.of(staff));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
-            when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
-            when(shopRepository.findBySlug("shop-b")).thenReturn(Optional.of(otherShop));
-            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(shopUserInFirstShop));
-            when(shopUserRepository.findByUserIdAndShopId(userId, otherShopId)).thenReturn(Optional.of(shopUserInOtherShop));
-
-            LoginResponse responseA = authService.login(new LoginRequest("multi@vela.test", "password1234", "test-shop"));
-            LoginResponse responseB = authService.login(new LoginRequest("multi@vela.test", "password1234", "shop-b"));
-
-            assertThat(responseA.shopId()).isEqualTo(shopId);
-            assertThat(responseA.role()).isEqualTo(Role.STAFF);
-            assertThat(responseB.shopId()).isEqualTo(otherShopId);
-            assertThat(responseB.role()).isEqualTo(Role.MANAGER);
-        }
-
-        // AUTH-03-S07
-        @Test
-        void 다른_매장_OWNER가_내_매장에_직원으로도_소속돼있으면_매장코드로_직원_role을_받는다() {
-            // 회귀 테스트(2026-10-24) — StaffService.createStaff()는 이메일이 이미 존재하면
-            // 전역 role이 뭐든 상관없이 그대로 재사용해서 ShopUser만 새로 추가함(다른 매장의
-            // OWNER를 내 매장 직원으로 영입하는 것도 막지 않음). 그런데 예전 login()은
-            // user.role == OWNER만 보고 분기해서, 이런 사람이 shopSlug를 정확히 보내도 무시하고
-            // 항상 본인 소유 매장으로 로그인시켜버리는 버그가 있었음 — 분기 기준을
-            // "shopSlug 유무"로 바꿔서 고침. 이 테스트는 그 특정 케이스를 고정함
-            UUID ownerUserId = UUID.randomUUID();
-            User ownerOfShopA = userOf(ownerUserId, "owner-a@vela.test", Role.OWNER);
-
+        void 같은_이메일이_다른_매장에_독립된_직원_계정으로도_있을_수_있다() {
+            // 회귀 테스트(2026-10-24) — User/ShopUser 완전 분리 후: 같은 이메일이 한쪽은 자기
+            // 매장을 소유한 User(사장님 탭 로그인), 다른 쪽은 완전히 별개 매장의 독립된 직원
+            // ShopUser(직원 탭 로그인, 비밀번호도 다름)일 수 있음 — 서로 아무 연관이 없어서
+            // 예전처럼 "전역 role과 매장 role이 섞이는" 버그 자체가 날 수 없음
             UUID shopBId = UUID.randomUUID();
-            User ownerOfShopB = User.builder().email("owner-b@vela.test").password("x").name("사장B").phone("010").role(Role.OWNER).build();
-            Shop shopB = Shop.builder().owner(ownerOfShopB).name("B샵").slug("shop-b").build();
+            User otherOwner = User.builder().email("other@vela.test").password("x").name("사장2").phone("010").role(Role.OWNER).build();
+            Shop shopB = Shop.builder().owner(otherOwner).name("B샵").slug("shop-b").build();
             ReflectionTestUtils.setField(shopB, "id", shopBId);
+            ShopUser staffInShopB = staffShopUserOf(UUID.randomUUID(), shopB, "owner-a@vela.test", Role.STAFF);
 
-            // shop A에서는 본인이 OWNER, shop B에서는 createStaff로 영입된 STAFF
-            ShopUser shopUserAtShopB = shopUserOf(UUID.randomUUID(), shopB, ownerOfShopA, Role.STAFF);
-
-            LoginRequest request = new LoginRequest("owner-a@vela.test", "password1234", "shop-b");
-            when(userRepository.findByEmail("owner-a@vela.test")).thenReturn(Optional.of(ownerOfShopA));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+            LoginRequest request = new LoginRequest("owner-a@vela.test", "staff-password", "shop-b");
             when(shopRepository.findBySlug("shop-b")).thenReturn(Optional.of(shopB));
-            when(shopUserRepository.findByUserIdAndShopId(ownerUserId, shopBId)).thenReturn(Optional.of(shopUserAtShopB));
+            when(shopUserRepository.findByShopIdAndEmail(shopBId, "owner-a@vela.test")).thenReturn(Optional.of(staffInShopB));
+            when(passwordEncoder.matches("staff-password", "encoded")).thenReturn(true);
 
             LoginResponse response = authService.login(request);
 
             assertThat(response.shopId()).isEqualTo(shopBId);
             assertThat(response.role()).isEqualTo(Role.STAFF);
-            verify(shopRepository, never()).findByOwnerId(any());
+            verify(userRepository, never()).findByEmail(any());
+        }
+
+        // AUTH-03-S07
+        @Test
+        void 직원_비밀번호가_틀리면_LOGIN_FAILED() {
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
+            LoginRequest request = new LoginRequest("staff@vela.test", "wrongpassword", "test-shop");
+            when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
+            when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.of(shopUser));
+            when(passwordEncoder.matches("wrongpassword", "encoded")).thenReturn(false);
+
+            assertThatThrownBy(() -> authService.login(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
         // AUTH-03-S08
         @Test
         void 직원이_매장코드_없이_로그인하면_LOGIN_FAILED() {
-            User staff = userOf(UUID.randomUUID(), "staff@vela.test", Role.STAFF);
+            // 직원 이메일은 users 테이블에 아예 없으므로 사장님 탭(매장코드 없음) 경로로는
+            // 처음부터 못 찾음
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", null);
-            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.of(staff));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(BusinessException.class)
@@ -338,10 +358,7 @@ class AuthServiceTest {
         // AUTH-03-S09
         @Test
         void 매장코드가_존재하지_않으면_LOGIN_FAILED() {
-            User staff = userOf(UUID.randomUUID(), "staff@vela.test", Role.STAFF);
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "no-such-shop");
-            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.of(staff));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findBySlug("no-such-shop")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.login(request))
@@ -353,13 +370,9 @@ class AuthServiceTest {
         // AUTH-03-S10
         @Test
         void 이_매장_소속이_아니면_LOGIN_FAILED() {
-            UUID userId = UUID.randomUUID();
-            User staff = userOf(userId, "staff@vela.test", Role.STAFF);
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "test-shop");
-            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.of(staff));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(BusinessException.class)
@@ -370,16 +383,12 @@ class AuthServiceTest {
         // AUTH-03-S11
         @Test
         void 비활성화된_직원이면_LOGIN_FAILED() {
-            UUID userId = UUID.randomUUID();
-            UUID shopUserId = UUID.randomUUID();
-            User staff = userOf(userId, "staff@vela.test", Role.STAFF);
-            ShopUser shopUser = shopUserOf(shopUserId, shop, staff, Role.STAFF);
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
             shopUser.deactivate();
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "test-shop");
-            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.of(staff));
-            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.of(shopUser));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(BusinessException.class)
@@ -393,41 +402,41 @@ class AuthServiceTest {
 
         // AUTH-04-S01
         @Test
-        void 직원_토큰을_재발급하면_그_매장에서의_role을_다시_조회한다() {
-            UUID userId = UUID.randomUUID();
-            UUID shopUserId = UUID.randomUUID();
-            User staff = userOf(userId, "staff@vela.test", Role.STAFF);
+        void 유효한_토큰이면_재발급하고_현재_role을_그대로_싣는다() {
+            // stored.getShopUser()는 JPA 지연 로딩 연관관계라 재발급 때마다 DB에서 다시 읽힘 —
+            // 로그인 이후 이 매장에서 role이 바뀌었어도(예: STAFF->MANAGER) 토큰에 캐시된 값이
+            // 아니라 항상 지금 이 ShopUser의 role이 실림(재조회할 "두 번째 신원" 자체가 없어서
+            // 예전처럼 별도 조회가 필요 없어짐, 2026-10-24)
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.MANAGER);
             RefreshToken stored = RefreshToken.builder()
-                    .user(staff).shop(shop).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
-            // 로그인 당시엔 STAFF였지만 그 사이 이 매장에서 MANAGER로 승급됐을 수 있음 — 재발급마다
-            // 다시 조회해야 함(토큰에 캐시된 role을 그대로 믿지 않음)
-            ShopUser shopUser = shopUserOf(shopUserId, shop, staff, Role.MANAGER);
+                    .shopUser(shopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
             ReissueRequest request = new ReissueRequest("old-token");
             when(jwtProvider.validate("old-token")).thenReturn(true);
             when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
-            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(shopUser));
 
             ReissueResponse response = authService.reissue(request);
 
             assertThat(response).isNotNull();
             assertThat(stored.isRevoked()).isTrue();
+            verify(jwtProvider).createAccessToken(shopUser.getId(), shopId, Role.MANAGER, null);
             verify(refreshTokenRepository).save(any());
         }
 
         // AUTH-04-S02
         @Test
-        void OWNER는_매장조회_없이_OWNER_role을_유지한다() {
+        void OWNER_세션이면_userId_클레임도_같이_실어서_재발급한다() {
             UUID userId = UUID.randomUUID();
             User owner = userOf(userId, "owner@vela.test", Role.OWNER);
+            ShopUser ownerShopUser = ownerShopUserOf(UUID.randomUUID(), shop, owner);
             RefreshToken stored = RefreshToken.builder()
-                    .user(owner).shop(shop).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+                    .shopUser(ownerShopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
             ReissueRequest request = new ReissueRequest("old-token");
             when(jwtProvider.validate("old-token")).thenReturn(true);
             when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
 
             authService.reissue(request);
 
-            verify(shopUserRepository, never()).findByUserIdAndShopId(any(), any());
+            verify(jwtProvider).createAccessToken(ownerShopUser.getId(), shopId, Role.OWNER, userId);
         }
 
         // AUTH-04-S03
@@ -457,11 +466,10 @@ class AuthServiceTest {
 
         // AUTH-04-S05
         @Test
-        void 이미_폐기된_토큰이면_REFRESH_TOKEN_REUSED로_전체_세션을_무효화한다() {
-            UUID userId = UUID.randomUUID();
-            User owner = userOf(userId, "owner@vela.test", Role.OWNER);
+        void 이미_폐기된_토큰이면_REFRESH_TOKEN_REUSED로_이_세션을_무효화한다() {
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
             RefreshToken stored = RefreshToken.builder()
-                    .user(owner).shop(shop).token("reused-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+                    .shopUser(shopUser).token("reused-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
             stored.revoke();
             ReissueRequest request = new ReissueRequest("reused-token");
             when(jwtProvider.validate("reused-token")).thenReturn(true);
@@ -471,15 +479,15 @@ class AuthServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.REFRESH_TOKEN_REUSED);
-            verify(refreshTokenRepository).revokeAllByUserId(eq(userId), any());
+            verify(refreshTokenRepository).revokeAllByShopUserId(eq(shopUser.getId()), any());
         }
 
         // AUTH-04-S06
         @Test
         void 만료된_토큰이면_EXPIRED_TOKEN() {
-            User owner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
             RefreshToken stored = RefreshToken.builder()
-                    .user(owner).shop(shop).token("expired-token").expiresAt(OffsetDateTime.now().minusDays(1)).build();
+                    .shopUser(shopUser).token("expired-token").expiresAt(OffsetDateTime.now().minusDays(1)).build();
             ReissueRequest request = new ReissueRequest("expired-token");
             when(jwtProvider.validate("expired-token")).thenReturn(true);
             when(refreshTokenRepository.findByToken("expired-token")).thenReturn(Optional.of(stored));
@@ -492,13 +500,16 @@ class AuthServiceTest {
 
         // AUTH-04-S07
         @Test
-        void 저장된_매장정보가_없으면_INVALID_TOKEN() {
-            User owner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+        void 비활성화된_직원이면_INVALID_TOKEN() {
+            // 2026-10-24 겸사겸사 고침 — 예전엔 비활성화/삭제된 직원의 리프레시 토큰이 만료
+            // 전까지 계속 유효해서, 로그인 당시 role로 계속 재발급받을 수 있는 갭이 있었음
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
+            shopUser.deactivate();
             RefreshToken stored = RefreshToken.builder()
-                    .user(owner).shop(null).token("no-shop-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
-            ReissueRequest request = new ReissueRequest("no-shop-token");
-            when(jwtProvider.validate("no-shop-token")).thenReturn(true);
-            when(refreshTokenRepository.findByToken("no-shop-token")).thenReturn(Optional.of(stored));
+                    .shopUser(shopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+            ReissueRequest request = new ReissueRequest("old-token");
+            when(jwtProvider.validate("old-token")).thenReturn(true);
+            when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
 
             assertThatThrownBy(() -> authService.reissue(request))
                     .isInstanceOf(BusinessException.class)
@@ -508,15 +519,14 @@ class AuthServiceTest {
 
         // AUTH-04-S08
         @Test
-        void 매장에서의_role을_못_찾으면_INVALID_TOKEN() {
-            UUID userId = UUID.randomUUID();
-            User staff = userOf(userId, "staff@vela.test", Role.STAFF);
+        void 삭제된_직원이면_INVALID_TOKEN() {
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
+            shopUser.delete();
             RefreshToken stored = RefreshToken.builder()
-                    .user(staff).shop(shop).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+                    .shopUser(shopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
             ReissueRequest request = new ReissueRequest("old-token");
             when(jwtProvider.validate("old-token")).thenReturn(true);
             when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
-            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.reissue(request))
                     .isInstanceOf(BusinessException.class)

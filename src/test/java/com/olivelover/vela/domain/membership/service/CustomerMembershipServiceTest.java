@@ -142,7 +142,7 @@ class CustomerMembershipServiceTest {
             OffsetDateTime newExpiry = OffsetDateTime.now().plusDays(60);
             UpdateCustomerMembershipRequest request = new UpdateCustomerMembershipRequest(newExpiry, 80000);
             when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             CustomerMembershipOverviewResponse response = service.adjust(shopId, membershipId, request, actorUserId);
 
@@ -159,7 +159,7 @@ class CustomerMembershipServiceTest {
             CustomerMembership membership = membershipOf(membershipId, customer, 50000);
             UpdateCustomerMembershipRequest request = new UpdateCustomerMembershipRequest(OffsetDateTime.now().plusDays(10), null);
             when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             CustomerMembershipOverviewResponse response = service.adjust(shopId, membershipId, request, actorUserId);
 
@@ -175,7 +175,7 @@ class CustomerMembershipServiceTest {
             CustomerMembership membership = membershipOf(membershipId, customer, 50000);
             UpdateCustomerMembershipRequest request = new UpdateCustomerMembershipRequest(OffsetDateTime.now().plusDays(10), 50000);
             when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.empty());
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             service.adjust(shopId, membershipId, request, actorUserId);
 

@@ -113,7 +113,7 @@ public class DashboardService {
                 .map(list -> {
                     ShopUser staff = list.get(0).getShopUser();
                     long completed = list.stream().filter(b -> b.getPaymentStatus() == PaymentStatus.PAID).count();
-                    return new StaffTodayStatResponse(staff.getId(), staff.getUser().getName(), (int) completed, list.size());
+                    return new StaffTodayStatResponse(staff.getId(), staff.getName(), (int) completed, list.size());
                 })
                 .sorted(Comparator.comparing(StaffTodayStatResponse::staffName))
                 .toList();
@@ -132,7 +132,7 @@ public class DashboardService {
                 .map(list -> {
                     ShopUser staff = list.get(0).getShopUser();
                     long completed = list.stream().filter(c -> !c.getEndsAt().isAfter(now)).count();
-                    return new StaffTodayStatResponse(staff.getId(), staff.getUser().getName(), (int) completed, list.size());
+                    return new StaffTodayStatResponse(staff.getId(), staff.getName(), (int) completed, list.size());
                 })
                 .sorted(Comparator.comparing(StaffTodayStatResponse::staffName))
                 .toList();
@@ -162,8 +162,8 @@ public class DashboardService {
     // STAFF용 축소 대시보드(2026-10-19) — 매장 전체 매출/미수금처럼 민감한 집계는 아예 응답에
     // 안 담고, 본인이 담당자로 배정된 오늘 예약/상담만 돌려줌. OWNER/MANAGER용 getDashboard()와
     // 완전히 분리된 메서드로 둬서, 기존 로직은 한 줄도 안 건드림
-    public StaffDashboardResponse getStaffDashboard(UUID shopId, UUID actorUserId) {
-        ShopUser self = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)
+    public StaffDashboardResponse getStaffDashboard(UUID shopId, UUID actorShopUserId) {
+        ShopUser self = shopUserRepository.findById(actorShopUserId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
 
         ZoneId zone = ZoneId.systemDefault();

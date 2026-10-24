@@ -31,10 +31,10 @@ public class MembershipPlanService {
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
 
-    public MembershipPlanResponse createPlan(UUID shopId, CreateMembershipPlanRequest request, UUID actorUserId) {
+    public MembershipPlanResponse createPlan(UUID shopId, CreateMembershipPlanRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         Service service = resolveService(shopId, request.type(), request.serviceId());
         validateGrantedValues(request.type(), request.grantedAmount(), request.grantedCount());
@@ -62,11 +62,11 @@ public class MembershipPlanService {
                 .toList();
     }
 
-    public MembershipPlanResponse updatePlan(UUID shopId, UUID planId, UpdateMembershipPlanRequest request, UUID actorUserId) {
+    public MembershipPlanResponse updatePlan(UUID shopId, UUID planId, UpdateMembershipPlanRequest request, UUID actorShopUserId) {
         MembershipPlan plan = findOwnedPlan(shopId, planId);
         Service service = resolveService(shopId, plan.getType(), request.serviceId());
         validateGrantedValues(plan.getType(), request.grantedAmount(), request.grantedCount());
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         plan.update(request.name(), service, request.price(), request.grantedAmount(), request.grantedCount(),
                 request.validDays(), request.isActive(), actor);

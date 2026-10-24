@@ -112,10 +112,10 @@ public class BookingService {
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
 
-    public BookingResponse createBooking(UUID shopId, CreateBookingRequest request, UUID actorUserId) {
+    public BookingResponse createBooking(UUID shopId, CreateBookingRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -146,10 +146,10 @@ public class BookingService {
 
     // 한 고객이 한 번 방문해서 시간/서비스/담당자가 각각 다른 여러 건을 한 번에 예약할 때 씀(2026-10-07)
     // — "그룹 결제" 화면에서 한 번에 수납하기 위해 BookingGroup으로 묶음
-    public BookingGroupResponse createBookingGroup(UUID shopId, CreateBookingGroupRequest request, UUID actorUserId) {
+    public BookingGroupResponse createBookingGroup(UUID shopId, CreateBookingGroupRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -427,14 +427,14 @@ public class BookingService {
                 .toList();
     }
 
-    public BookingResponse updateBooking(UUID shopId, UUID bookingId, UpdateBookingRequest request, UUID actorUserId) {
+    public BookingResponse updateBooking(UUID shopId, UUID bookingId, UpdateBookingRequest request, UUID actorShopUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         if (booking.getPaymentStatus() == PaymentStatus.REFUNDED) {
             throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
         }
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         Service service = serviceRepository.findById(request.serviceId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
@@ -494,14 +494,14 @@ public class BookingService {
     }
 
     // 카드/현금 등으로 나눠 결제한 내역을 추가하고 총 결제액을 다시 계산 (일정/담당자/예약상태는 건드리지 않음)
-    public BookingResponse processPayment(UUID shopId, UUID bookingId, ProcessPaymentRequest request, UUID actorUserId) {
+    public BookingResponse processPayment(UUID shopId, UUID bookingId, ProcessPaymentRequest request, UUID actorShopUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         if (booking.getPaymentStatus() == PaymentStatus.REFUNDED) {
             throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
         }
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         // 저장돼 있던 결제 내역의 삭제/수정을 먼저 반영 (같은 예약의 내역만 허용)
         List<UUID> deletedIds = request.deletedPaymentIds() != null ? request.deletedPaymentIds() : List.of();
@@ -614,11 +614,11 @@ public class BookingService {
     // (생략하면 그 예약이 썼던 크레딧 전액) customer.credit_amount로 되돌리고 credit_transactions에
     // 기록. 그룹 예약은 결제수단이 예약별로 안 쪼개져 있어서 여기선 제외하고 refundBookingGroup()으로
     // 그룹 전체를 한 번에 환불함(서비스 하나만 부분 환불하는 건 여전히 지원 안 함)
-    public BookingResponse refundBooking(UUID shopId, UUID bookingId, ProcessRefundRequest request, UUID actorUserId) {
+    public BookingResponse refundBooking(UUID shopId, UUID bookingId, ProcessRefundRequest request, UUID actorShopUserId) {
         Booking booking = findOwnedBooking(shopId, bookingId);
         BookingItem item = bookingItemRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         // 그룹에 예약이 실제로 2개 이상 묶여있을 때만 그룹 환불로 보냄 — 단건도 이제 항상 1개짜리
         // 그룹을 갖지만, 그런 그룹은 단건 결제 경로를 탔으니 단건 환불로 그대로 처리해야 함(2026-10-13)
@@ -682,7 +682,7 @@ public class BookingService {
     // 각 예약 자신의 creditDelta(그 예약이 쓴 선결제 몫)만큼만 되돌림 — BookingGroup.creditDelta는
     // "그룹 결제 재수정용 내부 집계값"(그룹 초과분-적용분 순영향)이라 이미 sum(booking.creditDelta)와
     // 겹치는 값이라서 환불 대상에서 더하지 않음(겹쳐서 이중으로 돌려주는 걸 방지)
-    public BookingGroupResponse refundBookingGroup(UUID shopId, UUID groupId, ProcessRefundRequest request, UUID actorUserId) {
+    public BookingGroupResponse refundBookingGroup(UUID shopId, UUID groupId, ProcessRefundRequest request, UUID actorShopUserId) {
         BookingGroup group = bookingGroupRepository.findById(groupId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         if (!group.getShop().getId().equals(shopId)) {
@@ -693,7 +693,7 @@ public class BookingService {
         if (bookings.isEmpty()) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
         }
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         if (bookings.stream().anyMatch(b -> b.getPaymentStatus() == PaymentStatus.REFUNDED)) {
             throw new BusinessException(ErrorCode.BOOKING_ALREADY_REFUNDED);
@@ -773,13 +773,13 @@ public class BookingService {
     // 그룹(한 방문·여러 서비스)에 속한 예약들을 한 번에 결제 — 할인/회원권/구독 차감은 기존 로직
     // 그대로 예약 하나하나에 적용하고, 카드/현금/계좌이체/선결제처럼 "어느 서비스 돈인지 안 가리는"
     // 결제수단만 예약 순서대로 워터폴(waterfall) 방식으로 남은 청구액에 채워 넣음(2026-10-07)
-    public BookingGroupResponse processGroupPayment(UUID shopId, UUID groupId, ProcessGroupPaymentRequest request, UUID actorUserId) {
+    public BookingGroupResponse processGroupPayment(UUID shopId, UUID groupId, ProcessGroupPaymentRequest request, UUID actorShopUserId) {
         BookingGroup group = bookingGroupRepository.findById(groupId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
         if (!group.getShop().getId().equals(shopId)) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_FOUND);
         }
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         Customer customer = group.getCustomer();
 
         List<GroupPaymentVisitRequest> visitRequests = request.perBooking();
@@ -1335,7 +1335,7 @@ public class BookingService {
         OffsetDateTime conflictEnd = conflict.getEndsAt().atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
         String message = String.format(
                 "%s 담당자는 %02d:%02d~%02d:%02d에 이미 다른 예약이 있어요.",
-                shopUser.getUser().getName(),
+                shopUser.getName(),
                 conflictStart.getHour(), conflictStart.getMinute(),
                 conflictEnd.getHour(), conflictEnd.getMinute()
         );
@@ -1380,7 +1380,7 @@ public class BookingService {
         OffsetDateTime conflictEnd = conflictEndsAt.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
         String message = String.format(
                 "%s 담당자는 %02d:%02d~%02d:%02d에 이미 다른 %s이 있어요.",
-                shopUser.getUser().getName(),
+                shopUser.getName(),
                 conflictStart.getHour(), conflictStart.getMinute(),
                 conflictEnd.getHour(), conflictEnd.getMinute(), conflictTypeLabel
         );

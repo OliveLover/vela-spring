@@ -46,10 +46,10 @@ public class ConsultationService {
     private final CustomerRepository customerRepository;
     private final ShopUserRepository shopUserRepository;
 
-    public ConsultationResponse createConsultation(UUID shopId, CreateConsultationRequest request, UUID actorUserId) {
+    public ConsultationResponse createConsultation(UUID shopId, CreateConsultationRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
@@ -92,9 +92,9 @@ public class ConsultationService {
                 .toList();
     }
 
-    public ConsultationResponse updateConsultation(UUID shopId, UUID consultationId, UpdateConsultationRequest request, UUID actorUserId) {
+    public ConsultationResponse updateConsultation(UUID shopId, UUID consultationId, UpdateConsultationRequest request, UUID actorShopUserId) {
         Consultation consultation = findOwnedConsultation(shopId, consultationId);
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         ShopUser shopUser = resolveShopUser(shopId, request.shopUserId());
 
@@ -195,7 +195,7 @@ public class ConsultationService {
         OffsetDateTime conflictEnd = conflictEndsAt.atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime();
         String message = String.format(
                 "%s 담당자는 %02d:%02d~%02d:%02d에 이미 다른 %s이 있어요.",
-                shopUser.getUser().getName(),
+                shopUser.getName(),
                 conflictStart.getHour(), conflictStart.getMinute(),
                 conflictEnd.getHour(), conflictEnd.getMinute(), conflictTypeLabel
         );

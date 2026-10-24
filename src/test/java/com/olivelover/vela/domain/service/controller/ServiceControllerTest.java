@@ -56,10 +56,10 @@ class ServiceControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -71,7 +71,7 @@ class ServiceControllerTest {
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER만_허용한다(Role role) throws Exception {
-        when(serviceService.createService(eq(shopId), any(), eq(userId))).thenReturn(sampleResponse());
+        when(serviceService.createService(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/services")
@@ -136,7 +136,7 @@ class ServiceControllerTest {
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
-        when(serviceService.updateService(eq(shopId), any(), any(), eq(userId))).thenReturn(sampleResponse());
+        when(serviceService.updateService(eq(shopId), any(), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, true);
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/services/" + UUID.randomUUID())

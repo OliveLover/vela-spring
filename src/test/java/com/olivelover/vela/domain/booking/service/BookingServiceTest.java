@@ -391,6 +391,7 @@ class BookingServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(otherShopStaff));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.createBooking(shopId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
@@ -414,6 +415,7 @@ class BookingServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
             when(bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
                     eq(shopUserId), any(), any(), any())).thenReturn(Optional.of(conflict));
 
@@ -863,6 +865,7 @@ class BookingServiceTest {
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
             when(bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThanAndIdNot(
                     eq(shopUserId), any(), any(), any(), eq(bookingId))).thenReturn(Optional.of(conflict));
 

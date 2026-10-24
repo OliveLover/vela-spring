@@ -6,6 +6,7 @@ import com.olivelover.vela.domain.user.dto.UpdateUserMeRequest;
 import com.olivelover.vela.domain.user.dto.UserMeResponse;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.domain.user.repository.UserRepository;
+import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.config.S3Properties;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
@@ -38,6 +39,7 @@ public class UserService {
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
 
     private final UserRepository userRepository;
+    private final ShopUserRepository shopUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final S3Client s3Client;
     private final S3Properties s3Properties;
@@ -52,6 +54,12 @@ public class UserService {
         User user = findUser(userId);
         user.changeName(request.name());
         user.updatePhone(request.phone());
+        // OWNER 본인의 ShopUser 행은 User를 그대로 미러링한 표시 전용 사본이라, 여기서도
+        // 같이 동기화해야 직원목록(listBookableStaff)·감사이력 표시가 옛날 이름으로 안 남음
+        shopUserRepository.findByUserId(userId).ifPresent(shopUser -> {
+            shopUser.changeName(request.name());
+            shopUser.updatePhone(request.phone());
+        });
         return toResponse(user);
     }
 

@@ -36,7 +36,7 @@ public class BookingController {
             @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody CreateBookingRequest request
     ) {
-        BookingResponse response = bookingService.createBooking(principal.getShopId(), request, principal.getUserId());
+        BookingResponse response = bookingService.createBooking(principal.getShopId(), request, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -83,7 +83,7 @@ public class BookingController {
             @PathVariable UUID bookingId,
             @Valid @RequestBody UpdateBookingRequest request
     ) {
-        BookingResponse response = bookingService.updateBooking(principal.getShopId(), bookingId, request, principal.getUserId());
+        BookingResponse response = bookingService.updateBooking(principal.getShopId(), bookingId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -95,7 +95,7 @@ public class BookingController {
             @PathVariable UUID bookingId,
             @Valid @RequestBody ProcessPaymentRequest request
     ) {
-        BookingResponse response = bookingService.processPayment(principal.getShopId(), bookingId, request, principal.getUserId());
+        BookingResponse response = bookingService.processPayment(principal.getShopId(), bookingId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -119,7 +119,7 @@ public class BookingController {
             @PathVariable UUID bookingId,
             @Valid @RequestBody ProcessRefundRequest request
     ) {
-        BookingResponse response = bookingService.refundBooking(principal.getShopId(), bookingId, request, principal.getUserId());
+        BookingResponse response = bookingService.refundBooking(principal.getShopId(), bookingId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }

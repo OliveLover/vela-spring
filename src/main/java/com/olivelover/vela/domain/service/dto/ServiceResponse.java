@@ -23,8 +23,8 @@ public record ServiceResponse(
                 service.getDurationMinutes(),
                 service.isActive(),
                 service.getCreatedAt(),
-                service.getCreatedBy() != null ? service.getCreatedBy().getUser().getName() : null,
-                service.getUpdatedBy() != null ? service.getUpdatedBy().getUser().getName() : null
+                service.getCreatedBy() != null ? service.getCreatedBy().getName() : null,
+                service.getUpdatedBy() != null ? service.getUpdatedBy().getName() : null
         );
     }
 }

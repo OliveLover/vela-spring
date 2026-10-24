@@ -63,10 +63,10 @@ class BookingGroupControllerTest {
     private JwtProvider jwtProvider;
 
     private final UUID shopId = UUID.randomUUID();
-    private final UUID userId = UUID.randomUUID();
+    private final UUID shopUserId = UUID.randomUUID();
 
     private RequestPostProcessor as(Role role) {
-        CustomUserDetails principal = new CustomUserDetails(userId, shopId, role);
+        CustomUserDetails principal = new CustomUserDetails(shopUserId, shopId, role, null);
         return authentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
     }
 
@@ -86,7 +86,7 @@ class BookingGroupControllerTest {
     @ParameterizedTest
     @EnumSource(Role.class)
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
-        when(bookingService.createBookingGroup(eq(shopId), any(), eq(userId))).thenReturn(sampleGroupResponse());
+        when(bookingService.createBookingGroup(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleGroupResponse());
         CreateBookingGroupRequest request = new CreateBookingGroupRequest(UUID.randomUUID(), List.of(
                 new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null)
         ));
@@ -117,7 +117,7 @@ class BookingGroupControllerTest {
     @EnumSource(Role.class)
     void 그룹결제는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
-        when(bookingService.processGroupPayment(eq(shopId), eq(groupId), any(), eq(userId))).thenReturn(sampleGroupResponse());
+        when(bookingService.processGroupPayment(eq(shopId), eq(groupId), any(), eq(shopUserId))).thenReturn(sampleGroupResponse());
         ProcessGroupPaymentRequest request = new ProcessGroupPaymentRequest(
                 List.of(new GroupPaymentVisitRequest(UUID.randomUUID(), 0, null, null, null)),
                 List.of(new PaymentLineItemRequest("CARD", 50000)),
@@ -194,7 +194,7 @@ class BookingGroupControllerTest {
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 그룹환불은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
-        when(bookingService.refundBookingGroup(eq(shopId), eq(groupId), any(), eq(userId))).thenReturn(sampleGroupResponse());
+        when(bookingService.refundBookingGroup(eq(shopId), eq(groupId), any(), eq(shopUserId))).thenReturn(sampleGroupResponse());
         ProcessRefundRequest request = new ProcessRefundRequest(List.of(new PaymentLineItemRequest("CARD", 50000)), null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/booking-groups/" + groupId + "/refund")
@@ -223,7 +223,7 @@ class BookingGroupControllerTest {
     void 사진업로드는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         MockMultipartFile file = new MockMultipartFile("file", "before.jpg", "image/jpeg", "fake-bytes".getBytes());
-        when(bookingPhotoService.uploadPhoto(eq(shopId), eq(groupId), eq("before"), any(), eq(userId)))
+        when(bookingPhotoService.uploadPhoto(eq(shopId), eq(groupId), eq("before"), any(), eq(shopUserId)))
                 .thenReturn(new BookingPhotoResponse(UUID.randomUUID(), "BEFORE", "https://example.com/presigned"));
 
         mockMvc.perform(MockMvcRequestBuilders.multipart("/api/v1/booking-groups/" + groupId + "/photos")

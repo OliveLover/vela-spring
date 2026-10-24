@@ -35,9 +35,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (StringUtils.hasText(token) && jwtProvider.validate(token)) {
             CustomUserDetails userDetails = new CustomUserDetails(
-                    jwtProvider.getUserId(token),
+                    jwtProvider.getShopUserId(token),
                     jwtProvider.getShopId(token),
-                    jwtProvider.getRole(token)
+                    jwtProvider.getRole(token),
+                    jwtProvider.getUserId(token)
             );
 
             UsernamePasswordAuthenticationToken authentication =

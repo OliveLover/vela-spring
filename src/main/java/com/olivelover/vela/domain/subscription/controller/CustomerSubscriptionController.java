@@ -53,7 +53,7 @@ public class CustomerSubscriptionController {
             @Valid @RequestBody UpdateCustomerSubscriptionRequest request
     ) {
         CustomerSubscriptionResponse response =
-                customerSubscriptionService.updateExpiry(principal.getShopId(), subscriptionId, request, principal.getUserId());
+                customerSubscriptionService.updateExpiry(principal.getShopId(), subscriptionId, request, principal.getShopUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -65,7 +65,7 @@ public class CustomerSubscriptionController {
             @Valid @RequestBody UpdateCustomerSubscriptionItemRequest request
     ) {
         CustomerSubscriptionItemResponse response =
-                customerSubscriptionService.adjustItemRemaining(principal.getShopId(), itemId, request, principal.getUserId());
+                customerSubscriptionService.adjustItemRemaining(principal.getShopId(), itemId, request, principal.getShopUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -78,7 +78,7 @@ public class CustomerSubscriptionController {
             @Valid @RequestBody ProcessRefundRequest request
     ) {
         List<CustomerSubscriptionOverviewResponse> response =
-                customerSubscriptionService.refund(principal.getShopId(), subscriptionId, request, principal.getUserId());
+                customerSubscriptionService.refund(principal.getShopId(), subscriptionId, request, principal.getShopUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

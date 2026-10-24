@@ -36,14 +36,14 @@ public class CustomerService {
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
 
-    public CustomerResponse createCustomer(UUID shopId, CreateCustomerRequest request, UUID actorUserId) {
+    public CustomerResponse createCustomer(UUID shopId, CreateCustomerRequest request, UUID actorShopUserId) {
         if (customerRepository.existsByShopIdAndPhone(shopId, request.phone())) {
             throw new BusinessException(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         Customer customer = Customer.builder()
                 .shop(shop)
@@ -66,7 +66,7 @@ public class CustomerService {
                 .toList();
     }
 
-    public CustomerResponse updateCustomer(UUID shopId, UUID customerId, UpdateCustomerRequest request, UUID actorUserId) {
+    public CustomerResponse updateCustomer(UUID shopId, UUID customerId, UpdateCustomerRequest request, UUID actorShopUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
 
@@ -79,13 +79,13 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         customer.updateProfile(request.name(), request.phone(), request.memo(), request.birthDate(), request.gender(), actor);
 
         return CustomerResponse.from(customer);
     }
 
-    public CustomerResponse updateBlacklist(UUID shopId, UUID customerId, BlacklistCustomerRequest request, UUID actorUserId) {
+    public CustomerResponse updateBlacklist(UUID shopId, UUID customerId, BlacklistCustomerRequest request, UUID actorShopUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
 
@@ -93,7 +93,7 @@ public class CustomerService {
             throw new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
-        ShopUser actor = shopUserRepository.findByUserIdAndShopId(actorUserId, shopId).orElse(null);
+        ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
         if (request.isBlacklisted()) {
             customer.blacklist(request.reason(), actor);
         } else {

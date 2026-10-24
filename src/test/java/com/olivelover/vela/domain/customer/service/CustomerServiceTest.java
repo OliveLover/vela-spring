@@ -108,7 +108,7 @@ class CustomerServiceTest {
             ShopUser actor = ShopUser.builder().shop(shop).user(actorUser).role(Role.OWNER).build();
             when(customerRepository.existsByShopIdAndPhone(shopId, request.phone())).thenReturn(false);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
-            when(shopUserRepository.findByUserIdAndShopId(actorUserId, shopId)).thenReturn(Optional.of(actor));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.of(actor));
 
             CustomerResponse result = customerService.createCustomer(shopId, request, actorUserId);
 
