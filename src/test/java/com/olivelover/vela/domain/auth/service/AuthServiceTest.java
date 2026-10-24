@@ -4,6 +4,8 @@ import com.olivelover.vela.domain.auth.dto.LoginRequest;
 import com.olivelover.vela.domain.auth.dto.LoginResponse;
 import com.olivelover.vela.domain.auth.dto.ReissueRequest;
 import com.olivelover.vela.domain.auth.dto.ReissueResponse;
+import com.olivelover.vela.domain.auth.dto.SignupRequest;
+import com.olivelover.vela.domain.auth.dto.SignupResponse;
 import com.olivelover.vela.domain.auth.entity.RefreshToken;
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
@@ -21,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -35,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,6 +83,92 @@ class AuthServiceTest {
         ShopUser shopUser = ShopUser.builder().shop(owningShop).user(user).role(role).createdBy(null).build();
         ReflectionTestUtils.setField(shopUser, "id", id);
         return shopUser;
+    }
+
+    @Nested
+    class Signup {
+
+        // AUTH-01-S01
+        @Test
+        void 정상_가입하면_매장과_OWNER_ShopUser를_같이_생성한다() {
+            // any()로 "save가 호출만 됐는지"를 확인하는 건 실제로 저장되는 객체의 필드/연관관계가
+            // 맞는지는 전혀 보지 않음(예: 이메일 자리에 비밀번호가 잘못 들어가도 통과해버림) —
+            // ArgumentCaptor로 save()에 실제로 넘어간 객체를 붙잡아서 내용까지 직접 검증함
+            SignupRequest request = new SignupRequest("new-owner@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+            when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
+            when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
+            when(shopRepository.existsBySlug(any())).thenReturn(false);
+            when(jwtProvider.createAccessToken(any(), any(), any())).thenReturn("access-token");
+            when(jwtProvider.createRefreshToken(any())).thenReturn("refresh-token");
+
+            SignupResponse response = authService.signup(request);
+
+            assertThat(response.email()).isEqualTo("new-owner@vela.test");
+            assertThat(response.role()).isEqualTo(Role.OWNER);
+            assertThat(response.accessToken()).isEqualTo("access-token");
+            assertThat(response.refreshToken()).isEqualTo("refresh-token");
+
+            ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+            verify(userRepository).save(userCaptor.capture());
+            User savedUser = userCaptor.getValue();
+            assertThat(savedUser.getEmail()).isEqualTo("new-owner@vela.test");
+            assertThat(savedUser.getPassword()).isEqualTo("encoded-password");
+            assertThat(savedUser.getName()).isEqualTo("사장님");
+            assertThat(savedUser.getRole()).isEqualTo(Role.OWNER);
+
+            ArgumentCaptor<Shop> shopCaptor = ArgumentCaptor.forClass(Shop.class);
+            verify(shopRepository).save(shopCaptor.capture());
+            Shop savedShop = shopCaptor.getValue();
+            assertThat(savedShop.getName()).isEqualTo("새매장");
+            assertThat(savedShop.getSlug()).hasSize(10);
+            assertThat(savedShop.getOwner()).isSameAs(savedUser);
+
+            ArgumentCaptor<ShopUser> shopUserCaptor = ArgumentCaptor.forClass(ShopUser.class);
+            verify(shopUserRepository).save(shopUserCaptor.capture());
+            ShopUser savedShopUser = shopUserCaptor.getValue();
+            assertThat(savedShopUser.getRole()).isEqualTo(Role.OWNER);
+            assertThat(savedShopUser.getShop()).isSameAs(savedShop);
+            assertThat(savedShopUser.getUser()).isSameAs(savedUser);
+
+            ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
+            verify(refreshTokenRepository).save(tokenCaptor.capture());
+            RefreshToken savedToken = tokenCaptor.getValue();
+            assertThat(savedToken.getToken()).isEqualTo("refresh-token");
+            assertThat(savedToken.getUser()).isSameAs(savedUser);
+            assertThat(savedToken.getShop()).isSameAs(savedShop);
+        }
+
+        // AUTH-01-S02
+        @Test
+        void 이메일이_이미_존재하면_EMAIL_DUPLICATED() {
+            SignupRequest request = new SignupRequest("exists@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+            when(userRepository.existsByEmail("exists@vela.test")).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.signup(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.EMAIL_DUPLICATED);
+            verify(userRepository, never()).save(any());
+            verify(shopRepository, never()).save(any());
+        }
+
+        // AUTH-01-S03
+        @Test
+        void 슬러그가_겹치면_다시_뽑아서_유니크한_슬러그로_생성한다() {
+            // generateUniqueSlug()의 do-while 재시도 로직 검증 — 첫 번째로 뽑은 랜덤 슬러그가
+            // 우연히 이미 존재하는 매장과 겹쳐도(1조 1천억분의 1 확률이지만 0은 아님), 겹치지
+            // 않는 슬러그가 나올 때까지 계속 다시 뽑아야 함
+            SignupRequest request = new SignupRequest("new-owner@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+            when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
+            when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
+            // 첫 호출은 충돌(true), 두 번째 호출은 충돌 없음(false)
+            when(shopRepository.existsBySlug(any())).thenReturn(true, false);
+
+            authService.signup(request);
+
+            verify(shopRepository, times(2)).existsBySlug(any());
+            verify(shopRepository).save(any());
+        }
     }
 
     @Nested

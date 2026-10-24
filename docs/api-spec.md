@@ -2012,7 +2012,7 @@ Response `201`
 ## 12. 엔드포인트 전체 목록
 
 ```
-POST   /auth/signup                          public          [구현됨] `AUTH-01`
+POST   /auth/signup                          public          [구현됨] [테스트 작성됨] `AUTH-01`
 GET    /auth/check-email                     public          [구현됨] `AUTH-02`
 POST   /auth/login                           public          [구현됨] [테스트 작성됨] `AUTH-03`
 POST   /auth/reissue                         public          [구현됨] [테스트 작성됨] `AUTH-04`
@@ -2110,7 +2110,7 @@ GET    /dashboard/staff                      STAFF           [구현됨] `DASH-0
 변경 내역(델타)일 뿐이고 각자 누적 총계를 다시 안 적음 — 과거엔 여기저기서 총계를 따로 적다가
 서로 어긋나는 문제가 있었음, 2026-10-14 정리)
 
-**테스트 작성됨 62 / 78.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
+**테스트 작성됨 63 / 78.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
 목록과 이 줄만 같이 고치면 됨. 구현 총계와 마찬가지로 이 줄이 유일한 기준. 2026-10-20:
 `GET`/`POST`/`PATCH /services`/`DELETE /services/{id}` 4개로 시작해서, `POST`/
 `GET /customers/{id}/subscriptions` + `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`
@@ -2427,3 +2427,11 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 `permitAll`이라 인증 없이 호출되는 것과 `@Valid` 검증만 고정(멀티샵 role 분기 등 실제 로직은
 `AuthServiceTest`가 이미 커버). 엔드포인트 신규/삭제 없음(+0, 기존 2개에 태그만 추가) —
 **테스트 작성됨 62 / 78**(12장 참고).
+
+2026-10-24: **`POST /auth/signup`(`AUTH-01`) 테스트 추가** — 처음엔 "단순 CRUD"로 범위 밖에
+뒀었는데, 사용자가 안의 실제 로직(이메일 중복 체크, 슬러그 재시도 루프)을 지적해서 재분류함.
+`AuthServiceTest.Signup`(3개): 정상 가입하면 매장+OWNER용 ShopUser를 같이 생성한다 / 이메일이
+이미 존재하면 EMAIL_DUPLICATED / 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다
+(`generateUniqueSlug()`의 `do-while` 재시도 로직 — `existsBySlug`를 `true, false` 순서로
+스텁해서 재시도가 실제로 일어나는지 `verify(times(2))`로 직접 확인). 엔드포인트 신규/삭제
+없음(+0, 기존 1개에 태그만 추가) — **테스트 작성됨 63 / 78**(12장 참고).

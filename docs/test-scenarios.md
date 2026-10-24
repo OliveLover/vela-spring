@@ -23,58 +23,76 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 각 섹션 제목의 장 번호는 `docs/api-spec.md`의 장 번호와 동일합니다.
 
+**개인 검증 체크박스**(2026-10-24 도입): 아래 각 시나리오 줄의 `- [ ]`는 AI가 짠 테스트를
+사용자가 직접 코드까지 읽고 "맞다"고 확인했는지 추적하는 용도입니다(테스트 작성 여부와는
+별개 — 작성됐다고 바로 체크되는 게 아니라, 사용자가 직접 리뷰해야 체크됨). 다음에 어디서부터
+리뷰를 이어가면 되는지는 이 문서를 위에서부터 훑어 처음 나오는 `- [ ]`(체크 안 된 줄)를 찾으면
+됩니다.
+
 ---
 
 ## 1. Auth
 
+### `POST /auth/signup` — public `AUTH-01`
+
+**서비스**: `AuthServiceTest.Signup` (`domain/auth/service/AuthServiceTest.java`)
+- [x] `AUTH-01-S01` 정상 가입하면 매장과 OWNER ShopUser를 같이 생성한다
+- [x] `AUTH-01-S02` 이메일이 이미 존재하면 EMAIL_DUPLICATED
+- [x] `AUTH-01-S03` 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다 *(2026-10-24 — 처음엔
+  "단순 CRUD"로 범위 밖이었는데, 사용자가 `generateUniqueSlug()`의 `do-while` 재시도 로직을
+  지적해서 추가. `existsBySlug`를 `true, false` 순서로 스텁해서 첫 번째 충돌 후 실제로 재시도가
+  일어나는지 `verify(times(2))`로 직접 확인)*
+
+> 컨트롤러 테스트는 없음(`@Valid` 검증만 있는 단순 바인딩이라 범위 밖).
+
 ### `POST /auth/login` — public `AUTH-03`
 
 **서비스**: `AuthServiceTest.Login` (`domain/auth/service/AuthServiceTest.java`)
-- `AUTH-03-S01` OWNER는 소유 매장으로 로그인한다
-- `AUTH-03-S02` 비밀번호가 틀리면 LOGIN_FAILED
-- `AUTH-03-S03` 이메일이 없으면 LOGIN_FAILED
-- `AUTH-03-S04` OWNER인데 소유 매장이 없으면 LOGIN_FAILED
-- `AUTH-03-S05` 직원은 매장코드로 찾은 매장에서의 role을 토큰에 싣는다 *(유저 전역 role이 아니라
+- [ ] `AUTH-03-S01` OWNER는 소유 매장으로 로그인한다
+- [ ] `AUTH-03-S02` 비밀번호가 틀리면 LOGIN_FAILED
+- [ ] `AUTH-03-S03` 이메일이 없으면 LOGIN_FAILED
+- [ ] `AUTH-03-S04` OWNER인데 소유 매장이 없으면 LOGIN_FAILED
+- [ ] `AUTH-03-S05` 직원은 매장코드로 찾은 매장에서의 role을 토큰에 싣는다 *(유저 전역 role이 아니라
   그 매장에서의 role을 쓰는 멀티샵 핵심 로직)*
-- `AUTH-03-S06` 같은 유저가 여러 매장에 소속돼도 매장코드로 정확한 매장을 고른다 *(한 사람이
+- [ ] `AUTH-03-S06` 같은 유저가 여러 매장에 소속돼도 매장코드로 정확한 매장을 고른다 *(한 사람이
   알바처럼 여러 매장에서 일하면 User는 하나인데 ShopUser 행은 매장마다 따로 있고 role도 다를 수
   있음 — `findByUserIdAndShopId`로 유저+매장을 같이 좁혀야 하는 이유를 직접 검증)*
-- `AUTH-03-S07` 다른 매장 OWNER가 내 매장에 직원으로도 소속돼있으면 매장코드로 직원 role을 받는다
+- [ ] `AUTH-03-S07` 다른 매장 OWNER가 내 매장에 직원으로도 소속돼있으면 매장코드로 직원 role을 받는다
   *(2026-10-24 회귀 테스트 — `StaffService.createStaff()`는 이메일이 이미 존재하면 전역 role과
   무관하게 계정을 재사용해서 ShopUser만 새로 추가하므로, "다른 매장의 OWNER를 내 매장 직원으로
   영입"하는 것도 막혀있지 않음. 예전 `login()`은 `user.role == OWNER`만 보고 먼저 분기해서, 이런
   사람이 shopSlug를 정확히 보내도 무시하고 항상 본인 소유 매장으로 로그인시켜버리는 버그가
   있었음 — 사용자가 코드를 직접 읽다가 발견. 분기 기준을 "shopSlug 유무"로 바꿔서 고침)*
-- `AUTH-03-S08` 직원이 매장코드 없이 로그인하면 LOGIN_FAILED
-- `AUTH-03-S09` 매장코드가 존재하지 않으면 LOGIN_FAILED
-- `AUTH-03-S10` 이 매장 소속이 아니면 LOGIN_FAILED
-- `AUTH-03-S11` 비활성화된 직원이면 LOGIN_FAILED
+- [ ] `AUTH-03-S08` 직원이 매장코드 없이 로그인하면 LOGIN_FAILED
+- [ ] `AUTH-03-S09` 매장코드가 존재하지 않으면 LOGIN_FAILED
+- [ ] `AUTH-03-S10` 이 매장 소속이 아니면 LOGIN_FAILED
+- [ ] `AUTH-03-S11` 비활성화된 직원이면 LOGIN_FAILED
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
-- `AUTH-03-C01` 로그인에 성공하면 200과 토큰을 반환한다
-- `AUTH-03-C02` 이메일이 비어있으면 400
-- `AUTH-03-C03` 비밀번호가 비어있으면 400
+- [ ] `AUTH-03-C01` 로그인에 성공하면 200과 토큰을 반환한다
+- [ ] `AUTH-03-C02` 이메일이 비어있으면 400
+- [ ] `AUTH-03-C03` 비밀번호가 비어있으면 400
 
 ### `POST /auth/reissue` — public `AUTH-04`
 
 **서비스**: `AuthServiceTest.Reissue` (`domain/auth/service/AuthServiceTest.java`)
-- `AUTH-04-S01` 직원 토큰을 재발급하면 그 매장에서의 role을 다시 조회한다 *(로그인 이후 이 매장에서
+- [ ] `AUTH-04-S01` 직원 토큰을 재발급하면 그 매장에서의 role을 다시 조회한다 *(로그인 이후 이 매장에서
   role이 바뀌었을 수 있어 토큰에 캐시된 값을 안 믿고 매번 다시 조회)*
-- `AUTH-04-S02` OWNER는 매장조회 없이 OWNER role을 유지한다
-- `AUTH-04-S03` 토큰이 유효하지 않으면 INVALID_TOKEN
-- `AUTH-04-S04` 저장된 토큰이 없으면 INVALID_TOKEN
-- `AUTH-04-S05` 이미 폐기된 토큰이면 REFRESH_TOKEN_REUSED로 전체 세션을 무효화한다 *(토큰 재사용
+- [ ] `AUTH-04-S02` OWNER는 매장조회 없이 OWNER role을 유지한다
+- [ ] `AUTH-04-S03` 토큰이 유효하지 않으면 INVALID_TOKEN
+- [ ] `AUTH-04-S04` 저장된 토큰이 없으면 INVALID_TOKEN
+- [ ] `AUTH-04-S05` 이미 폐기된 토큰이면 REFRESH_TOKEN_REUSED로 전체 세션을 무효화한다 *(토큰 재사용
   탐지 → 탈취 의심 시 해당 유저의 모든 리프레시 토큰 폐기)*
-- `AUTH-04-S06` 만료된 토큰이면 EXPIRED_TOKEN
-- `AUTH-04-S07` 저장된 매장정보가 없으면 INVALID_TOKEN
-- `AUTH-04-S08` 매장에서의 role을 못 찾으면 INVALID_TOKEN
+- [ ] `AUTH-04-S06` 만료된 토큰이면 EXPIRED_TOKEN
+- [ ] `AUTH-04-S07` 저장된 매장정보가 없으면 INVALID_TOKEN
+- [ ] `AUTH-04-S08` 매장에서의 role을 못 찾으면 INVALID_TOKEN
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
-- `AUTH-04-C01` 재발급에 성공하면 200과 새 토큰을 반환한다
-- `AUTH-04-C02` refresh_token이 비어있으면 400
+- [ ] `AUTH-04-C01` 재발급에 성공하면 200과 새 토큰을 반환한다
+- [ ] `AUTH-04-C02` refresh_token이 비어있으면 400
 
-> `signup`(`AUTH-01`)/`check-email`(`AUTH-02`)/`logout`(`AUTH-05`)은 단순 CRUD라 범위 밖(테스트
-> 없음, ID는 api-spec.md에 부여돼 있지만 하위 시나리오 없음).
+> `check-email`(`AUTH-02`)/`logout`(`AUTH-05`)은 단순 CRUD라 범위 밖(테스트 없음, ID는
+> api-spec.md에 부여돼 있지만 하위 시나리오 없음).
 
 ---
 
@@ -83,45 +101,45 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /services` — all `SVC-01`
 
 **서비스**: `ServiceServiceTest.ListServices`
-- `SVC-01-S01` 삭제되지 않은 매장 서비스만 반환한다
+- [ ] `SVC-01-S01` 삭제되지 않은 매장 서비스만 반환한다
 
 **컨트롤러**: `ServiceControllerTest`
-- `SVC-01-C01` 목록조회는 모든 role이 허용된다
+- [ ] `SVC-01-C01` 목록조회는 모든 role이 허용된다
 
 ### `POST /services` — OWNER, MANAGER `SVC-02`
 
 **서비스**: `ServiceServiceTest.CreateService`
-- `SVC-02-S01` 매장과 요청값으로 서비스를 생성하고 응답한다
-- `SVC-02-S02` 매장이 없으면 SHOP_NOT_FOUND
-- `SVC-02-S03` actor로 조회되는 ShopUser가 없어도 createdBy null로 생성된다
+- [ ] `SVC-02-S01` 매장과 요청값으로 서비스를 생성하고 응답한다
+- [ ] `SVC-02-S02` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `SVC-02-S03` actor로 조회되는 ShopUser가 없어도 createdBy null로 생성된다
 
 **컨트롤러**: `ServiceControllerTest`
-- `SVC-02-C01` 생성은 OWNER/MANAGER만 허용한다
-- `SVC-02-C02` 생성은 STAFF를 거부한다
-- `SVC-02-C03` 생성시 이름이 비어있으면 400
+- [ ] `SVC-02-C01` 생성은 OWNER/MANAGER만 허용한다
+- [ ] `SVC-02-C02` 생성은 STAFF를 거부한다
+- [ ] `SVC-02-C03` 생성시 이름이 비어있으면 400
 
 ### `PATCH /services/{id}` — OWNER, MANAGER `SVC-03`
 
 **서비스**: `ServiceServiceTest.UpdateService`
-- `SVC-03-S01` 정상 수정하면 변경된 값으로 응답한다
-- `SVC-03-S02` 존재하지 않는 서비스면 SERVICE_NOT_FOUND
-- `SVC-03-S03` 다른 매장 소속 서비스면 SERVICE_NOT_FOUND로 가린다
-- `SVC-03-S04` 이미 삭제된 서비스면 SERVICE_NOT_FOUND
+- [ ] `SVC-03-S01` 정상 수정하면 변경된 값으로 응답한다
+- [ ] `SVC-03-S02` 존재하지 않는 서비스면 SERVICE_NOT_FOUND
+- [ ] `SVC-03-S03` 다른 매장 소속 서비스면 SERVICE_NOT_FOUND로 가린다
+- [ ] `SVC-03-S04` 이미 삭제된 서비스면 SERVICE_NOT_FOUND
 
 **컨트롤러**: `ServiceControllerTest`
-- `SVC-03-C01` 수정은 STAFF를 거부한다
-- `SVC-03-C02` 수정은 OWNER/MANAGER를 허용한다
+- [ ] `SVC-03-C01` 수정은 STAFF를 거부한다
+- [ ] `SVC-03-C02` 수정은 OWNER/MANAGER를 허용한다
 
 ### `DELETE /services/{id}` — OWNER, MANAGER `SVC-04`
 
 **서비스**: `ServiceServiceTest.DeleteService`
-- `SVC-04-S01` 활성 상태면 삭제를 거부한다
-- `SVC-04-S02` 비활성 상태면 소프트 삭제된다
-- `SVC-04-S03` 다른 매장 소속이면 SERVICE_NOT_FOUND로 가린다
+- [ ] `SVC-04-S01` 활성 상태면 삭제를 거부한다
+- [ ] `SVC-04-S02` 비활성 상태면 소프트 삭제된다
+- [ ] `SVC-04-S03` 다른 매장 소속이면 SERVICE_NOT_FOUND로 가린다
 
 **컨트롤러**: `ServiceControllerTest`
-- `SVC-04-C01` 삭제는 STAFF를 거부한다
-- `SVC-04-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [ ] `SVC-04-C01` 삭제는 STAFF를 거부한다
+- [ ] `SVC-04-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ---
 
@@ -130,179 +148,179 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /customers` — all `CUST-01`
 
 **서비스**: `CustomerServiceTest.ListCustomers`
-- `CUST-01-S01` 활성 고객만 반환한다
+- [ ] `CUST-01-S01` 활성 고객만 반환한다
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-01-C01` 고객 목록조회는 모든 role이 허용된다
+- [ ] `CUST-01-C01` 고객 목록조회는 모든 role이 허용된다
 
 ### `POST /customers` — all `CUST-02`
 
 **서비스**: `CustomerServiceTest.CreateCustomer`
-- `CUST-02-S01` 고객을 생성한다
-- `CUST-02-S02` 전화번호가 중복되면 예외
+- [ ] `CUST-02-S01` 고객을 생성한다
+- [ ] `CUST-02-S02` 전화번호가 중복되면 예외
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-02-C01` 고객 생성은 모든 role이 허용된다
-- `CUST-02-C02` 고객 생성시 이름이 없으면 400
+- [ ] `CUST-02-C01` 고객 생성은 모든 role이 허용된다
+- [ ] `CUST-02-C02` 고객 생성시 이름이 없으면 400
 
 ### `PATCH /customers/{id}` — all `CUST-03`
 
 **서비스**: `CustomerServiceTest.UpdateCustomer`
-- `CUST-03-S01` 고객 정보를 수정한다
-- `CUST-03-S02` 전화번호 변경시 중복이면 예외
-- `CUST-03-S03` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-03-S01` 고객 정보를 수정한다
+- [ ] `CUST-03-S02` 전화번호 변경시 중복이면 예외
+- [ ] `CUST-03-S03` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-03-C01` 고객 수정은 모든 role이 허용된다
+- [ ] `CUST-03-C01` 고객 수정은 모든 role이 허용된다
 
 ### `DELETE /customers/{id}` — OWNER, MANAGER `CUST-04`
 
 **서비스**: `CustomerServiceTest.DeleteCustomer`
-- `CUST-04-S01` 고객을 비활성화한다
-- `CUST-04-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-04-S01` 고객을 비활성화한다
+- [ ] `CUST-04-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-04-C01` 고객 삭제는 STAFF를 거부한다
-- `CUST-04-C02` 고객 삭제는 OWNER/MANAGER를 허용한다
+- [ ] `CUST-04-C01` 고객 삭제는 STAFF를 거부한다
+- [ ] `CUST-04-C02` 고객 삭제는 OWNER/MANAGER를 허용한다
 
 ### `PATCH /customers/{id}/blacklist` — OWNER, MANAGER `CUST-05`
 
 **서비스**: `CustomerServiceTest.UpdateBlacklist`
-- `CUST-05-S01` 블랙리스트로 등록한다
-- `CUST-05-S02` 블랙리스트를 해제한다
-- `CUST-05-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-05-S01` 블랙리스트로 등록한다
+- [ ] `CUST-05-S02` 블랙리스트를 해제한다
+- [ ] `CUST-05-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-05-C01` 블랙리스트 등록은 STAFF를 거부한다
-- `CUST-05-C02` 블랙리스트 등록은 OWNER/MANAGER를 허용한다
+- [ ] `CUST-05-C01` 블랙리스트 등록은 STAFF를 거부한다
+- [ ] `CUST-05-C02` 블랙리스트 등록은 OWNER/MANAGER를 허용한다
 
 ### `GET /customers/{id}/credit-transactions` — all `CUST-06`
 
 **서비스**: `CustomerServiceTest.ListCreditTransactions`
-- `CUST-06-S01` 고객의 크레딧 거래내역을 반환한다
-- `CUST-06-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-06-S01` 고객의 크레딧 거래내역을 반환한다
+- [ ] `CUST-06-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-06-C01` 크레딧 거래내역 조회는 모든 role이 허용된다
+- [ ] `CUST-06-C01` 크레딧 거래내역 조회는 모든 role이 허용된다
 
 ### `POST /customers/{id}/credit` — all `CUST-07`
 
 **서비스**: `CustomerServiceTest.AddCredit`
-- `CUST-07-S01` 선결제를 충전한다
-- `CUST-07-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-07-S01` 선결제를 충전한다
+- [ ] `CUST-07-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-07-C01` 선결제 충전은 모든 role이 허용된다
-- `CUST-07-C02` 선결제 충전시 결제내역이 비어있으면 400
+- [ ] `CUST-07-C01` 선결제 충전은 모든 role이 허용된다
+- [ ] `CUST-07-C02` 선결제 충전시 결제내역이 비어있으면 400
 
 ### `GET /customers/credit-topups` — OWNER, MANAGER `CUST-08`
 
 **서비스**: `CustomerServiceTest.ListCreditTopUpsForShop`
-- `CUST-08-S01` 매장의 선결제 충전내역을 반환한다 *(note="선결제 충전" 문자열 매칭으로 수동
+- [ ] `CUST-08-S01` 매장의 선결제 충전내역을 반환한다 *(note="선결제 충전" 문자열 매칭으로 수동
   충전만 가려냄 — 예약 결제 초과분이 자동 적립되는 크레딧은 안 섞임)*
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-08-C01` 매장 선결제 충전내역 조회는 STAFF를 거부한다
-- `CUST-08-C02` 매장 선결제 충전내역 조회는 OWNER/MANAGER를 허용한다
+- [ ] `CUST-08-C01` 매장 선결제 충전내역 조회는 STAFF를 거부한다
+- [ ] `CUST-08-C02` 매장 선결제 충전내역 조회는 OWNER/MANAGER를 허용한다
 
 ### `GET /customers/{id}/bookings` — all `CUST-09`
 
 **서비스**: `BookingServiceTest.ListBookingsByCustomer` (`domain/booking/service/BookingServiceTest.java`)
-- `CUST-09-S01` 예약이 없으면 빈 목록을 반환한다
-- `CUST-09-S02` 그룹 없는 예약은 사진 없이 반환한다
-- `CUST-09-S03` 그룹에 속한 예약은 전후 사진을 타입별로 나눠 반환한다
-- `CUST-09-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `CUST-09-S05` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
+- [ ] `CUST-09-S01` 예약이 없으면 빈 목록을 반환한다
+- [ ] `CUST-09-S02` 그룹 없는 예약은 사진 없이 반환한다
+- [ ] `CUST-09-S03` 그룹에 속한 예약은 전후 사진을 타입별로 나눠 반환한다
+- [ ] `CUST-09-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-09-S05` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-09-C01` 예약 목록조회는 모든 role이 허용된다
+- [ ] `CUST-09-C01` 예약 목록조회는 모든 role이 허용된다
 
 ### `GET /customers/{id}/payment-history` — all `CUST-10`
 
 **서비스**: `BookingServiceTest.ListPaymentHistoryForCustomer`
-- `CUST-10-S01` 결제확인된 예약들을 최근순으로 반환한다
-- `CUST-10-S02` 결제확인된 예약이 없으면 빈 목록을 반환한다
-- `CUST-10-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `CUST-10-S04` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
+- [ ] `CUST-10-S01` 결제확인된 예약들을 최근순으로 반환한다
+- [ ] `CUST-10-S02` 결제확인된 예약이 없으면 빈 목록을 반환한다
+- [ ] `CUST-10-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-10-S04` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-10-C01` 결제이력 조회는 모든 role이 허용된다
+- [ ] `CUST-10-C01` 결제이력 조회는 모든 role이 허용된다
 
 ### `POST /customers/{id}/memberships` — all `CUST-11`
 
 **서비스**: `CustomerMembershipServiceTest.Purchase` (`domain/membership/service/CustomerMembershipServiceTest.java`)
-- `CUST-11-S01` 상품을 구매한다
-- `CUST-11-S02` 결제 합계가 상품가격과 다르면 INVALID_INPUT
-- `CUST-11-S03` 상품이 비활성이면 MEMBERSHIP_PLAN_INACTIVE
-- `CUST-11-S04` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
-- `CUST-11-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-11-S01` 상품을 구매한다
+- [ ] `CUST-11-S02` 결제 합계가 상품가격과 다르면 INVALID_INPUT
+- [ ] `CUST-11-S03` 상품이 비활성이면 MEMBERSHIP_PLAN_INACTIVE
+- [ ] `CUST-11-S04` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
+- [ ] `CUST-11-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-11-C01` 회원권 구매는 모든 role이 허용된다
-- `CUST-11-C02` 회원권 구매시 상품을 안 고르면 400
+- [ ] `CUST-11-C01` 회원권 구매는 모든 role이 허용된다
+- [ ] `CUST-11-C02` 회원권 구매시 상품을 안 고르면 400
 
 ### `GET /customers/{id}/memberships` — all `CUST-12`
 
 **서비스**: `CustomerMembershipServiceTest.ListMemberships`
-- `CUST-12-S01` 고객의 회원권목록을 구매일 최신순으로 반환한다
-- `CUST-12-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-12-S01` 고객의 회원권목록을 구매일 최신순으로 반환한다
+- [ ] `CUST-12-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-12-C01` 회원권 목록조회는 모든 role이 허용된다
+- [ ] `CUST-12-C01` 회원권 목록조회는 모든 role이 허용된다
 
 ### `GET /customers/{id}/memberships/{id}/transactions` — all `CUST-13`
 
 **서비스**: `CustomerMembershipServiceTest.ListTransactions`
-- `CUST-13-S01` 거래내역을 반환한다
-- `CUST-13-S02` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
-- `CUST-13-S03` 다른 고객 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
-- `CUST-13-S04` 다른 매장 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [ ] `CUST-13-S01` 거래내역을 반환한다
+- [ ] `CUST-13-S02` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
+- [ ] `CUST-13-S03` 다른 고객 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [ ] `CUST-13-S04` 다른 매장 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-13-C01` 회원권 거래내역 조회는 모든 role이 허용된다
+- [ ] `CUST-13-C01` 회원권 거래내역 조회는 모든 role이 허용된다
 
 ### `POST /customers/{id}/subscriptions` — all `CUST-14`
 
 **서비스**: `CustomerSubscriptionServiceTest.Purchase` (`domain/subscription/service/CustomerSubscriptionServiceTest.java`)
-- `CUST-14-S01` 정상 구매하면 구독과 상품의 항목들을 그대로 생성한다
-- `CUST-14-S02` 결제수단이 섞이면 null로 저장된다
-- `CUST-14-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `CUST-14-S04` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
-- `CUST-14-S05` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
-- `CUST-14-S06` 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
-- `CUST-14-S07` 다른 매장 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
-- `CUST-14-S08` 판매중단된 상품이면 SUBSCRIPTION_PLAN_INACTIVE
-- `CUST-14-S09` 결제 합계가 상품가격과 다르면 INVALID_INPUT
+- [ ] `CUST-14-S01` 정상 구매하면 구독과 상품의 항목들을 그대로 생성한다
+- [ ] `CUST-14-S02` 결제수단이 섞이면 null로 저장된다
+- [ ] `CUST-14-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-14-S04` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
+- [ ] `CUST-14-S05` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [ ] `CUST-14-S06` 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [ ] `CUST-14-S07` 다른 매장 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
+- [ ] `CUST-14-S08` 판매중단된 상품이면 SUBSCRIPTION_PLAN_INACTIVE
+- [ ] `CUST-14-S09` 결제 합계가 상품가격과 다르면 INVALID_INPUT
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-14-C01` 구독 구매는 모든 role이 허용된다
-- `CUST-14-C02` 결제내역이 비어있으면 role과 무관하게 400
+- [ ] `CUST-14-C01` 구독 구매는 모든 role이 허용된다
+- [ ] `CUST-14-C02` 결제내역이 비어있으면 role과 무관하게 400
 
 ### `GET /customers/{id}/subscriptions` — all `CUST-15`
 
 **서비스**: `CustomerSubscriptionServiceTest.ListSubscriptions`
-- `CUST-15-S01` 고객의 구독 목록을 최근 구매순으로 반환한다
-- `CUST-15-S02` 리필 시점이 지난 항목은 채워지고 정기 리필 거래가 남는다 *(스케줄러 없이 조회
+- [ ] `CUST-15-S01` 고객의 구독 목록을 최근 구매순으로 반환한다
+- [ ] `CUST-15-S02` 리필 시점이 지난 항목은 채워지고 정기 리필 거래가 남는다 *(스케줄러 없이 조회
   시점에 지연 계산하는 핵심 로직)*
-- `CUST-15-S03` 리필 시점이 안 지났으면 그대로 두고 거래를 안 남긴다
-- `CUST-15-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `CUST-15-S05` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
+- [ ] `CUST-15-S03` 리필 시점이 안 지났으면 그대로 두고 거래를 안 남긴다
+- [ ] `CUST-15-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `CUST-15-S05` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-15-C01` 구독 목록조회는 모든 role이 허용된다
+- [ ] `CUST-15-C01` 구독 목록조회는 모든 role이 허용된다
 
 ### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions` — all `CUST-16`
 
 **서비스**: `CustomerSubscriptionServiceTest.ListItemTransactions`
-- `CUST-16-S01` 항목의 거래 내역을 최근순으로 반환한다
-- `CUST-16-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
-- `CUST-16-S03` 다른 고객 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
-- `CUST-16-S04` 다른 매장 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
-- `CUST-16-S05` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
-- `CUST-16-S06` 항목이 다른 구독 소속이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
+- [ ] `CUST-16-S01` 항목의 거래 내역을 최근순으로 반환한다
+- [ ] `CUST-16-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
+- [ ] `CUST-16-S03` 다른 고객 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [ ] `CUST-16-S04` 다른 매장 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [ ] `CUST-16-S05` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
+- [ ] `CUST-16-S06` 항목이 다른 구독 소속이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- `CUST-16-C01` 항목별 거래내역 조회는 모든 role이 허용된다
+- [ ] `CUST-16-C01` 항목별 거래내역 조회는 모든 role이 허용된다
 
 ---
 
@@ -311,61 +329,61 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /staff` — OWNER, MANAGER `STAFF-01`
 
 **서비스**: `StaffServiceTest.CreateStaff` (`domain/staff/service/StaffServiceTest.java`)
-- `STAFF-01-S01` 신규 이메일이면 유저를 새로 만들어 직원으로 등록한다
-- `STAFF-01-S02` 기존 유저이고 이 매장에 없으면 계정을 재사용한다 *(멀티샵 계정 재사용 핵심 로직)*
-- `STAFF-01-S03` 기존 유저가 이미 이 매장 소속이면 EMAIL_DUPLICATED
-- `STAFF-01-S04` OWNER role로 생성하면 INVALID_INPUT
-- `STAFF-01-S05` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `STAFF-01-S01` 신규 이메일이면 유저를 새로 만들어 직원으로 등록한다
+- [ ] `STAFF-01-S02` 기존 유저이고 이 매장에 없으면 계정을 재사용한다 *(멀티샵 계정 재사용 핵심 로직)*
+- [ ] `STAFF-01-S03` 기존 유저가 이미 이 매장 소속이면 EMAIL_DUPLICATED
+- [ ] `STAFF-01-S04` OWNER role로 생성하면 INVALID_INPUT
+- [ ] `STAFF-01-S05` 매장이 없으면 SHOP_NOT_FOUND
 
 **컨트롤러**: `StaffControllerTest` (`domain/staff/controller/StaffControllerTest.java`)
-- `STAFF-01-C01` 생성은 STAFF를 거부한다
-- `STAFF-01-C02` 생성은 OWNER/MANAGER를 허용한다
-- `STAFF-01-C03` 생성시 이메일 형식이 틀리면 400
+- [ ] `STAFF-01-C01` 생성은 STAFF를 거부한다
+- [ ] `STAFF-01-C02` 생성은 OWNER/MANAGER를 허용한다
+- [ ] `STAFF-01-C03` 생성시 이메일 형식이 틀리면 400
 
 ### `GET /staff` — OWNER, MANAGER `STAFF-02`
 
 **서비스**: `StaffServiceTest.ListStaff`
-- `STAFF-02-S01` OWNER를 제외한 직원 목록을 반환한다
+- [ ] `STAFF-02-S01` OWNER를 제외한 직원 목록을 반환한다
 
 **컨트롤러**: `StaffControllerTest`
-- `STAFF-02-C01` 목록조회는 STAFF를 거부한다
-- `STAFF-02-C02` 목록조회는 OWNER/MANAGER를 허용한다
+- [ ] `STAFF-02-C01` 목록조회는 STAFF를 거부한다
+- [ ] `STAFF-02-C02` 목록조회는 OWNER/MANAGER를 허용한다
 
 ### `GET /staff/bookable` — all `STAFF-03`
 
 **서비스**: `StaffServiceTest.ListBookableStaff`
-- `STAFF-03-S01` OWNER를 포함한 전체 목록을 반환한다
+- [ ] `STAFF-03-S01` OWNER를 포함한 전체 목록을 반환한다
 
 **컨트롤러**: `StaffControllerTest`
-- `STAFF-03-C01` 예약담당자 목록조회는 모든 role이 허용된다 *(`/staff/bookable`만 STAFF도 허용되는
+- [ ] `STAFF-03-C01` 예약담당자 목록조회는 모든 role이 허용된다 *(`/staff/bookable`만 STAFF도 허용되는
   권한 차이)*
 
 ### `PATCH /staff/{id}` — OWNER, MANAGER `STAFF-04`
 
 **서비스**: `StaffServiceTest.UpdateStaff`
-- `STAFF-04-S01` 직원 정보를 수정한다
-- `STAFF-04-S02` 비활성에서 활성으로 전환한다
-- `STAFF-04-S03` 활성에서 비활성으로 전환한다
-- `STAFF-04-S04` OWNER role로 변경하면 INVALID_INPUT
-- `STAFF-04-S05` 직원이 없으면 STAFF_NOT_FOUND
-- `STAFF-04-S06` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
+- [ ] `STAFF-04-S01` 직원 정보를 수정한다
+- [ ] `STAFF-04-S02` 비활성에서 활성으로 전환한다
+- [ ] `STAFF-04-S03` 활성에서 비활성으로 전환한다
+- [ ] `STAFF-04-S04` OWNER role로 변경하면 INVALID_INPUT
+- [ ] `STAFF-04-S05` 직원이 없으면 STAFF_NOT_FOUND
+- [ ] `STAFF-04-S06` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
 
 **컨트롤러**: `StaffControllerTest`
-- `STAFF-04-C01` 수정은 STAFF를 거부한다
-- `STAFF-04-C02` 수정은 OWNER/MANAGER를 허용한다
-- `STAFF-04-C03` 수정시 이름이 없으면 400
+- [ ] `STAFF-04-C01` 수정은 STAFF를 거부한다
+- [ ] `STAFF-04-C02` 수정은 OWNER/MANAGER를 허용한다
+- [ ] `STAFF-04-C03` 수정시 이름이 없으면 400
 
 ### `DELETE /staff/{id}` — OWNER, MANAGER `STAFF-05`
 
 **서비스**: `StaffServiceTest.DeleteStaff`
-- `STAFF-05-S01` 비활성 직원을 삭제한다
-- `STAFF-05-S02` 활성 직원이면 STAFF_STILL_ACTIVE *(활성 상태면 삭제 못 하는 가드)*
-- `STAFF-05-S03` 직원이 없으면 STAFF_NOT_FOUND
-- `STAFF-05-S04` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
+- [ ] `STAFF-05-S01` 비활성 직원을 삭제한다
+- [ ] `STAFF-05-S02` 활성 직원이면 STAFF_STILL_ACTIVE *(활성 상태면 삭제 못 하는 가드)*
+- [ ] `STAFF-05-S03` 직원이 없으면 STAFF_NOT_FOUND
+- [ ] `STAFF-05-S04` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
 
 **컨트롤러**: `StaffControllerTest`
-- `STAFF-05-C01` 삭제는 STAFF를 거부한다
-- `STAFF-05-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [ ] `STAFF-05-C01` 삭제는 STAFF를 거부한다
+- [ ] `STAFF-05-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ---
 
@@ -377,219 +395,219 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /bookings` — all `BKG-04`
 
 **서비스**: `BookingServiceTest.CreateBooking`
-- `BKG-04-S01` 예약을 생성한다
-- `BKG-04-S02` 매장이 없으면 SHOP_NOT_FOUND
-- `BKG-04-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `BKG-04-S04` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
-- `BKG-04-S05` 상담이 다른 매장 소속이면 CONSULTATION_NOT_FOUND
-- `BKG-04-S06` 서비스가 없으면 SERVICE_NOT_FOUND
-- `BKG-04-S07` 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
-- `BKG-04-S08` 담당자가 다른 매장 소속이면 STAFF_NOT_FOUND
-- `BKG-04-S09` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
-- `BKG-04-S10` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
-- `BKG-04-S11` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [ ] `BKG-04-S01` 예약을 생성한다
+- [ ] `BKG-04-S02` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `BKG-04-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `BKG-04-S04` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `BKG-04-S05` 상담이 다른 매장 소속이면 CONSULTATION_NOT_FOUND
+- [ ] `BKG-04-S06` 서비스가 없으면 SERVICE_NOT_FOUND
+- [ ] `BKG-04-S07` 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
+- [ ] `BKG-04-S08` 담당자가 다른 매장 소속이면 STAFF_NOT_FOUND
+- [ ] `BKG-04-S09` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [ ] `BKG-04-S10` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [ ] `BKG-04-S11` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-04-C01` 생성은 모든 role이 허용된다
-- `BKG-04-C02` 생성시 고객을 안 고르면 400
+- [ ] `BKG-04-C01` 생성은 모든 role이 허용된다
+- [ ] `BKG-04-C02` 생성시 고객을 안 고르면 400
 
 ### `GET /bookings` — all `BKG-01`
 
 **서비스**: `BookingServiceTest.ListBookings`
-- `BKG-01-S01` 기간 내 예약 목록을 반환한다
-- `BKG-01-S02` 예약이 없으면 빈 목록을 반환한다
+- [ ] `BKG-01-S01` 기간 내 예약 목록을 반환한다
+- [ ] `BKG-01-S02` 예약이 없으면 빈 목록을 반환한다
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-01-C01` 목록조회는 모든 role이 허용된다
+- [ ] `BKG-01-C01` 목록조회는 모든 role이 허용된다
 
 ### `GET /bookings/history` — OWNER, MANAGER `BKG-02`
 
 **서비스**: `BookingServiceTest.ListAllForShop`
-- `BKG-02-S01` 매장 전체 예약을 최근순으로 반환한다
-- `BKG-02-S02` 예약이 없으면 빈 목록을 반환한다
+- [ ] `BKG-02-S01` 매장 전체 예약을 최근순으로 반환한다
+- [ ] `BKG-02-S02` 예약이 없으면 빈 목록을 반환한다
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-02-C01` 예약이력조회는 STAFF를 거부한다
-- `BKG-02-C02` 예약이력조회는 OWNER/MANAGER를 허용한다
+- [ ] `BKG-02-C01` 예약이력조회는 STAFF를 거부한다
+- [ ] `BKG-02-C02` 예약이력조회는 OWNER/MANAGER를 허용한다
 
 ### `GET /bookings/payment-history` — OWNER, MANAGER, STAFF `BKG-03`
 
 **서비스**: `BookingServiceTest.ListPaymentHistoryForShop`
-- `BKG-03-S01` 그룹 없는 예약은 개별 행으로 반환한다
-- `BKG-03-S02` 그룹에 예약이 2개 이상이면 한 줄로 합쳐서 반환한다 *(핵심 로직)*
-- `BKG-03-S03` 그룹에 예약이 1개뿐이면 개별 행으로 반환한다 *(단건 결제 경로를 탄 1개짜리 그룹은
+- [ ] `BKG-03-S01` 그룹 없는 예약은 개별 행으로 반환한다
+- [ ] `BKG-03-S02` 그룹에 예약이 2개 이상이면 한 줄로 합쳐서 반환한다 *(핵심 로직)*
+- [ ] `BKG-03-S03` 그룹에 예약이 1개뿐이면 개별 행으로 반환한다 *(단건 결제 경로를 탄 1개짜리 그룹은
   합치지 않는 분기 — 핵심 로직)*
-- `BKG-03-S04` 결제확인된 예약이 없으면 빈 목록을 반환한다
+- [ ] `BKG-03-S04` 결제확인된 예약이 없으면 빈 목록을 반환한다
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-03-C01` 수납이력조회는 모든 role이 허용된다
+- [ ] `BKG-03-C01` 수납이력조회는 모든 role이 허용된다
 
 ### `PATCH /bookings/{id}` — all `BKG-05`
 
 **서비스**: `BookingServiceTest.UpdateBooking`
-- `BKG-05-S01` 예약을 수정한다
-- `BKG-05-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
-- `BKG-05-S03` 예약이 없으면 BOOKING_NOT_FOUND
-- `BKG-05-S04` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
-- `BKG-05-S05` 서비스가 없으면 SERVICE_NOT_FOUND
-- `BKG-05-S06` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
-- `BKG-05-S07` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
-- `BKG-05-S08` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [ ] `BKG-05-S01` 예약을 수정한다
+- [ ] `BKG-05-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
+- [ ] `BKG-05-S03` 예약이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKG-05-S04` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [ ] `BKG-05-S05` 서비스가 없으면 SERVICE_NOT_FOUND
+- [ ] `BKG-05-S06` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [ ] `BKG-05-S07` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [ ] `BKG-05-S08` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-05-C01` 수정은 모든 role이 허용된다
+- [ ] `BKG-05-C01` 수정은 모든 role이 허용된다
 
 ### `DELETE /bookings/{id}` — all `BKG-06`
 
 **서비스**: `BookingServiceTest.DeleteBooking`
-- `BKG-06-S01` 예약을 삭제한다
-- `BKG-06-S02` 결제 확인된 예약이면 BOOKING_PAYMENT_CONFIRMED
-- `BKG-06-S03` 예약이 없으면 BOOKING_NOT_FOUND
-- `BKG-06-S04` 그룹의 마지막 예약이면 그룹도 같이 삭제된다
-- `BKG-06-S05` 그룹에 다른 예약이 남아있으면 그룹은 유지된다
+- [ ] `BKG-06-S01` 예약을 삭제한다
+- [ ] `BKG-06-S02` 결제 확인된 예약이면 BOOKING_PAYMENT_CONFIRMED
+- [ ] `BKG-06-S03` 예약이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKG-06-S04` 그룹의 마지막 예약이면 그룹도 같이 삭제된다
+- [ ] `BKG-06-S05` 그룹에 다른 예약이 남아있으면 그룹은 유지된다
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-06-C01` 삭제는 모든 role이 허용된다
+- [ ] `BKG-06-C01` 삭제는 모든 role이 허용된다
 
 ### `POST /bookings/{id}/payments` — all `BKG-07`
 
 **서비스**: `BookingServiceTest.ProcessPayment`
-- `BKG-07-S01` 결제를 등록하고 완납 처리한다
-- `BKG-07-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
-- `BKG-07-S03` 예약이 없으면 BOOKING_NOT_FOUND
-- `BKG-07-S04` 저장된 결제 내역 수정이 반영된다
-- `BKG-07-S05` 저장된 결제 내역 삭제가 반영된다
-- `BKG-07-S06` 수정할 결제 내역이 없으면 PAYMENT_NOT_FOUND
-- `BKG-07-S07` 결제 삭제로 전체 리셋하면 미확정 상태로 돌아간다
-- `BKG-07-S08` 선결제 잔액 사용이 반영된다
-- `BKG-07-S09` 초과결제분이 선결제 잔액으로 적립된다
-- `BKG-07-S10` 회원권 차감이 반영된다
-- `BKG-07-S11` 회원권이 만료됐으면 MEMBERSHIP_EXPIRED
-- `BKG-07-S12` 구독 차감이 반영된다
+- [ ] `BKG-07-S01` 결제를 등록하고 완납 처리한다
+- [ ] `BKG-07-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
+- [ ] `BKG-07-S03` 예약이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKG-07-S04` 저장된 결제 내역 수정이 반영된다
+- [ ] `BKG-07-S05` 저장된 결제 내역 삭제가 반영된다
+- [ ] `BKG-07-S06` 수정할 결제 내역이 없으면 PAYMENT_NOT_FOUND
+- [ ] `BKG-07-S07` 결제 삭제로 전체 리셋하면 미확정 상태로 돌아간다
+- [ ] `BKG-07-S08` 선결제 잔액 사용이 반영된다
+- [ ] `BKG-07-S09` 초과결제분이 선결제 잔액으로 적립된다
+- [ ] `BKG-07-S10` 회원권 차감이 반영된다
+- [ ] `BKG-07-S11` 회원권이 만료됐으면 MEMBERSHIP_EXPIRED
+- [ ] `BKG-07-S12` 구독 차감이 반영된다
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-07-C01` 결제등록은 모든 role이 허용된다
+- [ ] `BKG-07-C01` 결제등록은 모든 role이 허용된다
 
 ### `GET /bookings/{id}/payments` — all `BKG-08`
 
 **서비스**: `BookingServiceTest.ListPayments`
-- `BKG-08-S01` 결제 내역을 반환한다
-- `BKG-08-S02` 예약이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKG-08-S01` 결제 내역을 반환한다
+- [ ] `BKG-08-S02` 예약이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-08-C01` 결제내역조회는 모든 role이 허용된다
+- [ ] `BKG-08-C01` 결제내역조회는 모든 role이 허용된다
 
 ### `POST /bookings/{id}/refund` — OWNER, MANAGER `BKG-09`
 
 **서비스**: `BookingServiceTest.RefundBooking`
-- `BKG-09-S01` 환불을 처리한다
-- `BKG-09-S02` 그룹에 예약이 2개 이상이면 BOOKING_GROUP_REFUND_NOT_SUPPORTED *(그룹 전체 환불은
+- [ ] `BKG-09-S01` 환불을 처리한다
+- [ ] `BKG-09-S02` 그룹에 예약이 2개 이상이면 BOOKING_GROUP_REFUND_NOT_SUPPORTED *(그룹 전체 환불은
   `refundBookingGroup`으로 따로 가야 한다는 가드)*
-- `BKG-09-S03` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
-- `BKG-09-S04` 결제 확인 전이면 BOOKING_NOT_REFUNDABLE
-- `BKG-09-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
-- `BKG-09-S06` 선결제 환불이 크레딧에 반영된다
+- [ ] `BKG-09-S03` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
+- [ ] `BKG-09-S04` 결제 확인 전이면 BOOKING_NOT_REFUNDABLE
+- [ ] `BKG-09-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
+- [ ] `BKG-09-S06` 선결제 환불이 크레딧에 반영된다
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-09-C01` 환불은 STAFF를 거부한다
-- `BKG-09-C02` 환불은 OWNER/MANAGER를 허용한다
+- [ ] `BKG-09-C01` 환불은 STAFF를 거부한다
+- [ ] `BKG-09-C02` 환불은 OWNER/MANAGER를 허용한다
 
 ### `GET /bookings/{id}/refunds` — all `BKG-10`
 
 **서비스**: `BookingServiceTest.ListRefunds`
-- `BKG-10-S01` 환불 내역을 반환한다
-- `BKG-10-S02` 예약이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKG-10-S01` 환불 내역을 반환한다
+- [ ] `BKG-10-S02` 예약이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingControllerTest`
-- `BKG-10-C01` 환불내역조회는 모든 role이 허용된다
+- [ ] `BKG-10-C01` 환불내역조회는 모든 role이 허용된다
 
 ### `POST /booking-groups` — all `BKGRP-01`
 
 **서비스**: `BookingServiceTest.CreateBookingGroup`
-- `BKGRP-01-S01` 그룹 예약을 생성한다
-- `BKGRP-01-S02` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `BKGRP-01-S03` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `BKGRP-01-S01` 그룹 예약을 생성한다
+- [ ] `BKGRP-01-S02` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `BKGRP-01-S03` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-01-C01` 생성은 모든 role이 허용된다
-- `BKGRP-01-C02` 생성시 서비스가 비어있으면 400
+- [ ] `BKGRP-01-C01` 생성은 모든 role이 허용된다
+- [ ] `BKGRP-01-C02` 생성시 서비스가 비어있으면 400
 
 ### `POST /booking-groups/{id}/payments` — all `BKGRP-02`
 
 **서비스**: `BookingServiceTest.ProcessGroupPayment`
-- `BKGRP-02-S01` 그룹 결제를 카드 한 줄로 처리한다 *(예약별 할인/회원권/구독 적용 후 남은 청구액에
+- [ ] `BKGRP-02-S01` 그룹 결제를 카드 한 줄로 처리한다 *(예약별 할인/회원권/구독 적용 후 남은 청구액에
   결제수단을 워터폴로 분배하는 핵심 로직)*
-- `BKGRP-02-S02` 그룹이 없으면 BOOKING_NOT_FOUND
-- `BKGRP-02-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND
-- `BKGRP-02-S04` 그룹에 속하지 않은 예약이면 BOOKING_NOT_FOUND
-- `BKGRP-02-S05` 전체 삭제하면 미확정 상태로 돌아간다
+- [ ] `BKGRP-02-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-02-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-02-S04` 그룹에 속하지 않은 예약이면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-02-S05` 전체 삭제하면 미확정 상태로 돌아간다
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-02-C01` 그룹결제는 모든 role이 허용된다
-- `BKGRP-02-C02` 그룹결제시 예약을 안 고르면 400
+- [ ] `BKGRP-02-C01` 그룹결제는 모든 role이 허용된다
+- [ ] `BKGRP-02-C02` 그룹결제시 예약을 안 고르면 400
 
 ### `GET /booking-groups/{id}/payments` — all `BKGRP-03`
 
 **서비스**: `BookingServiceTest.ListGroupPayments`
-- `BKGRP-03-S01` 그룹 결제 내역을 반환한다
-- `BKGRP-03-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-03-S01` 그룹 결제 내역을 반환한다
+- [ ] `BKGRP-03-S02` 그룹이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-03-C01` 그룹결제내역조회는 모든 role이 허용된다
+- [ ] `BKGRP-03-C01` 그룹결제내역조회는 모든 role이 허용된다
 
 ### `PATCH /booking-groups/{id}` — all `BKGRP-04`
 
 **서비스**: `BookingServiceTest.UpdateGroupNote`
-- `BKGRP-04-S01` 메모를 수정한다
-- `BKGRP-04-S02` 그룹이 없으면 BOOKING_NOT_FOUND
-- `BKGRP-04-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [ ] `BKGRP-04-S01` 메모를 수정한다
+- [ ] `BKGRP-04-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-04-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-04-C01` 메모수정은 모든 role이 허용된다
+- [ ] `BKGRP-04-C01` 메모수정은 모든 role이 허용된다
 
 ### `POST /booking-groups/{id}/refund` — OWNER, MANAGER `BKGRP-05`
 
 **서비스**: `BookingServiceTest.RefundBookingGroup`
-- `BKGRP-05-S01` 그룹 전체를 환불한다
-- `BKGRP-05-S02` 그룹이 없으면 BOOKING_NOT_FOUND
-- `BKGRP-05-S03` 이미 환불된 예약이 있으면 BOOKING_ALREADY_REFUNDED
-- `BKGRP-05-S04` 결제 확인 전 예약이 있으면 BOOKING_NOT_REFUNDABLE
-- `BKGRP-05-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
+- [ ] `BKGRP-05-S01` 그룹 전체를 환불한다
+- [ ] `BKGRP-05-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-05-S03` 이미 환불된 예약이 있으면 BOOKING_ALREADY_REFUNDED
+- [ ] `BKGRP-05-S04` 결제 확인 전 예약이 있으면 BOOKING_NOT_REFUNDABLE
+- [ ] `BKGRP-05-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-05-C01` 그룹환불은 STAFF를 거부한다
-- `BKGRP-05-C02` 그룹환불은 OWNER/MANAGER를 허용한다
+- [ ] `BKGRP-05-C01` 그룹환불은 STAFF를 거부한다
+- [ ] `BKGRP-05-C02` 그룹환불은 OWNER/MANAGER를 허용한다
 
 ### `GET /booking-groups/{id}/refunds` — all `BKGRP-06`
 
 **서비스**: `BookingServiceTest.ListGroupRefunds`
-- `BKGRP-06-S01` 그룹 환불 내역을 반환한다
-- `BKGRP-06-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-06-S01` 그룹 환불 내역을 반환한다
+- [ ] `BKGRP-06-S02` 그룹이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-06-C01` 그룹환불내역조회는 모든 role이 허용된다
+- [ ] `BKGRP-06-C01` 그룹환불내역조회는 모든 role이 허용된다
 
 ### `POST /booking-groups/{id}/photos` — all `BKGRP-07`
 
 **서비스**: `BookingPhotoServiceTest.UploadPhoto` (`domain/booking/service/BookingPhotoServiceTest.java`)
-- `BKGRP-07-S01` 사진을 업로드한다
-- `BKGRP-07-S02` 잘못된 파일 형식이면 INVALID_INPUT
-- `BKGRP-07-S03` 잘못된 type 값이면 INVALID_INPUT
-- `BKGRP-07-S04` 그룹이 없으면 BOOKING_NOT_FOUND
-- `BKGRP-07-S05` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [ ] `BKGRP-07-S01` 사진을 업로드한다
+- [ ] `BKGRP-07-S02` 잘못된 파일 형식이면 INVALID_INPUT
+- [ ] `BKGRP-07-S03` 잘못된 type 값이면 INVALID_INPUT
+- [ ] `BKGRP-07-S04` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-07-S05` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-07-C01` 사진업로드는 모든 role이 허용된다(멀티파트)
+- [ ] `BKGRP-07-C01` 사진업로드는 모든 role이 허용된다(멀티파트)
 
 ### `DELETE /booking-groups/{id}/photos/{id}` — all `BKGRP-08`
 
 **서비스**: `BookingPhotoServiceTest.DeletePhoto`
-- `BKGRP-08-S01` 사진을 삭제한다
-- `BKGRP-08-S02` 사진이 없으면 PHOTO_NOT_FOUND
-- `BKGRP-08-S03` 그룹이 없으면 BOOKING_NOT_FOUND
+- [ ] `BKGRP-08-S01` 사진을 삭제한다
+- [ ] `BKGRP-08-S02` 사진이 없으면 PHOTO_NOT_FOUND
+- [ ] `BKGRP-08-S03` 그룹이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- `BKGRP-08-C01` 사진삭제는 모든 role이 허용된다
+- [ ] `BKGRP-08-C01` 사진삭제는 모든 role이 허용된다
 
 ---
 
@@ -598,53 +616,53 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /consultations` — all `CONSULT-01`
 
 **서비스**: `ConsultationServiceTest.CreateConsultation` (`domain/consultation/service/ConsultationServiceTest.java`)
-- `CONSULT-01-S01` 상담을 생성한다
-- `CONSULT-01-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
-- `CONSULT-01-S03` 매장이 없으면 SHOP_NOT_FOUND
-- `CONSULT-01-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
-- `CONSULT-01-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
-- `CONSULT-01-S06` 상담자가 다른 매장 소속이면 STAFF_NOT_FOUND
-- `CONSULT-01-S07` 담당자가 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
-- `CONSULT-01-S08` 담당자가 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT
+- [ ] `CONSULT-01-S01` 상담을 생성한다
+- [ ] `CONSULT-01-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
+- [ ] `CONSULT-01-S03` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `CONSULT-01-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [ ] `CONSULT-01-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [ ] `CONSULT-01-S06` 상담자가 다른 매장 소속이면 STAFF_NOT_FOUND
+- [ ] `CONSULT-01-S07` 담당자가 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
+- [ ] `CONSULT-01-S08` 담당자가 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT
   *(상담↔예약 교차 겹침검사 4분기 중 담당자·상담 축)*
-- `CONSULT-01-S09` 고객이 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
-- `CONSULT-01-S10` 고객이 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT *(교차검사
+- [ ] `CONSULT-01-S09` 고객이 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
+- [ ] `CONSULT-01-S10` 고객이 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT *(교차검사
   4분기 중 고객·예약 축)*
 
 **컨트롤러**: `ConsultationControllerTest` (`domain/consultation/controller/ConsultationControllerTest.java`)
-- `CONSULT-01-C01` 생성은 모든 role이 허용된다
-- `CONSULT-01-C02` 생성시 고객을 안 고르면 400
+- [ ] `CONSULT-01-C01` 생성은 모든 role이 허용된다
+- [ ] `CONSULT-01-C02` 생성시 고객을 안 고르면 400
 
 ### `GET /consultations` — all `CONSULT-02`
 
 **서비스**: `ConsultationServiceTest.ListConsultations`
-- `CONSULT-02-S01` 기간 내 상담 목록을 반환한다
+- [ ] `CONSULT-02-S01` 기간 내 상담 목록을 반환한다
 
 **컨트롤러**: `ConsultationControllerTest`
-- `CONSULT-02-C01` 목록조회는 모든 role이 허용된다
+- [ ] `CONSULT-02-C01` 목록조회는 모든 role이 허용된다
 
 ### `PATCH /consultations/{id}` — all `CONSULT-03`
 
 **서비스**: `ConsultationServiceTest.UpdateConsultation`
-- `CONSULT-03-S01` 상담을 수정한다
-- `CONSULT-03-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
-- `CONSULT-03-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
-- `CONSULT-03-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
+- [ ] `CONSULT-03-S01` 상담을 수정한다
+- [ ] `CONSULT-03-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
+- [ ] `CONSULT-03-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
+- [ ] `CONSULT-03-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
 
 **컨트롤러**: `ConsultationControllerTest`
-- `CONSULT-03-C01` 수정은 모든 role이 허용된다
-- `CONSULT-03-C02` 수정시 상태가 없으면 400
+- [ ] `CONSULT-03-C01` 수정은 모든 role이 허용된다
+- [ ] `CONSULT-03-C02` 수정시 상태가 없으면 400
 
 ### `DELETE /consultations/{id}` — all `CONSULT-04`
 
 **서비스**: `ConsultationServiceTest.DeleteConsultation`
-- `CONSULT-04-S01` 상담을 삭제한다
-- `CONSULT-04-S02` 상담에서 나온 예약이 있으면 CONSULTATION_HAS_BOOKINGS
-- `CONSULT-04-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
-- `CONSULT-04-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
+- [ ] `CONSULT-04-S01` 상담을 삭제한다
+- [ ] `CONSULT-04-S02` 상담에서 나온 예약이 있으면 CONSULTATION_HAS_BOOKINGS
+- [ ] `CONSULT-04-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
+- [ ] `CONSULT-04-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
 
 **컨트롤러**: `ConsultationControllerTest`
-- `CONSULT-04-C01` 삭제는 모든 role이 허용된다
+- [ ] `CONSULT-04-C01` 삭제는 모든 role이 허용된다
 
 ---
 
@@ -653,76 +671,76 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /membership-plans` — OWNER, MANAGER `MBR-01`
 
 **서비스**: `MembershipPlanServiceTest.CreatePlan` (`domain/membership/service/MembershipPlanServiceTest.java`)
-- `MBR-01-S01` 금액형 회원권을 정상 생성한다
-- `MBR-01-S02` 횟수형 회원권을 정상 생성한다
-- `MBR-01-S03` 매장이 없으면 SHOP_NOT_FOUND
-- `MBR-01-S04` 횟수형인데 서비스를 안 고르면 INVALID_INPUT
-- `MBR-01-S05` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
-- `MBR-01-S06` 금액형인데 서비스를 같이 고르면 INVALID_INPUT
-- `MBR-01-S07` 금액형인데 충전금액이 없으면 INVALID_INPUT
-- `MBR-01-S08` 금액형인데 충전횟수를 같이 입력하면 INVALID_INPUT
-- `MBR-01-S09` 횟수형인데 충전횟수가 없으면 INVALID_INPUT
-- `MBR-01-S10` 횟수형인데 충전금액을 같이 입력하면 INVALID_INPUT
+- [ ] `MBR-01-S01` 금액형 회원권을 정상 생성한다
+- [ ] `MBR-01-S02` 횟수형 회원권을 정상 생성한다
+- [ ] `MBR-01-S03` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `MBR-01-S04` 횟수형인데 서비스를 안 고르면 INVALID_INPUT
+- [ ] `MBR-01-S05` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
+- [ ] `MBR-01-S06` 금액형인데 서비스를 같이 고르면 INVALID_INPUT
+- [ ] `MBR-01-S07` 금액형인데 충전금액이 없으면 INVALID_INPUT
+- [ ] `MBR-01-S08` 금액형인데 충전횟수를 같이 입력하면 INVALID_INPUT
+- [ ] `MBR-01-S09` 횟수형인데 충전횟수가 없으면 INVALID_INPUT
+- [ ] `MBR-01-S10` 횟수형인데 충전금액을 같이 입력하면 INVALID_INPUT
 
   *(위 4개(S07~S10)는 금액형/횟수형 2갈래 입력 검증의 모든 교차 조합)*
 
 **컨트롤러**: `MembershipPlanControllerTest` (`domain/membership/controller/MembershipPlanControllerTest.java`)
-- `MBR-01-C01` 생성은 OWNER/MANAGER만 허용한다
-- `MBR-01-C02` 생성은 STAFF를 거부한다
-- `MBR-01-C03` 생성시 이름이 비어있으면 400
+- [ ] `MBR-01-C01` 생성은 OWNER/MANAGER만 허용한다
+- [ ] `MBR-01-C02` 생성은 STAFF를 거부한다
+- [ ] `MBR-01-C03` 생성시 이름이 비어있으면 400
 
 ### `GET /membership-plans` — all `MBR-02`
 
 **서비스**: `MembershipPlanServiceTest.ListPlans`
-- `MBR-02-S01` 삭제되지 않은 매장 상품 목록을 반환한다
+- [ ] `MBR-02-S01` 삭제되지 않은 매장 상품 목록을 반환한다
 
 **컨트롤러**: `MembershipPlanControllerTest`
-- `MBR-02-C01` 목록조회는 모든 role이 허용된다
+- [ ] `MBR-02-C01` 목록조회는 모든 role이 허용된다
 
 ### `PATCH /membership-plans/{id}` — OWNER, MANAGER `MBR-03`
 
 **서비스**: `MembershipPlanServiceTest.UpdatePlan`
-- `MBR-03-S01` 정상 수정하면 변경된 값으로 응답한다
-- `MBR-03-S02` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
-- `MBR-03-S03` 다른 매장 소속 상품이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
-- `MBR-03-S04` 이미 삭제된 상품이면 MEMBERSHIP_PLAN_NOT_FOUND
+- [ ] `MBR-03-S01` 정상 수정하면 변경된 값으로 응답한다
+- [ ] `MBR-03-S02` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
+- [ ] `MBR-03-S03` 다른 매장 소속 상품이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
+- [ ] `MBR-03-S04` 이미 삭제된 상품이면 MEMBERSHIP_PLAN_NOT_FOUND
 
 **컨트롤러**: `MembershipPlanControllerTest`
-- `MBR-03-C01` 수정은 STAFF를 거부한다
-- `MBR-03-C02` 수정은 OWNER/MANAGER를 허용한다
+- [ ] `MBR-03-C01` 수정은 STAFF를 거부한다
+- [ ] `MBR-03-C02` 수정은 OWNER/MANAGER를 허용한다
 
 ### `DELETE /membership-plans/{id}` — OWNER, MANAGER `MBR-04`
 
 **서비스**: `MembershipPlanServiceTest.DeletePlan`
-- `MBR-04-S01` 활성 상태면 삭제를 거부한다
-- `MBR-04-S02` 비활성 상태면 소프트 삭제된다
-- `MBR-04-S03` 다른 매장 소속이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
+- [ ] `MBR-04-S01` 활성 상태면 삭제를 거부한다
+- [ ] `MBR-04-S02` 비활성 상태면 소프트 삭제된다
+- [ ] `MBR-04-S03` 다른 매장 소속이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
 
 **컨트롤러**: `MembershipPlanControllerTest`
-- `MBR-04-C01` 삭제는 STAFF를 거부한다
-- `MBR-04-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [ ] `MBR-04-C01` 삭제는 STAFF를 거부한다
+- [ ] `MBR-04-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ### `GET /memberships` — all `MBR-05`
 
 **서비스**: `CustomerMembershipServiceTest.ListAllForShop` (`domain/membership/service/CustomerMembershipServiceTest.java`)
-- `MBR-05-S01` 매장 전체 회원권을 구매일 최신순으로 반환한다
+- [ ] `MBR-05-S01` 매장 전체 회원권을 구매일 최신순으로 반환한다
 
 **컨트롤러**: `CustomerMembershipControllerTest` (`domain/membership/controller/CustomerMembershipControllerTest.java`)
-- `MBR-05-C01` 매장 전체 조회는 모든 role이 허용된다
+- [ ] `MBR-05-C01` 매장 전체 조회는 모든 role이 허용된다
 
 ### `PATCH /memberships/{id}` — OWNER, MANAGER `MBR-06`
 
 **서비스**: `CustomerMembershipServiceTest.Adjust`
-- `MBR-06-S01` 유효기간과 잔여값을 같이 조정하면 장부에 남는다
-- `MBR-06-S02` remainingValue가 null이면 잔여값은 그대로 두고 장부에 안 남긴다
-- `MBR-06-S03` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다 *("잔여값이 실제로 바뀔 때만
+- [ ] `MBR-06-S01` 유효기간과 잔여값을 같이 조정하면 장부에 남는다
+- [ ] `MBR-06-S02` remainingValue가 null이면 잔여값은 그대로 두고 장부에 안 남긴다
+- [ ] `MBR-06-S03` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다 *("잔여값이 실제로 바뀔 때만
   장부에 남긴다"는 조건 분기가 핵심)*
-- `MBR-06-S04` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
-- `MBR-06-S05` 다른 매장 소속 회원권이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [ ] `MBR-06-S04` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
+- [ ] `MBR-06-S05` 다른 매장 소속 회원권이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerMembershipControllerTest`
-- `MBR-06-C01` 조정은 STAFF를 거부한다
-- `MBR-06-C02` 조정은 OWNER/MANAGER를 허용한다
+- [ ] `MBR-06-C01` 조정은 STAFF를 거부한다
+- [ ] `MBR-06-C02` 조정은 OWNER/MANAGER를 허용한다
 
 ---
 
@@ -731,97 +749,99 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /subscription-plans` — OWNER, MANAGER `SUB-01`
 
 **서비스**: `SubscriptionPlanServiceTest.CreatePlan` (`domain/subscription/service/SubscriptionPlanServiceTest.java`)
-- `SUB-01-S01` 금액형 항목을 포함해 정상 생성한다
-- `SUB-01-S02` 횟수형 항목을 포함해 정상 생성한다
-- `SUB-01-S03` 금액형 항목에 서비스를 지정하면 INVALID_INPUT
-- `SUB-01-S04` 금액형 항목에 이름이 없으면 INVALID_INPUT
-- `SUB-01-S05` 금액형 항목에 주기당 금액이 없으면 INVALID_INPUT
-- `SUB-01-S06` 금액형 항목에 주기당 횟수를 넣으면 INVALID_INPUT
-- `SUB-01-S07` 이월 허용인데 한도가 없으면 INVALID_INPUT
-- `SUB-01-S08` 이월 비허용인데 한도를 넣으면 INVALID_INPUT
-- `SUB-01-S09` 횟수형 항목에 서비스가 없으면 INVALID_INPUT
-- `SUB-01-S10` 횟수형 항목에 이름을 넣으면 INVALID_INPUT
-- `SUB-01-S11` 횟수형 항목에 주기당 금액을 넣으면 INVALID_INPUT
-- `SUB-01-S12` 횟수형 항목에 이월을 설정하면 INVALID_INPUT
-- `SUB-01-S13` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
-- `SUB-01-S14` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `SUB-01-S01` 금액형 항목을 포함해 정상 생성한다
+- [ ] `SUB-01-S02` 횟수형 항목을 포함해 정상 생성한다
+- [ ] `SUB-01-S03` 금액형 항목에 서비스를 지정하면 INVALID_INPUT
+- [ ] `SUB-01-S04` 금액형 항목에 이름이 없으면 INVALID_INPUT
+- [ ] `SUB-01-S05` 금액형 항목에 주기당 금액이 없으면 INVALID_INPUT
+- [ ] `SUB-01-S06` 금액형 항목에 주기당 횟수를 넣으면 INVALID_INPUT
+- [ ] `SUB-01-S07` 이월 허용인데 한도가 없으면 INVALID_INPUT
+- [ ] `SUB-01-S08` 이월 비허용인데 한도를 넣으면 INVALID_INPUT
+- [ ] `SUB-01-S09` 횟수형 항목에 서비스가 없으면 INVALID_INPUT
+- [ ] `SUB-01-S10` 횟수형 항목에 이름을 넣으면 INVALID_INPUT
+- [ ] `SUB-01-S11` 횟수형 항목에 주기당 금액을 넣으면 INVALID_INPUT
+- [ ] `SUB-01-S12` 횟수형 항목에 이월을 설정하면 INVALID_INPUT
+- [ ] `SUB-01-S13` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
+- [ ] `SUB-01-S14` 매장이 없으면 SHOP_NOT_FOUND
 
   *(S03~S12는 회원권보다 한 축(이월) 더 복잡한 입력 검증의 모든 교차 조합)*
 
 **컨트롤러**: `SubscriptionPlanControllerTest` (`domain/subscription/controller/SubscriptionPlanControllerTest.java`)
-- `SUB-01-C01` 생성은 OWNER/MANAGER만 허용한다
-- `SUB-01-C02` 생성은 STAFF를 거부한다
-- `SUB-01-C03` 생성시 항목이 비어있으면 400
+- [ ] `SUB-01-C01` 생성은 OWNER/MANAGER만 허용한다
+- [ ] `SUB-01-C02` 생성은 STAFF를 거부한다
+- [ ] `SUB-01-C03` 생성시 항목이 비어있으면 400
 
 ### `GET /subscription-plans` — all `SUB-02`
 
 **서비스**: `SubscriptionPlanServiceTest.ListPlans`
-- `SUB-02-S01` 삭제되지 않은 매장 상품을 항목과 함께 반환한다
+- [ ] `SUB-02-S01` 삭제되지 않은 매장 상품을 항목과 함께 반환한다
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
-- `SUB-02-C01` 목록조회는 모든 role이 허용된다
+- [ ] `SUB-02-C01` 목록조회는 모든 role이 허용된다
 
 ### `PATCH /subscription-plans/{id}` — OWNER, MANAGER `SUB-03`
 
 **서비스**: `SubscriptionPlanServiceTest.UpdatePlan`
-- `SUB-03-S01` 정상 수정하면 기존 항목을 지우고 새로 만든다
-- `SUB-03-S02` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
-- `SUB-03-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
-- `SUB-03-S04` 이미 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [ ] `SUB-03-S01` 정상 수정하면 기존 항목을 지우고 새로 만든다
+- [ ] `SUB-03-S02` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [ ] `SUB-03-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
+- [ ] `SUB-03-S04` 이미 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
-- `SUB-03-C01` 수정은 STAFF를 거부한다
-- `SUB-03-C02` 수정은 OWNER/MANAGER를 허용한다
+- [ ] `SUB-03-C01` 수정은 STAFF를 거부한다
+- [ ] `SUB-03-C02` 수정은 OWNER/MANAGER를 허용한다
 
 ### `DELETE /subscription-plans/{id}` — OWNER, MANAGER `SUB-04`
 
 **서비스**: `SubscriptionPlanServiceTest.DeletePlan`
-- `SUB-04-S01` 활성 상태면 삭제를 거부한다
-- `SUB-04-S02` 비활성 상태면 소프트 삭제된다
-- `SUB-04-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
+- [ ] `SUB-04-S01` 활성 상태면 삭제를 거부한다
+- [ ] `SUB-04-S02` 비활성 상태면 소프트 삭제된다
+- [ ] `SUB-04-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
-- `SUB-04-C01` 삭제는 STAFF를 거부한다
-- `SUB-04-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [ ] `SUB-04-C01` 삭제는 STAFF를 거부한다
+- [ ] `SUB-04-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ### `GET /subscriptions` — all `SUB-05`
 
 **서비스**: `CustomerSubscriptionServiceTest.ListAllForShop` (`domain/subscription/service/CustomerSubscriptionServiceTest.java`)
-- `SUB-05-S01` 매장 전체 구독을 항목 단위로 평탄화해서 반환한다
+- [ ] `SUB-05-S01` 매장 전체 구독을 항목 단위로 평탄화해서 반환한다
 
 **컨트롤러**: `CustomerSubscriptionControllerTest` (`domain/subscription/controller/CustomerSubscriptionControllerTest.java`)
-- `SUB-05-C01` 매장 전체 조회는 모든 role이 허용된다
+- [ ] `SUB-05-C01` 매장 전체 조회는 모든 role이 허용된다
 
 ### `PATCH /subscriptions/{id}` — OWNER, MANAGER `SUB-06`
 
 **서비스**: `CustomerSubscriptionServiceTest.UpdateExpiry`
-- `SUB-06-S01` 유효기간을 정상 조정한다
-- `SUB-06-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
-- `SUB-06-S03` 다른 매장 소속이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [ ] `SUB-06-S01` 유효기간을 정상 조정한다
+- [ ] `SUB-06-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
+- [ ] `SUB-06-S03` 다른 매장 소속이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerSubscriptionControllerTest`
-- `SUB-06-C01` 유효기간 조정은 STAFF를 거부한다
-- `SUB-06-C02` 유효기간 조정은 OWNER/MANAGER를 허용한다
-- `SUB-06-C03` 유효기간이 비어있으면 400
+- [ ] `SUB-06-C01` 유효기간 조정은 STAFF를 거부한다
+- [ ] `SUB-06-C02` 유효기간 조정은 OWNER/MANAGER를 허용한다
+- [ ] `SUB-06-C03` 유효기간이 비어있으면 400
 
 ### `PATCH /subscriptions/items/{id}` — OWNER, MANAGER `SUB-07`
 
 **서비스**: `CustomerSubscriptionServiceTest.AdjustItemRemaining`
-- `SUB-07-S01` 남은 값을 직접 조정하면 장부에 남는다
-- `SUB-07-S02` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다
-- `SUB-07-S03` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
-- `SUB-07-S04` 다른 매장 소속 항목이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND로 가린다
+- [ ] `SUB-07-S01` 남은 값을 직접 조정하면 장부에 남는다
+- [ ] `SUB-07-S02` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다
+- [ ] `SUB-07-S03` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
+- [ ] `SUB-07-S04` 다른 매장 소속 항목이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerSubscriptionControllerTest`
-- `SUB-07-C01` 항목 조정은 STAFF를 거부한다
-- `SUB-07-C02` 항목 조정은 OWNER/MANAGER를 허용한다
+- [ ] `SUB-07-C01` 항목 조정은 STAFF를 거부한다
+- [ ] `SUB-07-C02` 항목 조정은 OWNER/MANAGER를 허용한다
 
 ---
 
-## 아직 테스트가 없는 엔드포인트 (16개)
+## 아직 테스트가 없는 엔드포인트 (15개)
 
-`auth/signup`(`AUTH-01`)·`auth/check-email`(`AUTH-02`)·`auth/logout`(`AUTH-05`), `users/me` 전체
-(`USER-01`~`USER-06`), `shop/settings` 전체(`SHOP-01`~`SHOP-05`), `dashboard`(`DASH-01`,
-`DASH-02`). 전부 단순 CRUD/조회 위주라 상대적으로 리스크가 낮다고 판단해 범위 밖으로
-남겨뒀습니다(2026-10-20 판단, `docs/api-spec.md` 12장 참고). ID는 api-spec.md와 sequence.md에
-이미 부여돼 있어서, 나중에 테스트를 추가하면 바로 이어서 쓰면 됩니다.
+`auth/check-email`(`AUTH-02`)·`auth/logout`(`AUTH-05`), `users/me` 전체(`USER-01`~`USER-06`),
+`shop/settings` 전체(`SHOP-01`~`SHOP-05`), `dashboard`(`DASH-01`, `DASH-02`). 전부 단순 CRUD/조회
+위주라 상대적으로 리스크가 낮다고 판단해 범위 밖으로 남겨뒀습니다(2026-10-20 판단,
+`docs/api-spec.md` 12장 참고) — 단, `auth/signup`(`AUTH-01`)은 겉보기엔 CRUD 같았지만 실제로는
+이메일 중복 체크·슬러그 재시도 루프 같은 로직이 있어서 2026-10-24에 재분류해서 테스트를
+추가했습니다(위 1장 참고) — "단순해 보인다"는 판단도 항상 맞는 건 아니라는 교훈. ID는
+api-spec.md와 sequence.md에 이미 부여돼 있어서, 나중에 테스트를 추가하면 바로 이어서 쓰면 됩니다.
