@@ -65,6 +65,7 @@ class ConsultationControllerTest {
         );
     }
 
+    // CONSULT-01-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
@@ -80,6 +81,7 @@ class ConsultationControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // CONSULT-01-C02
     @Test
     void 생성시_고객을_안_고르면_400() throws Exception {
         CreateConsultationRequest request = new CreateConsultationRequest(
@@ -93,6 +95,7 @@ class ConsultationControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // CONSULT-02-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -106,6 +109,7 @@ class ConsultationControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // CONSULT-03-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 수정은_모든_role이_허용된다(Role role) throws Exception {
@@ -122,6 +126,7 @@ class ConsultationControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // CONSULT-03-C02
     @Test
     void 수정시_상태가_없으면_400() throws Exception {
         UUID consultationId = UUID.randomUUID();
@@ -137,6 +142,7 @@ class ConsultationControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // CONSULT-04-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 삭제는_모든_role이_허용된다(Role role) throws Exception {

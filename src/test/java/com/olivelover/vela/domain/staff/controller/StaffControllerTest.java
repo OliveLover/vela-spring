@@ -63,6 +63,7 @@ class StaffControllerTest {
         );
     }
 
+    // STAFF-01-C01
     @Test
     void 생성은_STAFF를_거부한다() throws Exception {
         CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.STAFF);
@@ -74,6 +75,7 @@ class StaffControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // STAFF-01-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -88,6 +90,7 @@ class StaffControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // STAFF-01-C03
     @Test
     void 생성시_이메일_형식이_틀리면_400() throws Exception {
         CreateStaffRequest request = new CreateStaffRequest("not-an-email", "password1234", "새직원", "010-1111-2222", Role.STAFF);
@@ -100,12 +103,14 @@ class StaffControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // STAFF-02-C01
     @Test
     void 목록조회는_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/staff").with(as(Role.STAFF)))
                 .andExpect(status().isForbidden());
     }
 
+    // STAFF-02-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 목록조회는_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -116,6 +121,7 @@ class StaffControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // STAFF-03-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 예약담당자_목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -126,6 +132,7 @@ class StaffControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // STAFF-04-C01
     @Test
     void 수정은_STAFF를_거부한다() throws Exception {
         UUID shopUserId = UUID.randomUUID();
@@ -138,6 +145,7 @@ class StaffControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // STAFF-04-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -153,6 +161,7 @@ class StaffControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // STAFF-04-C03
     @Test
     void 수정시_이름이_없으면_400() throws Exception {
         UUID shopUserId = UUID.randomUUID();
@@ -166,6 +175,7 @@ class StaffControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // STAFF-05-C01
     @Test
     void 삭제는_STAFF를_거부한다() throws Exception {
         UUID shopUserId = UUID.randomUUID();
@@ -174,6 +184,7 @@ class StaffControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // STAFF-05-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 삭제는_OWNER_MANAGER를_허용한다(Role role) throws Exception {

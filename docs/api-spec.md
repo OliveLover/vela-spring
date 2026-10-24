@@ -12,6 +12,15 @@
 > (2026-10-20부터, 테스트 작성 진행에 맞춰 하나씩 채워나가는 중 — 아직 없는 엔드포인트가
 > 기본값). 이 태그는 "테스트 코드가 존재한다"는 뜻이지 "모든 케이스가 검증 완료됐다"는
 > 뜻이 아님 — 커버리지는 테스트 코드 자체를 봐야 정확히 앎.
+>
+> 12장 각 엔드포인트 줄 끝의 \`AUTH-03\` 같은 코드는 **식별 ID**입니다(2026-10-24 도입) —
+> `{도메인 접두사}-{그 도메인 안에서의 순번}` 형태로, api/테스트/시퀀스 다이어그램 3곳을
+> grep 한 번으로 연결하기 위한 용도입니다. 같은 ID가 `docs/test-scenarios.md`의 해당
+> 엔드포인트 헤더와 `docs/sequence.md`의 해당 다이어그램 헤더에도 붙어 있고, 실제 테스트
+> 코드에는 `{ID}-S{순번}`(서비스 유닛테스트)·`{ID}-C{순번}`(컨트롤러 테스트) 형태의 주석으로
+> 각 `@Test` 위에 달려 있습니다(예: `// AUTH-03-S05`). 번호는 도메인별 로컬 순번이라 한
+> 도메인에 엔드포인트가 추가돼도 다른 도메인 번호는 안 밀리고, 테스트 하위 번호는 추가될
+> 때마다 다음 번호를 이어 붙이는 append-only라 기존 번호는 안 바뀝니다.
 
 ---
 
@@ -2003,97 +2012,97 @@ Response `201`
 ## 12. 엔드포인트 전체 목록
 
 ```
-POST   /auth/signup                          public          [구현됨]
-GET    /auth/check-email                     public          [구현됨]
-POST   /auth/login                           public          [구현됨] [테스트 작성됨]
-POST   /auth/reissue                         public          [구현됨] [테스트 작성됨]
-POST   /auth/logout                          all             [구현됨]
+POST   /auth/signup                          public          [구현됨] `AUTH-01`
+GET    /auth/check-email                     public          [구현됨] `AUTH-02`
+POST   /auth/login                           public          [구현됨] [테스트 작성됨] `AUTH-03`
+POST   /auth/reissue                         public          [구현됨] [테스트 작성됨] `AUTH-04`
+POST   /auth/logout                          all             [구현됨] `AUTH-05`
 
-GET    /users/me                             all             [구현됨]
-PATCH  /users/me                             all             [구현됨]
-PATCH  /users/me/password                    all             [구현됨]
-GET    /users/me/avatar-presets              all             [구현됨]
-PATCH  /users/me/avatar                      all             [구현됨]
-POST   /users/me/avatar                      all             [구현됨]
+GET    /users/me                             all             [구현됨] `USER-01`
+PATCH  /users/me                             all             [구현됨] `USER-02`
+PATCH  /users/me/password                    all             [구현됨] `USER-03`
+GET    /users/me/avatar-presets              all             [구현됨] `USER-04`
+PATCH  /users/me/avatar                      all             [구현됨] `USER-05`
+POST   /users/me/avatar                      all             [구현됨] `USER-06`
 
-GET    /shop/settings                        all             [구현됨]
-PATCH  /shop/settings                        OWNER           [구현됨]
-PATCH  /shop/settings/business                OWNER           [구현됨]
-POST   /shop/settings/business-document      OWNER           [구현됨]
-DELETE /shop/settings/business-document      OWNER           [구현됨]
+GET    /shop/settings                        all             [구현됨] `SHOP-01`
+PATCH  /shop/settings                        OWNER           [구현됨] `SHOP-02`
+PATCH  /shop/settings/business                OWNER           [구현됨] `SHOP-03`
+POST   /shop/settings/business-document      OWNER           [구현됨] `SHOP-04`
+DELETE /shop/settings/business-document      OWNER           [구현됨] `SHOP-05`
 
-GET    /services                             all             [구현됨] [테스트 작성됨]
-POST   /services                             OWNER, MANAGER  [구현됨] [테스트 작성됨]
-PATCH  /services/{id}                        OWNER, MANAGER  [구현됨] [테스트 작성됨]
-DELETE /services/{id}                        OWNER, MANAGER  [구현됨] [테스트 작성됨]
+GET    /services                             all             [구현됨] [테스트 작성됨] `SVC-01`
+POST   /services                             OWNER, MANAGER  [구현됨] [테스트 작성됨] `SVC-02`
+PATCH  /services/{id}                        OWNER, MANAGER  [구현됨] [테스트 작성됨] `SVC-03`
+DELETE /services/{id}                        OWNER, MANAGER  [구현됨] [테스트 작성됨] `SVC-04`
 
-GET    /customers                            all             [구현됨] [테스트 작성됨]
-POST   /customers                            all             [구현됨] [테스트 작성됨]
-PATCH  /customers/{id}                       all             [구현됨] [테스트 작성됨]
-DELETE /customers/{id}                       OWNER, MANAGER  [구현됨] [테스트 작성됨]
-PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /customers/{id}/credit-transactions   all             [구현됨] [테스트 작성됨]
-POST   /customers/{id}/credit                all             [구현됨] [테스트 작성됨]
-GET    /customers/credit-topups              OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /customers/{id}/bookings              all             [구현됨] [테스트 작성됨]
-GET    /customers/{id}/payment-history       all             [구현됨] [테스트 작성됨]
-POST   /customers/{id}/memberships           all             [구현됨] [테스트 작성됨]
-GET    /customers/{id}/memberships           all             [구현됨] [테스트 작성됨]
+GET    /customers                            all             [구현됨] [테스트 작성됨] `CUST-01`
+POST   /customers                            all             [구현됨] [테스트 작성됨] `CUST-02`
+PATCH  /customers/{id}                       all             [구현됨] [테스트 작성됨] `CUST-03`
+DELETE /customers/{id}                       OWNER, MANAGER  [구현됨] [테스트 작성됨] `CUST-04`
+PATCH  /customers/{id}/blacklist             OWNER, MANAGER  [구현됨] [테스트 작성됨] `CUST-05`
+GET    /customers/{id}/credit-transactions   all             [구현됨] [테스트 작성됨] `CUST-06`
+POST   /customers/{id}/credit                all             [구현됨] [테스트 작성됨] `CUST-07`
+GET    /customers/credit-topups              OWNER, MANAGER  [구현됨] [테스트 작성됨] `CUST-08`
+GET    /customers/{id}/bookings              all             [구현됨] [테스트 작성됨] `CUST-09`
+GET    /customers/{id}/payment-history       all             [구현됨] [테스트 작성됨] `CUST-10`
+POST   /customers/{id}/memberships           all             [구현됨] [테스트 작성됨] `CUST-11`
+GET    /customers/{id}/memberships           all             [구현됨] [테스트 작성됨] `CUST-12`
 GET    /customers/{id}/memberships/{id}/transactions
-                                              all             [구현됨] [테스트 작성됨]
-POST   /customers/{id}/subscriptions         all             [구현됨] [테스트 작성됨]
-GET    /customers/{id}/subscriptions         all             [구현됨] [테스트 작성됨]
+                                              all             [구현됨] [테스트 작성됨] `CUST-13`
+POST   /customers/{id}/subscriptions         all             [구현됨] [테스트 작성됨] `CUST-14`
+GET    /customers/{id}/subscriptions         all             [구현됨] [테스트 작성됨] `CUST-15`
 GET    /customers/{id}/subscriptions/{id}/items/{id}/transactions
-                                              all             [구현됨] [테스트 작성됨]
+                                              all             [구현됨] [테스트 작성됨] `CUST-16`
 
-POST   /membership-plans                     OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /membership-plans                     all             [구현됨] [테스트 작성됨]
-PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨]
-DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /memberships                          all             [구현됨] [테스트 작성됨]
-PATCH  /memberships/{id}                     OWNER, MANAGER  [구현됨] [테스트 작성됨]
+POST   /membership-plans                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-01`
+GET    /membership-plans                     all             [구현됨] [테스트 작성됨] `MBR-02`
+PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-03`
+DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-04`
+GET    /memberships                          all             [구현됨] [테스트 작성됨] `MBR-05`
+PATCH  /memberships/{id}                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-06`
 
-POST   /subscription-plans                   OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /subscription-plans                   all             [구현됨] [테스트 작성됨]
-PATCH  /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스트 작성됨]
-DELETE /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /subscriptions                        all             [구현됨] [테스트 작성됨]
-PATCH  /subscriptions/{id}                   OWNER, MANAGER  [구현됨] [테스트 작성됨]
-PATCH  /subscriptions/items/{id}             OWNER, MANAGER  [구현됨] [테스트 작성됨]
+POST   /subscription-plans                   OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-01`
+GET    /subscription-plans                   all             [구현됨] [테스트 작성됨] `SUB-02`
+PATCH  /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-03`
+DELETE /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-04`
+GET    /subscriptions                        all             [구현됨] [테스트 작성됨] `SUB-05`
+PATCH  /subscriptions/{id}                   OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-06`
+PATCH  /subscriptions/items/{id}             OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-07`
 
-POST   /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /staff/bookable                       all             [구현됨] [테스트 작성됨]
-PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨]
-DELETE /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨]
+POST   /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-01`
+GET    /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-02`
+GET    /staff/bookable                       all             [구현됨] [테스트 작성됨] `STAFF-03`
+PATCH  /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-04`
+DELETE /staff/{id}                           OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-05`
 
-GET    /bookings                             all             [구현됨] [테스트 작성됨]
-GET    /bookings/history                     OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /bookings/payment-history             OWNER, MANAGER, STAFF  [구현됨] [테스트 작성됨]
-POST   /bookings                             all             [구현됨] [테스트 작성됨]
-PATCH  /bookings/{id}                        all             [구현됨] [테스트 작성됨]
-DELETE /bookings/{id}                        all             [구현됨] [테스트 작성됨]
-POST   /bookings/{id}/payments               all             [구현됨] [테스트 작성됨]
-GET    /bookings/{id}/payments               all             [구현됨] [테스트 작성됨]
-POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /bookings/{id}/refunds                all             [구현됨] [테스트 작성됨]
+GET    /bookings                             all             [구현됨] [테스트 작성됨] `BKG-01`
+GET    /bookings/history                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `BKG-02`
+GET    /bookings/payment-history             OWNER, MANAGER, STAFF  [구현됨] [테스트 작성됨] `BKG-03`
+POST   /bookings                             all             [구현됨] [테스트 작성됨] `BKG-04`
+PATCH  /bookings/{id}                        all             [구현됨] [테스트 작성됨] `BKG-05`
+DELETE /bookings/{id}                        all             [구현됨] [테스트 작성됨] `BKG-06`
+POST   /bookings/{id}/payments               all             [구현됨] [테스트 작성됨] `BKG-07`
+GET    /bookings/{id}/payments               all             [구현됨] [테스트 작성됨] `BKG-08`
+POST   /bookings/{id}/refund                 OWNER, MANAGER  [구현됨] [테스트 작성됨] `BKG-09`
+GET    /bookings/{id}/refunds                all             [구현됨] [테스트 작성됨] `BKG-10`
 
-POST   /booking-groups                       all             [구현됨] [테스트 작성됨]
-POST   /booking-groups/{id}/payments         all             [구현됨] [테스트 작성됨]
-GET    /booking-groups/{id}/payments         all             [구현됨] [테스트 작성됨]
-PATCH  /booking-groups/{id}                  all             [구현됨] [테스트 작성됨]
-POST   /booking-groups/{id}/refund           OWNER, MANAGER  [구현됨] [테스트 작성됨]
-GET    /booking-groups/{id}/refunds          all             [구현됨] [테스트 작성됨]
-POST   /booking-groups/{id}/photos           all             [구현됨] [테스트 작성됨]
-DELETE /booking-groups/{id}/photos/{id}      all             [구현됨] [테스트 작성됨]
+POST   /booking-groups                       all             [구현됨] [테스트 작성됨] `BKGRP-01`
+POST   /booking-groups/{id}/payments         all             [구현됨] [테스트 작성됨] `BKGRP-02`
+GET    /booking-groups/{id}/payments         all             [구현됨] [테스트 작성됨] `BKGRP-03`
+PATCH  /booking-groups/{id}                  all             [구현됨] [테스트 작성됨] `BKGRP-04`
+POST   /booking-groups/{id}/refund           OWNER, MANAGER  [구현됨] [테스트 작성됨] `BKGRP-05`
+GET    /booking-groups/{id}/refunds          all             [구현됨] [테스트 작성됨] `BKGRP-06`
+POST   /booking-groups/{id}/photos           all             [구현됨] [테스트 작성됨] `BKGRP-07`
+DELETE /booking-groups/{id}/photos/{id}      all             [구현됨] [테스트 작성됨] `BKGRP-08`
 
-POST   /consultations                        all             [구현됨] [테스트 작성됨]
-GET    /consultations                        all             [구현됨] [테스트 작성됨]
-PATCH  /consultations/{id}                   all             [구현됨] [테스트 작성됨]
-DELETE /consultations/{id}                   all             [구현됨] [테스트 작성됨]
+POST   /consultations                        all             [구현됨] [테스트 작성됨] `CONSULT-01`
+GET    /consultations                        all             [구현됨] [테스트 작성됨] `CONSULT-02`
+PATCH  /consultations/{id}                   all             [구현됨] [테스트 작성됨] `CONSULT-03`
+DELETE /consultations/{id}                   all             [구현됨] [테스트 작성됨] `CONSULT-04`
 
-GET    /dashboard                            OWNER, MANAGER  [구현됨]
-GET    /dashboard/staff                      STAFF           [구현됨]
+GET    /dashboard                            OWNER, MANAGER  [구현됨] `DASH-01`
+GET    /dashboard/staff                      STAFF           [구현됨] `DASH-02`
 ```
 
 **구현 78 / 미구현 0, 총 78개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.

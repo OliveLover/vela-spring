@@ -104,6 +104,7 @@ class ConsultationServiceTest {
     @Nested
     class CreateConsultation {
 
+        // CONSULT-01-S01
         @Test
         void 상담을_생성한다() {
             UUID customerId = UUID.randomUUID();
@@ -123,6 +124,7 @@ class ConsultationServiceTest {
             assertThat(response.note()).isEqualTo("메모");
         }
 
+        // CONSULT-01-S02
         @Test
         void 종료시간이_시작시간보다_빠르면_INVALID_INPUT() {
             UUID customerId = UUID.randomUUID();
@@ -138,6 +140,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // CONSULT-01-S03
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             CreateConsultationRequest request = new CreateConsultationRequest(
@@ -150,6 +153,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.SHOP_NOT_FOUND);
         }
 
+        // CONSULT-01-S04
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -164,6 +168,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CONSULT-01-S05
         @Test
         void 고객이_다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -179,6 +184,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CONSULT-01-S06
         @Test
         void 상담자가_다른_매장_소속이면_STAFF_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -200,6 +206,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
         }
 
+        // CONSULT-01-S07
         @Test
         void 담당자가_같은_시간에_다른_상담이_있으면_CONSULTATION_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -222,6 +229,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_TIME_CONFLICT);
         }
 
+        // CONSULT-01-S08
         @Test
         void 담당자가_같은_시간에_예약이_있으면_교차검사로_CONSULTATION_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -246,6 +254,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_TIME_CONFLICT);
         }
 
+        // CONSULT-01-S09
         @Test
         void 고객이_같은_시간에_다른_상담이_있으면_CONSULTATION_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -265,6 +274,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_TIME_CONFLICT);
         }
 
+        // CONSULT-01-S10
         @Test
         void 고객이_같은_시간에_예약이_있으면_교차검사로_CONSULTATION_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -290,6 +300,7 @@ class ConsultationServiceTest {
     @Nested
     class ListConsultations {
 
+        // CONSULT-02-S01
         @Test
         void 기간_내_상담_목록을_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -309,6 +320,7 @@ class ConsultationServiceTest {
     @Nested
     class UpdateConsultation {
 
+        // CONSULT-03-S01
         @Test
         void 상담을_수정한다() {
             UUID customerId = UUID.randomUUID();
@@ -329,6 +341,7 @@ class ConsultationServiceTest {
             assertThat(response.status()).isEqualTo("in_progress");
         }
 
+        // CONSULT-03-S02
         @Test
         void 종료시간이_시작시간보다_빠르면_INVALID_INPUT() {
             UUID customerId = UUID.randomUUID();
@@ -345,6 +358,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // CONSULT-03-S03
         @Test
         void 상담이_없으면_CONSULTATION_NOT_FOUND() {
             UUID consultationId = UUID.randomUUID();
@@ -358,6 +372,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_NOT_FOUND);
         }
 
+        // CONSULT-03-S04
         @Test
         void 다른_매장_소속이면_CONSULTATION_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -378,6 +393,7 @@ class ConsultationServiceTest {
     @Nested
     class DeleteConsultation {
 
+        // CONSULT-04-S01
         @Test
         void 상담을_삭제한다() {
             UUID customerId = UUID.randomUUID();
@@ -392,6 +408,7 @@ class ConsultationServiceTest {
             verify(consultationRepository).delete(consultation);
         }
 
+        // CONSULT-04-S02
         @Test
         void 상담에서_나온_예약이_있으면_CONSULTATION_HAS_BOOKINGS() {
             UUID customerId = UUID.randomUUID();
@@ -407,6 +424,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_HAS_BOOKINGS);
         }
 
+        // CONSULT-04-S03
         @Test
         void 상담이_없으면_CONSULTATION_NOT_FOUND() {
             UUID consultationId = UUID.randomUUID();
@@ -418,6 +436,7 @@ class ConsultationServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_NOT_FOUND);
         }
 
+        // CONSULT-04-S04
         @Test
         void 다른_매장_소속이면_CONSULTATION_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();

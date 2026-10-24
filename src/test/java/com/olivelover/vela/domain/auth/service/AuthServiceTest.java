@@ -84,6 +84,7 @@ class AuthServiceTest {
     @Nested
     class Login {
 
+        // AUTH-03-S01
         @Test
         void OWNER는_소유_매장으로_로그인한다() {
             UUID userId = UUID.randomUUID();
@@ -100,6 +101,7 @@ class AuthServiceTest {
             verify(refreshTokenRepository).save(any());
         }
 
+        // AUTH-03-S02
         @Test
         void 비밀번호가_틀리면_LOGIN_FAILED() {
             User owner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
@@ -113,6 +115,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
+        // AUTH-03-S03
         @Test
         void 이메일이_없으면_LOGIN_FAILED() {
             LoginRequest request = new LoginRequest("none@vela.test", "password1234", null);
@@ -124,6 +127,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
+        // AUTH-03-S04
         @Test
         void OWNER인데_소유_매장이_없으면_LOGIN_FAILED() {
             UUID userId = UUID.randomUUID();
@@ -139,6 +143,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
+        // AUTH-03-S05
         @Test
         void 직원은_매장코드로_찾은_매장에서의_role을_토큰에_싣는다() {
             UUID userId = UUID.randomUUID();
@@ -159,6 +164,7 @@ class AuthServiceTest {
             assertThat(response.shopId()).isEqualTo(shopId);
         }
 
+        // AUTH-03-S06
         @Test
         void 같은_유저가_여러_매장에_소속돼도_매장코드로_정확한_매장을_고른다() {
             // findByUserIdAndShopId가 유저만으로는 모호해서 매장까지 같이 좁혀야 하는 핵심 이유 —
@@ -192,6 +198,7 @@ class AuthServiceTest {
             assertThat(responseB.role()).isEqualTo(Role.MANAGER);
         }
 
+        // AUTH-03-S07
         @Test
         void 다른_매장_OWNER가_내_매장에_직원으로도_소속돼있으면_매장코드로_직원_role을_받는다() {
             // 회귀 테스트(2026-10-24) — StaffService.createStaff()는 이메일이 이미 존재하면
@@ -224,6 +231,7 @@ class AuthServiceTest {
             verify(shopRepository, never()).findByOwnerId(any());
         }
 
+        // AUTH-03-S08
         @Test
         void 직원이_매장코드_없이_로그인하면_LOGIN_FAILED() {
             User staff = userOf(UUID.randomUUID(), "staff@vela.test", Role.STAFF);
@@ -237,6 +245,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
+        // AUTH-03-S09
         @Test
         void 매장코드가_존재하지_않으면_LOGIN_FAILED() {
             User staff = userOf(UUID.randomUUID(), "staff@vela.test", Role.STAFF);
@@ -251,6 +260,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
+        // AUTH-03-S10
         @Test
         void 이_매장_소속이_아니면_LOGIN_FAILED() {
             UUID userId = UUID.randomUUID();
@@ -267,6 +277,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
         }
 
+        // AUTH-03-S11
         @Test
         void 비활성화된_직원이면_LOGIN_FAILED() {
             UUID userId = UUID.randomUUID();
@@ -290,6 +301,7 @@ class AuthServiceTest {
     @Nested
     class Reissue {
 
+        // AUTH-04-S01
         @Test
         void 직원_토큰을_재발급하면_그_매장에서의_role을_다시_조회한다() {
             UUID userId = UUID.randomUUID();
@@ -312,6 +324,7 @@ class AuthServiceTest {
             verify(refreshTokenRepository).save(any());
         }
 
+        // AUTH-04-S02
         @Test
         void OWNER는_매장조회_없이_OWNER_role을_유지한다() {
             UUID userId = UUID.randomUUID();
@@ -327,6 +340,7 @@ class AuthServiceTest {
             verify(shopUserRepository, never()).findByUserIdAndShopId(any(), any());
         }
 
+        // AUTH-04-S03
         @Test
         void 토큰이_유효하지_않으면_INVALID_TOKEN() {
             ReissueRequest request = new ReissueRequest("bad-token");
@@ -338,6 +352,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.INVALID_TOKEN);
         }
 
+        // AUTH-04-S04
         @Test
         void 저장된_토큰이_없으면_INVALID_TOKEN() {
             ReissueRequest request = new ReissueRequest("unknown-token");
@@ -350,6 +365,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.INVALID_TOKEN);
         }
 
+        // AUTH-04-S05
         @Test
         void 이미_폐기된_토큰이면_REFRESH_TOKEN_REUSED로_전체_세션을_무효화한다() {
             UUID userId = UUID.randomUUID();
@@ -368,6 +384,7 @@ class AuthServiceTest {
             verify(refreshTokenRepository).revokeAllByUserId(eq(userId), any());
         }
 
+        // AUTH-04-S06
         @Test
         void 만료된_토큰이면_EXPIRED_TOKEN() {
             User owner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
@@ -383,6 +400,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.EXPIRED_TOKEN);
         }
 
+        // AUTH-04-S07
         @Test
         void 저장된_매장정보가_없으면_INVALID_TOKEN() {
             User owner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
@@ -398,6 +416,7 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.INVALID_TOKEN);
         }
 
+        // AUTH-04-S08
         @Test
         void 매장에서의_role을_못_찾으면_INVALID_TOKEN() {
             UUID userId = UUID.randomUUID();

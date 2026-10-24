@@ -79,6 +79,7 @@ class ServiceServiceTest {
     @Nested
     class CreateService {
 
+        // SVC-02-S01
         @Test
         void 매장과_요청값으로_서비스를_생성하고_응답한다() {
             CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
@@ -94,6 +95,7 @@ class ServiceServiceTest {
             verify(serviceRepository).save(any(Service.class));
         }
 
+        // SVC-02-S02
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
@@ -107,6 +109,7 @@ class ServiceServiceTest {
             verify(serviceRepository, never()).save(any());
         }
 
+        // SVC-02-S03
         @Test
         void actor로_조회되는_ShopUser가_없어도_createdBy_null로_생성된다() {
             CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
@@ -122,6 +125,7 @@ class ServiceServiceTest {
     @Nested
     class ListServices {
 
+        // SVC-01-S01
         @Test
         void 삭제되지_않은_매장_서비스만_반환한다() {
             Service a = serviceOf(UUID.randomUUID(), shop, true, false);
@@ -138,6 +142,7 @@ class ServiceServiceTest {
     @Nested
     class UpdateService {
 
+        // SVC-03-S01
         @Test
         void 정상_수정하면_변경된_값으로_응답한다() {
             UUID serviceId = UUID.randomUUID();
@@ -154,6 +159,7 @@ class ServiceServiceTest {
             assertThat(response.isActive()).isFalse();
         }
 
+        // SVC-03-S02
         @Test
         void 존재하지_않는_서비스면_SERVICE_NOT_FOUND() {
             UUID serviceId = UUID.randomUUID();
@@ -166,6 +172,7 @@ class ServiceServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // SVC-03-S03
         @Test
         void 다른_매장_소속_서비스면_SERVICE_NOT_FOUND로_가린다() {
             // 다른 매장(otherShopId) 소속 서비스를, 지금 요청의 shopId로 수정하려는 시도 — 이
@@ -183,6 +190,7 @@ class ServiceServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // SVC-03-S04
         @Test
         void 이미_삭제된_서비스면_SERVICE_NOT_FOUND() {
             UUID serviceId = UUID.randomUUID();
@@ -200,6 +208,7 @@ class ServiceServiceTest {
     @Nested
     class DeleteService {
 
+        // SVC-04-S01
         @Test
         void 활성_상태면_삭제를_거부한다() {
             UUID serviceId = UUID.randomUUID();
@@ -214,6 +223,7 @@ class ServiceServiceTest {
             assertThat(active.isDeleted()).isFalse();
         }
 
+        // SVC-04-S02
         @Test
         void 비활성_상태면_소프트_삭제된다() {
             UUID serviceId = UUID.randomUUID();
@@ -226,6 +236,7 @@ class ServiceServiceTest {
             assertThat(inactive.isActive()).isFalse();
         }
 
+        // SVC-04-S03
         @Test
         void 다른_매장_소속이면_SERVICE_NOT_FOUND로_가린다() {
             Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop-2").build();

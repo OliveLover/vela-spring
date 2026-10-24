@@ -250,6 +250,7 @@ class BookingServiceTest {
     @Nested
     class CreateBooking {
 
+        // BKG-04-S01
         @Test
         void 예약을_생성한다() {
             UUID customerId = UUID.randomUUID();
@@ -269,6 +270,7 @@ class BookingServiceTest {
             assertThat(response.serviceName()).isEqualTo("커트");
         }
 
+        // BKG-04-S02
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             CreateBookingRequest request = new CreateBookingRequest(
@@ -281,6 +283,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.SHOP_NOT_FOUND);
         }
 
+        // BKG-04-S03
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -295,6 +298,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // BKG-04-S04
         @Test
         void 고객이_다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -310,6 +314,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // BKG-04-S05
         @Test
         void 상담이_다른_매장_소속이면_CONSULTATION_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -332,6 +337,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.CONSULTATION_NOT_FOUND);
         }
 
+        // BKG-04-S06
         @Test
         void 서비스가_없으면_SERVICE_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -349,6 +355,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // BKG-04-S07
         @Test
         void 서비스가_다른_매장_소속이면_SERVICE_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -368,6 +375,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // BKG-04-S08
         @Test
         void 담당자가_다른_매장_소속이면_STAFF_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -390,6 +398,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
         }
 
+        // BKG-04-S09
         @Test
         void 담당자_시간이_겹치면_BOOKING_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -414,6 +423,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_TIME_CONFLICT);
         }
 
+        // BKG-04-S10
         @Test
         void 고객_시간이_겹치면_BOOKING_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -435,6 +445,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_TIME_CONFLICT);
         }
 
+        // BKG-04-S11
         @Test
         void 상담과_시간이_겹치면_BOOKING_TIME_CONFLICT() {
             UUID customerId = UUID.randomUUID();
@@ -463,6 +474,7 @@ class BookingServiceTest {
     @Nested
     class ListBookings {
 
+        // BKG-01-S01
         @Test
         void 기간_내_예약_목록을_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -477,6 +489,7 @@ class BookingServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // BKG-01-S02
         @Test
         void 예약이_없으면_빈_목록을_반환한다() {
             when(bookingRepository.findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(eq(shopId), any(), any()))
@@ -491,6 +504,7 @@ class BookingServiceTest {
     @Nested
     class ListAllForShop {
 
+        // BKG-02-S01
         @Test
         void 매장_전체_예약을_최근순으로_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -504,6 +518,7 @@ class BookingServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // BKG-02-S02
         @Test
         void 예약이_없으면_빈_목록을_반환한다() {
             when(bookingRepository.findByShopIdOrderByStartsAtDesc(shopId)).thenReturn(List.of());
@@ -517,6 +532,7 @@ class BookingServiceTest {
     @Nested
     class ListPaymentHistoryForShop {
 
+        // BKG-03-S01
         @Test
         void 그룹_없는_예약은_개별_행으로_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -534,6 +550,7 @@ class BookingServiceTest {
             assertThat(result.get(0).isGroupRow()).isFalse();
         }
 
+        // BKG-03-S02
         @Test
         void 그룹에_예약이_2개_이상이면_한_줄로_합쳐서_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -556,6 +573,7 @@ class BookingServiceTest {
             assertThat(result.get(0).groupBookingIds()).hasSize(2);
         }
 
+        // BKG-03-S03
         @Test
         void 그룹에_예약이_1개뿐이면_개별_행으로_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -574,6 +592,7 @@ class BookingServiceTest {
             assertThat(result.get(0).isGroupRow()).isFalse();
         }
 
+        // BKG-03-S04
         @Test
         void 결제확인된_예약이_없으면_빈_목록을_반환한다() {
             when(bookingRepository.findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId))
@@ -588,6 +607,7 @@ class BookingServiceTest {
     @Nested
     class ListBookingsByCustomer {
 
+        // CUST-09-S01
         @Test
         void 예약이_없으면_빈_목록을_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -600,6 +620,7 @@ class BookingServiceTest {
             assertThat(result).isEmpty();
         }
 
+        // CUST-09-S02
         @Test
         void 그룹_없는_예약은_사진_없이_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -617,6 +638,7 @@ class BookingServiceTest {
             assertThat(result.get(0).afterPhotos()).isEmpty();
         }
 
+        // CUST-09-S03
         @Test
         void 그룹에_속한_예약은_전후_사진을_타입별로_나눠_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -640,6 +662,7 @@ class BookingServiceTest {
             assertThat(result.get(0).beforePhotos().get(0).url()).isEqualTo("https://example.com/presigned");
         }
 
+        // CUST-09-S04
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -651,6 +674,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CUST-09-S05
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -667,6 +691,7 @@ class BookingServiceTest {
     @Nested
     class ListPaymentHistoryForCustomer {
 
+        // CUST-10-S01
         @Test
         void 결제확인된_예약들을_최근순으로_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -689,6 +714,7 @@ class BookingServiceTest {
             assertThat(result.get(1).bookingId()).isEqualTo(older.getId());
         }
 
+        // CUST-10-S02
         @Test
         void 결제확인된_예약이_없으면_빈_목록을_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -702,6 +728,7 @@ class BookingServiceTest {
             assertThat(result).isEmpty();
         }
 
+        // CUST-10-S03
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -713,6 +740,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CUST-10-S04
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -729,6 +757,7 @@ class BookingServiceTest {
     @Nested
     class UpdateBooking {
 
+        // BKG-05-S01
         @Test
         void 예약을_수정한다() {
             UUID bookingId = UUID.randomUUID();
@@ -749,6 +778,7 @@ class BookingServiceTest {
             assertThat(response.totalAmount()).isEqualTo(30000);
         }
 
+        // BKG-05-S02
         @Test
         void 이미_환불된_예약이면_BOOKING_ALREADY_REFUNDED() {
             UUID bookingId = UUID.randomUUID();
@@ -765,6 +795,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_ALREADY_REFUNDED);
         }
 
+        // BKG-05-S03
         @Test
         void 예약이_없으면_BOOKING_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -778,6 +809,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKG-05-S04
         @Test
         void 다른_매장_소속이면_BOOKING_NOT_FOUND로_가린다() {
             UUID bookingId = UUID.randomUUID();
@@ -793,6 +825,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKG-05-S05
         @Test
         void 서비스가_없으면_SERVICE_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -812,6 +845,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // BKG-05-S06
         @Test
         void 담당자_시간이_겹치면_BOOKING_TIME_CONFLICT() {
             UUID bookingId = UUID.randomUUID();
@@ -838,6 +872,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_TIME_CONFLICT);
         }
 
+        // BKG-05-S07
         @Test
         void 고객_시간이_겹치면_BOOKING_TIME_CONFLICT() {
             UUID bookingId = UUID.randomUUID();
@@ -861,6 +896,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_TIME_CONFLICT);
         }
 
+        // BKG-05-S08
         @Test
         void 상담과_시간이_겹치면_BOOKING_TIME_CONFLICT() {
             UUID bookingId = UUID.randomUUID();
@@ -891,6 +927,7 @@ class BookingServiceTest {
     @Nested
     class DeleteBooking {
 
+        // BKG-06-S01
         @Test
         void 예약을_삭제한다() {
             UUID bookingId = UUID.randomUUID();
@@ -903,6 +940,7 @@ class BookingServiceTest {
             verify(bookingRepository).delete(booking);
         }
 
+        // BKG-06-S02
         @Test
         void 결제_확인된_예약이면_BOOKING_PAYMENT_CONFIRMED() {
             UUID bookingId = UUID.randomUUID();
@@ -917,6 +955,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_PAYMENT_CONFIRMED);
         }
 
+        // BKG-06-S03
         @Test
         void 예약이_없으면_BOOKING_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -928,6 +967,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKG-06-S04
         @Test
         void 그룹의_마지막_예약이면_그룹도_같이_삭제된다() {
             UUID bookingId = UUID.randomUUID();
@@ -942,6 +982,7 @@ class BookingServiceTest {
             verify(bookingGroupRepository).delete(group);
         }
 
+        // BKG-06-S05
         @Test
         void 그룹에_다른_예약이_남아있으면_그룹은_유지된다() {
             UUID bookingId = UUID.randomUUID();
@@ -960,6 +1001,7 @@ class BookingServiceTest {
     @Nested
     class ProcessPayment {
 
+        // BKG-07-S01
         @Test
         void 결제를_등록하고_완납_처리한다() {
             UUID bookingId = UUID.randomUUID();
@@ -980,6 +1022,7 @@ class BookingServiceTest {
             assertThat(booking.getReceiptNumber()).isNotNull();
         }
 
+        // BKG-07-S02
         @Test
         void 이미_환불된_예약이면_BOOKING_ALREADY_REFUNDED() {
             UUID bookingId = UUID.randomUUID();
@@ -996,6 +1039,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_ALREADY_REFUNDED);
         }
 
+        // BKG-07-S03
         @Test
         void 예약이_없으면_BOOKING_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -1009,6 +1053,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKG-07-S04
         @Test
         void 저장된_결제_내역_수정이_반영된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1033,6 +1078,7 @@ class BookingServiceTest {
             assertThat(response.paidAmount()).isEqualTo(15000);
         }
 
+        // BKG-07-S05
         @Test
         void 저장된_결제_내역_삭제가_반영된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1055,6 +1101,7 @@ class BookingServiceTest {
             assertThat(response.paidAmount()).isEqualTo(0);
         }
 
+        // BKG-07-S06
         @Test
         void 수정할_결제_내역이_없으면_PAYMENT_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -1075,6 +1122,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.PAYMENT_NOT_FOUND);
         }
 
+        // BKG-07-S07
         @Test
         void 결제_삭제로_전체_리셋하면_미확정_상태로_돌아간다() {
             UUID bookingId = UUID.randomUUID();
@@ -1094,6 +1142,7 @@ class BookingServiceTest {
             assertThat(booking.getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
         }
 
+        // BKG-07-S08
         @Test
         void 선결제_잔액_사용이_반영된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1113,6 +1162,7 @@ class BookingServiceTest {
             assertThat(customer.getCreditAmount()).isEqualTo(0);
         }
 
+        // BKG-07-S09
         @Test
         void 초과결제분이_선결제_잔액으로_적립된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1132,6 +1182,7 @@ class BookingServiceTest {
             assertThat(customer.getCreditAmount()).isEqualTo(5000);
         }
 
+        // BKG-07-S10
         @Test
         void 회원권_차감이_반영된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1154,6 +1205,7 @@ class BookingServiceTest {
             assertThat(membership.getRemainingAmount()).isEqualTo(5000);
         }
 
+        // BKG-07-S11
         @Test
         void 회원권이_만료됐으면_MEMBERSHIP_EXPIRED() {
             UUID bookingId = UUID.randomUUID();
@@ -1176,6 +1228,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.MEMBERSHIP_EXPIRED);
         }
 
+        // BKG-07-S12
         @Test
         void 구독_차감이_반영된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1203,6 +1256,7 @@ class BookingServiceTest {
     @Nested
     class ListPayments {
 
+        // BKG-08-S01
         @Test
         void 결제_내역을_반환한다() {
             UUID bookingId = UUID.randomUUID();
@@ -1217,6 +1271,7 @@ class BookingServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // BKG-08-S02
         @Test
         void 예약이_없으면_BOOKING_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -1232,6 +1287,7 @@ class BookingServiceTest {
     @Nested
     class RefundBooking {
 
+        // BKG-09-S01
         @Test
         void 환불을_처리한다() {
             UUID bookingId = UUID.randomUUID();
@@ -1253,6 +1309,7 @@ class BookingServiceTest {
             verify(bookingRefundRepository).save(any());
         }
 
+        // BKG-09-S02
         @Test
         void 그룹에_예약이_2개_이상이면_BOOKING_GROUP_REFUND_NOT_SUPPORTED() {
             UUID bookingId = UUID.randomUUID();
@@ -1271,6 +1328,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_GROUP_REFUND_NOT_SUPPORTED);
         }
 
+        // BKG-09-S03
         @Test
         void 이미_환불된_예약이면_BOOKING_ALREADY_REFUNDED() {
             UUID bookingId = UUID.randomUUID();
@@ -1288,6 +1346,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_ALREADY_REFUNDED);
         }
 
+        // BKG-09-S04
         @Test
         void 결제_확인_전이면_BOOKING_NOT_REFUNDABLE() {
             UUID bookingId = UUID.randomUUID();
@@ -1304,6 +1363,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_REFUNDABLE);
         }
 
+        // BKG-09-S05
         @Test
         void 환불_금액이_받은_금액을_넘으면_BOOKING_REFUND_EXCEEDS_PAID() {
             UUID bookingId = UUID.randomUUID();
@@ -1323,6 +1383,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_REFUND_EXCEEDS_PAID);
         }
 
+        // BKG-09-S06
         @Test
         void 선결제_환불이_크레딧에_반영된다() {
             UUID bookingId = UUID.randomUUID();
@@ -1347,6 +1408,7 @@ class BookingServiceTest {
     @Nested
     class ListRefunds {
 
+        // BKG-10-S01
         @Test
         void 환불_내역을_반환한다() {
             UUID bookingId = UUID.randomUUID();
@@ -1361,6 +1423,7 @@ class BookingServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // BKG-10-S02
         @Test
         void 예약이_없으면_BOOKING_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
@@ -1376,6 +1439,7 @@ class BookingServiceTest {
     @Nested
     class CreateBookingGroup {
 
+        // BKGRP-01-S01
         @Test
         void 그룹_예약을_생성한다() {
             UUID customerId = UUID.randomUUID();
@@ -1398,6 +1462,7 @@ class BookingServiceTest {
             assertThat(response.bookings()).hasSize(2);
         }
 
+        // BKGRP-01-S02
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -1413,6 +1478,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // BKGRP-01-S03
         @Test
         void 고객이_다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -1433,6 +1499,7 @@ class BookingServiceTest {
     @Nested
     class ProcessGroupPayment {
 
+        // BKGRP-02-S01
         @Test
         void 그룹_결제를_카드_한_줄로_처리한다() {
             UUID groupId = UUID.randomUUID();
@@ -1475,6 +1542,7 @@ class BookingServiceTest {
             assertThat(group.getReceiptNumber()).isNotNull();
         }
 
+        // BKGRP-02-S02
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -1490,6 +1558,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKGRP-02-S03
         @Test
         void 다른_매장_소속이면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -1507,6 +1576,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKGRP-02-S04
         @Test
         void 그룹에_속하지_않은_예약이면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -1527,6 +1597,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKGRP-02-S05
         @Test
         void 전체_삭제하면_미확정_상태로_돌아간다() {
             UUID groupId = UUID.randomUUID();
@@ -1566,6 +1637,7 @@ class BookingServiceTest {
     @Nested
     class ListGroupPayments {
 
+        // BKGRP-03-S01
         @Test
         void 그룹_결제_내역을_반환한다() {
             UUID groupId = UUID.randomUUID();
@@ -1580,6 +1652,7 @@ class BookingServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // BKGRP-03-S02
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -1595,6 +1668,7 @@ class BookingServiceTest {
     @Nested
     class UpdateGroupNote {
 
+        // BKGRP-04-S01
         @Test
         void 메모를_수정한다() {
             UUID groupId = UUID.randomUUID();
@@ -1607,6 +1681,7 @@ class BookingServiceTest {
             assertThat(response.note()).isEqualTo("새 메모");
         }
 
+        // BKGRP-04-S02
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -1618,6 +1693,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKGRP-04-S03
         @Test
         void 다른_매장_소속이면_BOOKING_NOT_FOUND로_가린다() {
             UUID groupId = UUID.randomUUID();
@@ -1635,6 +1711,7 @@ class BookingServiceTest {
     @Nested
     class RefundBookingGroup {
 
+        // BKGRP-05-S01
         @Test
         void 그룹_전체를_환불한다() {
             UUID groupId = UUID.randomUUID();
@@ -1660,6 +1737,7 @@ class BookingServiceTest {
             verify(bookingGroupRefundRepository).save(any());
         }
 
+        // BKGRP-05-S02
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -1671,6 +1749,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKGRP-05-S03
         @Test
         void 이미_환불된_예약이_있으면_BOOKING_ALREADY_REFUNDED() {
             UUID groupId = UUID.randomUUID();
@@ -1688,6 +1767,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_ALREADY_REFUNDED);
         }
 
+        // BKGRP-05-S04
         @Test
         void 결제_확인_전_예약이_있으면_BOOKING_NOT_REFUNDABLE() {
             UUID groupId = UUID.randomUUID();
@@ -1703,6 +1783,7 @@ class BookingServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_REFUNDABLE);
         }
 
+        // BKGRP-05-S05
         @Test
         void 환불_금액이_받은_금액을_넘으면_BOOKING_REFUND_EXCEEDS_PAID() {
             UUID groupId = UUID.randomUUID();
@@ -1726,6 +1807,7 @@ class BookingServiceTest {
     @Nested
     class ListGroupRefunds {
 
+        // BKGRP-06-S01
         @Test
         void 그룹_환불_내역을_반환한다() {
             UUID groupId = UUID.randomUUID();
@@ -1740,6 +1822,7 @@ class BookingServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // BKGRP-06-S02
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();

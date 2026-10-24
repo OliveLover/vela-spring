@@ -70,6 +70,7 @@ class SubscriptionPlanControllerTest {
         );
     }
 
+    // SUB-01-C01
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER만_허용한다(Role role) throws Exception {
@@ -83,6 +84,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(jsonPath("$.data.name").value("포인트구독"));
     }
 
+    // SUB-01-C02
     @Test
     void 생성은_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/subscription-plans")
@@ -92,6 +94,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SUB-01-C03
     @Test
     void 생성시_항목이_비어있으면_400() throws Exception {
         CreateSubscriptionPlanRequest request = new CreateSubscriptionPlanRequest("포인트구독", 30000, 1, List.of());
@@ -104,6 +107,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // SUB-02-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -114,6 +118,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // SUB-03-C01
     @Test
     void 수정은_STAFF를_거부한다() throws Exception {
         UpdateSubscriptionPlanRequest request = new UpdateSubscriptionPlanRequest(
@@ -126,6 +131,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SUB-03-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -140,6 +146,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(status().isOk());
     }
 
+    // SUB-04-C01
     @Test
     void 삭제는_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/v1/subscription-plans/" + UUID.randomUUID())
@@ -147,6 +154,7 @@ class SubscriptionPlanControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SUB-04-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 삭제는_OWNER_MANAGER를_허용한다(Role role) throws Exception {

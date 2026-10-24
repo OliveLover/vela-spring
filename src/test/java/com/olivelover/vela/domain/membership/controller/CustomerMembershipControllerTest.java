@@ -66,6 +66,7 @@ class CustomerMembershipControllerTest {
         );
     }
 
+    // MBR-05-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 매장_전체_조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -76,6 +77,7 @@ class CustomerMembershipControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // MBR-06-C01
     @Test
     void 조정은_STAFF를_거부한다() throws Exception {
         UpdateCustomerMembershipRequest request = new UpdateCustomerMembershipRequest(OffsetDateTime.now(), 50000);
@@ -87,6 +89,7 @@ class CustomerMembershipControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // MBR-06-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 조정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {

@@ -74,6 +74,7 @@ class BookingPhotoServiceTest {
     @Nested
     class UploadPhoto {
 
+        // BKGRP-07-S01
         @Test
         void 사진을_업로드한다() throws Exception {
             UUID groupId = UUID.randomUUID();
@@ -88,6 +89,7 @@ class BookingPhotoServiceTest {
             assertThat(response.url()).isEqualTo("https://example.com/presigned");
         }
 
+        // BKGRP-07-S02
         @Test
         void 잘못된_파일_형식이면_INVALID_INPUT() {
             UUID groupId = UUID.randomUUID();
@@ -101,6 +103,7 @@ class BookingPhotoServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // BKGRP-07-S03
         @Test
         void 잘못된_type_값이면_INVALID_INPUT() {
             UUID groupId = UUID.randomUUID();
@@ -114,6 +117,7 @@ class BookingPhotoServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // BKGRP-07-S04
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -126,6 +130,7 @@ class BookingPhotoServiceTest {
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
         }
 
+        // BKGRP-07-S05
         @Test
         void 다른_매장_소속이면_BOOKING_NOT_FOUND로_가린다() {
             UUID groupId = UUID.randomUUID();
@@ -143,6 +148,7 @@ class BookingPhotoServiceTest {
     @Nested
     class DeletePhoto {
 
+        // BKGRP-08-S01
         @Test
         void 사진을_삭제한다() {
             UUID groupId = UUID.randomUUID();
@@ -157,6 +163,7 @@ class BookingPhotoServiceTest {
             org.mockito.Mockito.verify(bookingPhotoRepository).delete(photo);
         }
 
+        // BKGRP-08-S02
         @Test
         void 사진이_없으면_PHOTO_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();
@@ -171,6 +178,7 @@ class BookingPhotoServiceTest {
                     .isEqualTo(ErrorCode.PHOTO_NOT_FOUND);
         }
 
+        // BKGRP-08-S03
         @Test
         void 그룹이_없으면_BOOKING_NOT_FOUND() {
             UUID groupId = UUID.randomUUID();

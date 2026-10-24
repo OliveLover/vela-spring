@@ -67,6 +67,7 @@ class ServiceControllerTest {
         return new ServiceResponse(UUID.randomUUID(), "커트", 20000, 30, true, OffsetDateTime.now(), "사장", "사장");
     }
 
+    // SVC-02-C01
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER만_허용한다(Role role) throws Exception {
@@ -82,6 +83,7 @@ class ServiceControllerTest {
                 .andExpect(jsonPath("$.data.name").value("커트"));
     }
 
+    // SVC-02-C02
     @Test
     void 생성은_STAFF를_거부한다() throws Exception {
         CreateServiceRequest request = new CreateServiceRequest("커트", 20000, 30);
@@ -94,6 +96,7 @@ class ServiceControllerTest {
                 .andExpect(jsonPath("$.error.code").value("ACCESS_DENIED"));
     }
 
+    // SVC-02-C03
     @Test
     void 생성시_이름이_비어있으면_400() throws Exception {
         CreateServiceRequest request = new CreateServiceRequest(" ", 20000, 30);
@@ -106,6 +109,7 @@ class ServiceControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // SVC-01-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -116,6 +120,7 @@ class ServiceControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // SVC-03-C01
     @Test
     void 수정은_STAFF를_거부한다() throws Exception {
         UpdateServiceRequest request = new UpdateServiceRequest("염색", 50000, 90, true);
@@ -127,6 +132,7 @@ class ServiceControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SVC-03-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -140,6 +146,7 @@ class ServiceControllerTest {
                 .andExpect(status().isOk());
     }
 
+    // SVC-04-C01
     @Test
     void 삭제는_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/v1/services/" + UUID.randomUUID())
@@ -147,6 +154,7 @@ class ServiceControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SVC-04-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 삭제는_OWNER_MANAGER를_허용한다(Role role) throws Exception {

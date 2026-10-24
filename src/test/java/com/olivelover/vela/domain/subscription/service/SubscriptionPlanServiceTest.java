@@ -108,6 +108,7 @@ class SubscriptionPlanServiceTest {
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
         }
 
+        // SUB-01-S01
         @Test
         void 금액형_항목을_포함해_정상_생성한다() {
             when(subscriptionPlanItemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -121,6 +122,7 @@ class SubscriptionPlanServiceTest {
             verify(subscriptionPlanRepository).save(any(SubscriptionPlan.class));
         }
 
+        // SUB-01-S02
         @Test
         void 횟수형_항목을_포함해_정상_생성한다() {
             UUID serviceId = UUID.randomUUID();
@@ -134,6 +136,7 @@ class SubscriptionPlanServiceTest {
             assertThat(response.items()).hasSize(1);
         }
 
+        // SUB-01-S03
         @Test
         void 금액형_항목에_서비스를_지정하면_INVALID_INPUT() {
             SubscriptionPlanItemRequest invalid = new SubscriptionPlanItemRequest(
@@ -146,6 +149,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S04
         @Test
         void 금액형_항목에_이름이_없으면_INVALID_INPUT() {
             CreateSubscriptionPlanRequest request = new CreateSubscriptionPlanRequest(
@@ -157,6 +161,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S05
         @Test
         void 금액형_항목에_주기당_금액이_없으면_INVALID_INPUT() {
             // amountPerCycle=0은 @Min 유효성 레벨에서 걸러지므로, 서비스 레이어 검증(null 체크)만
@@ -171,6 +176,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S06
         @Test
         void 금액형_항목에_주기당_횟수를_넣으면_INVALID_INPUT() {
             SubscriptionPlanItemRequest invalid = new SubscriptionPlanItemRequest(
@@ -183,6 +189,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S07
         @Test
         void 이월_허용인데_한도가_없으면_INVALID_INPUT() {
             CreateSubscriptionPlanRequest request = new CreateSubscriptionPlanRequest(
@@ -194,6 +201,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S08
         @Test
         void 이월_비허용인데_한도를_넣으면_INVALID_INPUT() {
             CreateSubscriptionPlanRequest request = new CreateSubscriptionPlanRequest(
@@ -205,6 +213,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S09
         @Test
         void 횟수형_항목에_서비스가_없으면_INVALID_INPUT() {
             SubscriptionPlanItemRequest invalid = new SubscriptionPlanItemRequest(
@@ -217,6 +226,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S10
         @Test
         void 횟수형_항목에_이름을_넣으면_INVALID_INPUT() {
             UUID serviceId = UUID.randomUUID();
@@ -230,6 +240,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S11
         @Test
         void 횟수형_항목에_주기당_금액을_넣으면_INVALID_INPUT() {
             UUID serviceId = UUID.randomUUID();
@@ -243,6 +254,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S12
         @Test
         void 횟수형_항목에_이월을_설정하면_INVALID_INPUT() {
             UUID serviceId = UUID.randomUUID();
@@ -256,6 +268,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // SUB-01-S13
         @Test
         void 횟수형_서비스가_다른_매장_소속이면_SERVICE_NOT_FOUND() {
             UUID serviceId = UUID.randomUUID();
@@ -271,6 +284,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // SUB-01-S14
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             when(shopRepository.findById(shopId)).thenReturn(Optional.empty());
@@ -287,6 +301,7 @@ class SubscriptionPlanServiceTest {
     @Nested
     class ListPlans {
 
+        // SUB-02-S01
         @Test
         void 삭제되지_않은_매장_상품을_항목과_함께_반환한다() {
             SubscriptionPlan plan = planOf(UUID.randomUUID(), shop, true, false);
@@ -303,6 +318,7 @@ class SubscriptionPlanServiceTest {
     @Nested
     class UpdatePlan {
 
+        // SUB-03-S01
         @Test
         void 정상_수정하면_기존_항목을_지우고_새로_만든다() {
             UUID planId = UUID.randomUUID();
@@ -322,6 +338,7 @@ class SubscriptionPlanServiceTest {
             verify(subscriptionPlanItemRepository).deleteBySubscriptionPlanId(planId);
         }
 
+        // SUB-03-S02
         @Test
         void 상품이_없으면_SUBSCRIPTION_PLAN_NOT_FOUND() {
             UUID planId = UUID.randomUUID();
@@ -335,6 +352,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
         }
 
+        // SUB-03-S03
         @Test
         void 다른_매장_소속이면_SUBSCRIPTION_PLAN_NOT_FOUND로_가린다() {
             Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop-2").build();
@@ -351,6 +369,7 @@ class SubscriptionPlanServiceTest {
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
         }
 
+        // SUB-03-S04
         @Test
         void 이미_삭제된_상품이면_SUBSCRIPTION_PLAN_NOT_FOUND() {
             UUID planId = UUID.randomUUID();
@@ -369,6 +388,7 @@ class SubscriptionPlanServiceTest {
     @Nested
     class DeletePlan {
 
+        // SUB-04-S01
         @Test
         void 활성_상태면_삭제를_거부한다() {
             UUID planId = UUID.randomUUID();
@@ -383,6 +403,7 @@ class SubscriptionPlanServiceTest {
             assertThat(active.isDeleted()).isFalse();
         }
 
+        // SUB-04-S02
         @Test
         void 비활성_상태면_소프트_삭제된다() {
             UUID planId = UUID.randomUUID();
@@ -395,6 +416,7 @@ class SubscriptionPlanServiceTest {
             assertThat(inactive.isActive()).isFalse();
         }
 
+        // SUB-04-S03
         @Test
         void 다른_매장_소속이면_SUBSCRIPTION_PLAN_NOT_FOUND로_가린다() {
             Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop-3").build();

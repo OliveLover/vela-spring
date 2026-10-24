@@ -78,6 +78,7 @@ class StaffServiceTest {
     @Nested
     class CreateStaff {
 
+        // STAFF-01-S01
         @Test
         void 신규_이메일이면_유저를_새로_만들어_직원으로_등록한다() {
             CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.STAFF);
@@ -92,6 +93,7 @@ class StaffServiceTest {
             verify(shopUserRepository).save(any());
         }
 
+        // STAFF-01-S02
         @Test
         void 기존_유저이고_이_매장에_없으면_계정을_재사용한다() {
             UUID existingUserId = UUID.randomUUID();
@@ -108,6 +110,7 @@ class StaffServiceTest {
             verify(shopUserRepository).save(any());
         }
 
+        // STAFF-01-S03
         @Test
         void 기존_유저가_이미_이_매장_소속이면_EMAIL_DUPLICATED() {
             UUID existingUserId = UUID.randomUUID();
@@ -123,6 +126,7 @@ class StaffServiceTest {
                     .isEqualTo(ErrorCode.EMAIL_DUPLICATED);
         }
 
+        // STAFF-01-S04
         @Test
         void OWNER_role로_생성하면_INVALID_INPUT() {
             CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.OWNER);
@@ -133,6 +137,7 @@ class StaffServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // STAFF-01-S05
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.STAFF);
@@ -148,6 +153,7 @@ class StaffServiceTest {
     @Nested
     class ListStaff {
 
+        // STAFF-02-S01
         @Test
         void OWNER를_제외한_직원_목록을_반환한다() {
             User ownerUser = userOf(UUID.randomUUID(), "owner@vela.test");
@@ -166,6 +172,7 @@ class StaffServiceTest {
     @Nested
     class ListBookableStaff {
 
+        // STAFF-03-S01
         @Test
         void OWNER를_포함한_전체_목록을_반환한다() {
             User ownerUser = userOf(UUID.randomUUID(), "owner@vela.test");
@@ -183,6 +190,7 @@ class StaffServiceTest {
     @Nested
     class UpdateStaff {
 
+        // STAFF-04-S01
         @Test
         void 직원_정보를_수정한다() {
             UUID shopUserId = UUID.randomUUID();
@@ -197,6 +205,7 @@ class StaffServiceTest {
             assertThat(response.role()).isEqualTo(Role.MANAGER);
         }
 
+        // STAFF-04-S02
         @Test
         void 비활성에서_활성으로_전환한다() {
             UUID shopUserId = UUID.randomUUID();
@@ -211,6 +220,7 @@ class StaffServiceTest {
             assertThat(response.isActive()).isTrue();
         }
 
+        // STAFF-04-S03
         @Test
         void 활성에서_비활성으로_전환한다() {
             UUID shopUserId = UUID.randomUUID();
@@ -224,6 +234,7 @@ class StaffServiceTest {
             assertThat(response.isActive()).isFalse();
         }
 
+        // STAFF-04-S04
         @Test
         void OWNER_role로_변경하면_INVALID_INPUT() {
             UUID shopUserId = UUID.randomUUID();
@@ -235,6 +246,7 @@ class StaffServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // STAFF-04-S05
         @Test
         void 직원이_없으면_STAFF_NOT_FOUND() {
             UUID shopUserId = UUID.randomUUID();
@@ -247,6 +259,7 @@ class StaffServiceTest {
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
         }
 
+        // STAFF-04-S06
         @Test
         void 다른_매장_소속이면_STAFF_NOT_FOUND로_가린다() {
             UUID shopUserId = UUID.randomUUID();
@@ -265,6 +278,7 @@ class StaffServiceTest {
     @Nested
     class DeleteStaff {
 
+        // STAFF-05-S01
         @Test
         void 비활성_직원을_삭제한다() {
             UUID shopUserId = UUID.randomUUID();
@@ -278,6 +292,7 @@ class StaffServiceTest {
             assertThat(shopUser.isDeleted()).isTrue();
         }
 
+        // STAFF-05-S02
         @Test
         void 활성_직원이면_STAFF_STILL_ACTIVE() {
             UUID shopUserId = UUID.randomUUID();
@@ -291,6 +306,7 @@ class StaffServiceTest {
                     .isEqualTo(ErrorCode.STAFF_STILL_ACTIVE);
         }
 
+        // STAFF-05-S03
         @Test
         void 직원이_없으면_STAFF_NOT_FOUND() {
             UUID shopUserId = UUID.randomUUID();
@@ -302,6 +318,7 @@ class StaffServiceTest {
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
         }
 
+        // STAFF-05-S04
         @Test
         void 다른_매장_소속이면_STAFF_NOT_FOUND로_가린다() {
             UUID shopUserId = UUID.randomUUID();

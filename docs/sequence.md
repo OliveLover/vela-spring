@@ -12,11 +12,16 @@
 실제 코드와 한 번 대조해보는 걸 추천), 각 흐름을 검증하는 테스트는 `docs/test-scenarios.md`를
 참고하세요.
 
+각 헤더 끝의 \`AUTH-03\` 같은 코드는 **식별 ID**입니다(2026-10-24 도입) — `docs/api-spec.md`
+12장의 같은 엔드포인트 줄, `docs/test-scenarios.md`의 같은 코드가 붙은 섹션, 그리고 실제 테스트
+코드의 `{ID}-S##`/`{ID}-C##` 주석과 전부 연결됩니다. 자세한 규칙은 `docs/api-spec.md` 맨 위
+설명 참고.
+
 ---
 
 ## 1. Auth
 
-### `POST /auth/signup`
+### `POST /auth/signup` `AUTH-01`
 
 ```mermaid
 sequenceDiagram
@@ -57,7 +62,7 @@ sequenceDiagram
 같이 만들어짐. `ShopUser`를 OWNER도 만들어두는 이유는 "직원 관리 목록"에선 role=OWNER를 필터링해서
 숨기면서도, 예약 담당자 선택 드롭다운(`/staff/bookable`)에는 사장님도 뜨게 하기 위함.
 
-### `GET /auth/check-email`
+### `GET /auth/check-email` `AUTH-02`
 
 ```mermaid
 sequenceDiagram
@@ -74,7 +79,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /auth/login`
+### `POST /auth/login` `AUTH-03`
 
 ```mermaid
 sequenceDiagram
@@ -155,7 +160,7 @@ sequenceDiagram
 없음/소속 아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은 맞고
 비밀번호만 틀렸다" 같은 걸 못 알아내게 하기 위함.
 
-### `POST /auth/reissue`
+### `POST /auth/reissue` `AUTH-04`
 
 ```mermaid
 sequenceDiagram
@@ -224,7 +229,7 @@ sequenceDiagram
 예외 처리돼 있음. 매장은 로그인 시점에 토큰에 저장해둔 걸 그대로 쓰고(재추측 안 함), role만
 `ShopUser`에서 매번 다시 조회함(그 사이 승급/강등됐을 수 있어서).
 
-### `POST /auth/logout`
+### `POST /auth/logout` `AUTH-05`
 
 ```mermaid
 sequenceDiagram
@@ -258,7 +263,7 @@ sequenceDiagram
 
 ## 1-1. User (내 정보)
 
-### `GET /users/me`
+### `GET /users/me` `USER-01`
 
 ```mermaid
 sequenceDiagram
@@ -279,7 +284,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /users/me`
+### `PATCH /users/me` `USER-02`
 
 ```mermaid
 sequenceDiagram
@@ -296,7 +301,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /users/me/password`
+### `PATCH /users/me/password` `USER-03`
 
 ```mermaid
 sequenceDiagram
@@ -322,7 +327,7 @@ sequenceDiagram
     end
 ```
 
-### `GET /users/me/avatar-presets`
+### `GET /users/me/avatar-presets` `USER-04`
 
 ```mermaid
 sequenceDiagram
@@ -344,7 +349,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /users/me/avatar` & `POST /users/me/avatar`
+### `PATCH /users/me/avatar` & `POST /users/me/avatar` `USER-05` `USER-06`
 
 ```mermaid
 sequenceDiagram
@@ -398,7 +403,7 @@ sequenceDiagram
 
 ## 2. Shop (매장 설정)
 
-### `GET /shop/settings`
+### `GET /shop/settings` `SHOP-01`
 
 ```mermaid
 sequenceDiagram
@@ -417,7 +422,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /shop/settings` (OWNER) / `PATCH /shop/settings/business` (OWNER)
+### `PATCH /shop/settings` (OWNER) / `PATCH /shop/settings/business` (OWNER) `SHOP-02` `SHOP-03`
 
 ```mermaid
 sequenceDiagram
@@ -441,7 +446,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /shop/settings/business-document` (OWNER, multipart) / `DELETE /shop/settings/business-document` (OWNER)
+### `POST /shop/settings/business-document` (OWNER, multipart) / `DELETE /shop/settings/business-document` (OWNER) `SHOP-04` `SHOP-05`
 
 ```mermaid
 sequenceDiagram
@@ -481,7 +486,7 @@ sequenceDiagram
 
 ## 3. Service
 
-### `POST /services` (OWNER, MANAGER)
+### `POST /services` (OWNER, MANAGER) `SVC-02`
 
 ```mermaid
 sequenceDiagram
@@ -503,7 +508,7 @@ sequenceDiagram
     Ctrl-->>C: 201
 ```
 
-### `GET /services` (all)
+### `GET /services` (all) `SVC-01`
 
 ```mermaid
 sequenceDiagram
@@ -519,7 +524,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /services/{id}` (OWNER, MANAGER)
+### `PATCH /services/{id}` (OWNER, MANAGER) `SVC-03`
 
 ```mermaid
 sequenceDiagram
@@ -540,7 +545,7 @@ sequenceDiagram
     end
 ```
 
-### `DELETE /services/{id}` (OWNER, MANAGER)
+### `DELETE /services/{id}` (OWNER, MANAGER) `SVC-04`
 
 ```mermaid
 sequenceDiagram
@@ -574,7 +579,7 @@ sequenceDiagram
 
 ## 5. Staff
 
-### `POST /staff` (OWNER, MANAGER)
+### `POST /staff` (OWNER, MANAGER) `STAFF-01`
 
 ```mermaid
 sequenceDiagram
@@ -619,7 +624,7 @@ sequenceDiagram
 행으로 따로 관리됨. 이미 **이 매장**에 소속돼 있으면(다른 매장이 아니라) 그제서야 진짜 중복으로
 막음.
 
-### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all)
+### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` `STAFF-03`
 
 ```mermaid
 sequenceDiagram
@@ -644,7 +649,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /staff/{id}` (OWNER, MANAGER)
+### `PATCH /staff/{id}` (OWNER, MANAGER) `STAFF-04`
 
 ```mermaid
 sequenceDiagram
@@ -673,7 +678,7 @@ sequenceDiagram
     end
 ```
 
-### `DELETE /staff/{id}` (OWNER, MANAGER)
+### `DELETE /staff/{id}` (OWNER, MANAGER) `STAFF-05`
 
 ```mermaid
 sequenceDiagram
@@ -701,7 +706,7 @@ sequenceDiagram
 
 ## 4. Customer
 
-### `GET /customers` / `POST /customers`
+### `GET /customers` / `POST /customers` `CUST-01` `CUST-02`
 
 ```mermaid
 sequenceDiagram
@@ -732,7 +737,7 @@ sequenceDiagram
     Ctrl-->>C: 200/201
 ```
 
-### `PATCH /customers/{id}` / `DELETE /customers/{id}` (DELETE는 OWNER, MANAGER)
+### `PATCH /customers/{id}` / `DELETE /customers/{id}` (DELETE는 OWNER, MANAGER) `CUST-03` `CUST-04`
 
 ```mermaid
 sequenceDiagram
@@ -768,7 +773,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /customers/{id}/blacklist` (OWNER, MANAGER)
+### `PATCH /customers/{id}/blacklist` (OWNER, MANAGER) `CUST-05`
 
 ```mermaid
 sequenceDiagram
@@ -793,7 +798,7 @@ sequenceDiagram
     end
 ```
 
-### `GET /customers/{id}/credit-transactions` / `POST /customers/{id}/credit` / `GET /customers/credit-topups` (마지막은 OWNER, MANAGER)
+### `GET /customers/{id}/credit-transactions` / `POST /customers/{id}/credit` / `GET /customers/credit-topups` (마지막은 OWNER, MANAGER) `CUST-06` `CUST-07` `CUST-08`
 
 ```mermaid
 sequenceDiagram
@@ -825,7 +830,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /customers/{id}/bookings` / `GET /customers/{id}/payment-history`
+### `GET /customers/{id}/bookings` / `GET /customers/{id}/payment-history` `CUST-09` `CUST-10`
 
 ```mermaid
 sequenceDiagram
@@ -856,7 +861,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /customers/{id}/memberships` / `GET /customers/{id}/memberships`
+### `POST /customers/{id}/memberships` / `GET /customers/{id}/memberships` `CUST-11` `CUST-12`
 
 ```mermaid
 sequenceDiagram
@@ -898,7 +903,7 @@ sequenceDiagram
     Ctrl-->>C: 200/201
 ```
 
-### `GET /customers/{id}/memberships/{id}/transactions`
+### `GET /customers/{id}/memberships/{id}/transactions` `CUST-13`
 
 ```mermaid
 sequenceDiagram
@@ -920,7 +925,7 @@ sequenceDiagram
     end
 ```
 
-### `POST /customers/{id}/subscriptions` / `GET /customers/{id}/subscriptions`
+### `POST /customers/{id}/subscriptions` / `GET /customers/{id}/subscriptions` `CUST-14` `CUST-15`
 
 ```mermaid
 sequenceDiagram
@@ -982,7 +987,7 @@ sequenceDiagram
 `@Transactional(readOnly = true)`를 못 씀 — 읽기 전용 트랜잭션이면 Hibernate가 변경 감지(dirty
 checking) 결과를 flush 안 해서 리필이 저장 안 됨.
 
-### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`
+### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions` `CUST-16`
 
 ```mermaid
 sequenceDiagram
@@ -1014,7 +1019,7 @@ sequenceDiagram
 
 ## 9. Membership (회원권)
 
-### `POST /membership-plans` (OWNER, MANAGER)
+### `POST /membership-plans` (OWNER, MANAGER) `MBR-01`
 
 ```mermaid
 sequenceDiagram
@@ -1065,7 +1070,7 @@ sequenceDiagram
 섞인 반쪽짜리 상태가 생기지 않게 함. `SubscriptionPlanItem`의 항목별 검증도 같은 철학(이월
 여부까지 한 축 더 있음).
 
-### `GET /membership-plans` (all)
+### `GET /membership-plans` (all) `MBR-02`
 
 ```mermaid
 sequenceDiagram
@@ -1081,7 +1086,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER)
+### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER) `MBR-03` `MBR-04`
 
 ```mermaid
 sequenceDiagram
@@ -1118,7 +1123,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER)
+### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER) `MBR-05` `MBR-06`
 
 ```mermaid
 sequenceDiagram
@@ -1162,7 +1167,7 @@ sequenceDiagram
 
 ## 10. Subscription (정기구독)
 
-### `POST /subscription-plans` (OWNER, MANAGER)
+### `POST /subscription-plans` (OWNER, MANAGER) `SUB-01`
 
 ```mermaid
 sequenceDiagram
@@ -1207,7 +1212,7 @@ sequenceDiagram
 여부**까지 교차 검증함(횟수형은 이월 자체가 아예 불가능, 금액형만 "이월 허용 + 한도" 쌍으로
 설정 가능). 항목은 리스트라 **루프 안에서 항목 개수만큼 같은 검증이 반복**됨.
 
-### `GET /subscription-plans` (all)
+### `GET /subscription-plans` (all) `SUB-02`
 
 ```mermaid
 sequenceDiagram
@@ -1226,7 +1231,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER)
+### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER) `SUB-03` `SUB-04`
 
 ```mermaid
 sequenceDiagram
@@ -1273,7 +1278,7 @@ sequenceDiagram
 `CustomerSubscriptionItem`은 구매 시점에 스냅샷으로 복사해둬서 상품 쪽 항목이 통째로 바뀌어도
 영향 없음.
 
-### `GET /subscriptions` (all)
+### `GET /subscriptions` (all) `SUB-05`
 
 ```mermaid
 sequenceDiagram
@@ -1299,7 +1304,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER
+### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER `SUB-06` `SUB-07`
 
 ```mermaid
 sequenceDiagram
@@ -1340,7 +1345,7 @@ sequenceDiagram
 
 ## 6. Booking
 
-### `POST /bookings` (all)
+### `POST /bookings` (all) `BKG-04`
 
 ```mermaid
 sequenceDiagram
@@ -1399,7 +1404,7 @@ sequenceDiagram
 전환이 핵심 — 그룹을 "DB에 반드시 남는 행"이 아니라 "결제/메모를 묶는 꼬리표"로 재정의해서,
 단건과 그룹을 코드 레벨에서 분기 없이 같은 생성 경로(`createSingleBooking`)로 통일함.
 
-### `GET /bookings` (기간 조회)
+### `GET /bookings` (기간 조회) `BKG-01`
 
 ```mermaid
 sequenceDiagram
@@ -1417,7 +1422,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /bookings/history` (OWNER, MANAGER — 매장 전체, 기간 제한 없음)
+### `GET /bookings/history` (OWNER, MANAGER — 매장 전체, 기간 제한 없음) `BKG-02`
 
 ```mermaid
 sequenceDiagram
@@ -1435,7 +1440,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /bookings/payment-history` (all)
+### `GET /bookings/payment-history` (all) `BKG-03`
 
 ```mermaid
 sequenceDiagram
@@ -1469,7 +1474,7 @@ sequenceDiagram
 (`processPayment`)를 탔기 때문에 `booking_group_payments`가 비어있어서, 그대로 그룹 취급하면
 결제수단이 하나도 안 보이는 버그가 생김. 그래서 그룹 크기로 다시 한번 나눠서 판단함.
 
-### `PATCH /bookings/{id}` (all)
+### `PATCH /bookings/{id}` (all) `BKG-05`
 
 ```mermaid
 sequenceDiagram
@@ -1504,7 +1509,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `DELETE /bookings/{id}` (all)
+### `DELETE /bookings/{id}` (all) `BKG-06`
 
 ```mermaid
 sequenceDiagram
@@ -1533,7 +1538,7 @@ sequenceDiagram
     end
 ```
 
-### `POST /bookings/{id}/payments` (all)
+### `POST /bookings/{id}/payments` (all) `BKG-07`
 
 ```mermaid
 sequenceDiagram
@@ -1592,7 +1597,7 @@ sequenceDiagram
 0이라 수치가 어긋나지 않음. 실결제가 청구액을 넘으면(초과결제) 그 차액은 자동으로 고객 선결제
 크레딧에 적립됨(직원이 따로 조작 안 해도 됨).
 
-### `GET /bookings/{id}/payments` (all)
+### `GET /bookings/{id}/payments` (all) `BKG-08`
 
 ```mermaid
 sequenceDiagram
@@ -1610,7 +1615,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /bookings/{id}/refund` (OWNER, MANAGER)
+### `POST /bookings/{id}/refund` (OWNER, MANAGER) `BKG-09`
 
 ```mermaid
 sequenceDiagram
@@ -1651,7 +1656,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /bookings/{id}/refunds` (all)
+### `GET /bookings/{id}/refunds` (all) `BKG-10`
 
 ```mermaid
 sequenceDiagram
@@ -1673,7 +1678,7 @@ sequenceDiagram
 
 ## 6-1. Booking Group (그룹 예약)
 
-### `POST /booking-groups` (all)
+### `POST /booking-groups` (all) `BKGRP-01`
 
 ```mermaid
 sequenceDiagram
@@ -1697,7 +1702,7 @@ sequenceDiagram
     Ctrl-->>C: 201
 ```
 
-### `POST /booking-groups/{id}/payments` (all)
+### `POST /booking-groups/{id}/payments` (all) `BKGRP-02`
 
 ```mermaid
 sequenceDiagram
@@ -1770,7 +1775,7 @@ sequenceDiagram
 그룹에 그대로 저장됨("카드 70,001원 결제"가 서비스별로 안 쪼개져서 수납 이력에 한 줄로 보이는
 이유).
 
-### `GET /booking-groups/{id}/payments` (all)
+### `GET /booking-groups/{id}/payments` (all) `BKGRP-03`
 
 ```mermaid
 sequenceDiagram
@@ -1788,7 +1793,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /booking-groups/{id}` (all, 메모 전용)
+### `PATCH /booking-groups/{id}` (all, 메모 전용) `BKGRP-04`
 
 ```mermaid
 sequenceDiagram
@@ -1806,7 +1811,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /booking-groups/{id}/refund` (OWNER, MANAGER)
+### `POST /booking-groups/{id}/refund` (OWNER, MANAGER) `BKGRP-05`
 
 ```mermaid
 sequenceDiagram
@@ -1852,7 +1857,7 @@ sequenceDiagram
 원자적으로 REFUNDED로** 바꾸는 동작만 지원함 — 그룹 결제 확인이 항상 그룹 전체를 한 번에
 처리하는 것과 대칭되는 설계.
 
-### `GET /booking-groups/{id}/refunds` (all)
+### `GET /booking-groups/{id}/refunds` (all) `BKGRP-06`
 
 ```mermaid
 sequenceDiagram
@@ -1870,7 +1875,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /booking-groups/{id}/photos` (all, multipart) / `DELETE /booking-groups/{id}/photos/{id}` (all)
+### `POST /booking-groups/{id}/photos` (all, multipart) / `DELETE /booking-groups/{id}/photos/{id}` (all) `BKGRP-07` `BKGRP-08`
 
 ```mermaid
 sequenceDiagram
@@ -1918,7 +1923,7 @@ sequenceDiagram
 
 ## 7. Consultation (상담)
 
-### `POST /consultations` (all)
+### `POST /consultations` (all) `CONSULT-01`
 
 ```mermaid
 sequenceDiagram
@@ -1970,7 +1975,7 @@ sequenceDiagram
 사용자가 명시적으로 선택함(`BookingService.createBooking`도 반대 방향으로 Consultation 테이블을
 교차검사함 — 양방향으로 서로를 막아줌).
 
-### `GET /consultations` (all)
+### `GET /consultations` (all) `CONSULT-02`
 
 ```mermaid
 sequenceDiagram
@@ -1986,7 +1991,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /consultations/{id}` (all)
+### `PATCH /consultations/{id}` (all) `CONSULT-03`
 
 ```mermaid
 sequenceDiagram
@@ -2008,7 +2013,7 @@ sequenceDiagram
     end
 ```
 
-### `DELETE /consultations/{id}` (all)
+### `DELETE /consultations/{id}` (all) `CONSULT-04`
 
 ```mermaid
 sequenceDiagram
@@ -2038,7 +2043,7 @@ sequenceDiagram
 
 ## 8. Dashboard
 
-### `GET /dashboard` (OWNER, MANAGER)
+### `GET /dashboard` (OWNER, MANAGER) `DASH-01`
 
 ```mermaid
 sequenceDiagram
@@ -2088,7 +2093,7 @@ sequenceDiagram
 하나로 합친 모델을 써서 COMPLETED를 UI 어디서도 실제로 설정할 수 없기 때문. 직원 "오늘 휴무"
 카드는 코드베이스에 휴무/연차 개념 자체가 없어서 범위 밖으로 빠짐.
 
-### `GET /dashboard/staff` (STAFF)
+### `GET /dashboard/staff` (STAFF) `DASH-02`
 
 ```mermaid
 sequenceDiagram

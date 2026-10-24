@@ -82,6 +82,7 @@ class BookingGroupControllerTest {
         return new RefundLineItemResponse(UUID.randomUUID(), "CARD", 50000, "사장", "변심", OffsetDateTime.now());
     }
 
+    // BKGRP-01-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
@@ -98,6 +99,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKGRP-01-C02
     @Test
     void 생성시_서비스가_비어있으면_400() throws Exception {
         CreateBookingGroupRequest request = new CreateBookingGroupRequest(UUID.randomUUID(), List.of());
@@ -110,6 +112,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // BKGRP-02-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 그룹결제는_모든_role이_허용된다(Role role) throws Exception {
@@ -129,6 +132,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKGRP-02-C02
     @Test
     void 그룹결제시_예약을_안_고르면_400() throws Exception {
         UUID groupId = UUID.randomUUID();
@@ -144,6 +148,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // BKGRP-03-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 그룹결제내역조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -155,6 +160,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // BKGRP-04-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 메모수정은_모든_role이_허용된다(Role role) throws Exception {
@@ -170,6 +176,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.data.note").value("새 메모"));
     }
 
+    // BKGRP-05-C01
     @Test
     void 그룹환불은_STAFF를_거부한다() throws Exception {
         UUID groupId = UUID.randomUUID();
@@ -182,6 +189,7 @@ class BookingGroupControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // BKGRP-05-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 그룹환불은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -197,6 +205,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKGRP-06-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 그룹환불내역조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -208,6 +217,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // BKGRP-07-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 사진업로드는_모든_role이_허용된다(Role role) throws Exception {
@@ -224,6 +234,7 @@ class BookingGroupControllerTest {
                 .andExpect(jsonPath("$.data.type").value("BEFORE"));
     }
 
+    // BKGRP-08-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 사진삭제는_모든_role이_허용된다(Role role) throws Exception {

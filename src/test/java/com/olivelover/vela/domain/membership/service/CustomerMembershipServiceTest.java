@@ -115,6 +115,7 @@ class CustomerMembershipServiceTest {
     @Nested
     class ListAllForShop {
 
+        // MBR-05-S01
         @Test
         void 매장_전체_회원권을_구매일_최신순으로_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -132,6 +133,7 @@ class CustomerMembershipServiceTest {
     @Nested
     class Adjust {
 
+        // MBR-06-S01
         @Test
         void 유효기간과_잔여값을_같이_조정하면_장부에_남는다() {
             UUID membershipId = UUID.randomUUID();
@@ -149,6 +151,7 @@ class CustomerMembershipServiceTest {
             verify(membershipTransactionRepository).save(argThat(tx -> tx.getAmount() == 30000 && "직원 조정".equals(tx.getNote())));
         }
 
+        // MBR-06-S02
         @Test
         void remainingValue가_null이면_잔여값은_그대로_두고_장부에_안_남긴다() {
             UUID membershipId = UUID.randomUUID();
@@ -164,6 +167,7 @@ class CustomerMembershipServiceTest {
             verify(membershipTransactionRepository, never()).save(any());
         }
 
+        // MBR-06-S03
         @Test
         void 조정값이_기존과_같으면_델타가_0이라_장부에_안_남긴다() {
             UUID membershipId = UUID.randomUUID();
@@ -178,6 +182,7 @@ class CustomerMembershipServiceTest {
             verify(membershipTransactionRepository, never()).save(any());
         }
 
+        // MBR-06-S04
         @Test
         void 회원권이_없으면_CUSTOMER_MEMBERSHIP_NOT_FOUND() {
             UUID membershipId = UUID.randomUUID();
@@ -190,6 +195,7 @@ class CustomerMembershipServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
         }
 
+        // MBR-06-S05
         @Test
         void 다른_매장_소속_회원권이면_CUSTOMER_MEMBERSHIP_NOT_FOUND로_가린다() {
             UUID membershipId = UUID.randomUUID();
@@ -208,6 +214,7 @@ class CustomerMembershipServiceTest {
     @Nested
     class Purchase {
 
+        // CUST-11-S01
         @Test
         void 상품을_구매한다() {
             UUID customerId = UUID.randomUUID();
@@ -227,6 +234,7 @@ class CustomerMembershipServiceTest {
             verify(membershipTransactionRepository).save(any());
         }
 
+        // CUST-11-S02
         @Test
         void 결제_합계가_상품가격과_다르면_INVALID_INPUT() {
             UUID customerId = UUID.randomUUID();
@@ -244,6 +252,7 @@ class CustomerMembershipServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // CUST-11-S03
         @Test
         void 상품이_비활성이면_MEMBERSHIP_PLAN_INACTIVE() {
             UUID customerId = UUID.randomUUID();
@@ -262,6 +271,7 @@ class CustomerMembershipServiceTest {
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_INACTIVE);
         }
 
+        // CUST-11-S04
         @Test
         void 상품이_없으면_MEMBERSHIP_PLAN_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -278,6 +288,7 @@ class CustomerMembershipServiceTest {
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_NOT_FOUND);
         }
 
+        // CUST-11-S05
         @Test
         void 고객이_다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -297,6 +308,7 @@ class CustomerMembershipServiceTest {
     @Nested
     class ListMemberships {
 
+        // CUST-12-S01
         @Test
         void 고객의_회원권목록을_구매일_최신순으로_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -310,6 +322,7 @@ class CustomerMembershipServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // CUST-12-S02
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -326,6 +339,7 @@ class CustomerMembershipServiceTest {
     @Nested
     class ListTransactions {
 
+        // CUST-13-S01
         @Test
         void 거래내역을_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -343,6 +357,7 @@ class CustomerMembershipServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // CUST-13-S02
         @Test
         void 회원권이_없으면_CUSTOMER_MEMBERSHIP_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -355,6 +370,7 @@ class CustomerMembershipServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
         }
 
+        // CUST-13-S03
         @Test
         void 다른_고객_소속이면_CUSTOMER_MEMBERSHIP_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -370,6 +386,7 @@ class CustomerMembershipServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
         }
 
+        // CUST-13-S04
         @Test
         void 다른_매장_소속이면_CUSTOMER_MEMBERSHIP_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();

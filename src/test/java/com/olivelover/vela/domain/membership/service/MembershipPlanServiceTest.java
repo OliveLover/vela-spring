@@ -85,6 +85,7 @@ class MembershipPlanServiceTest {
     @Nested
     class CreatePlan {
 
+        // MBR-01-S01
         @Test
         void 금액형_회원권을_정상_생성한다() {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, 100000, null, null);
@@ -99,6 +100,7 @@ class MembershipPlanServiceTest {
             verify(membershipPlanRepository).save(any(MembershipPlan.class));
         }
 
+        // MBR-01-S02
         @Test
         void 횟수형_회원권을_정상_생성한다() {
             UUID serviceId = UUID.randomUUID();
@@ -115,6 +117,7 @@ class MembershipPlanServiceTest {
             assertThat(response.grantedCount()).isEqualTo(6);
         }
 
+        // MBR-01-S03
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, 100000, null, null);
@@ -126,6 +129,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.SHOP_NOT_FOUND);
         }
 
+        // MBR-01-S04
         @Test
         void 횟수형인데_서비스를_안_고르면_INVALID_INPUT() {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("발관리 6회권", MembershipType.COUNT, null, 270000, null, 6, 180);
@@ -137,6 +141,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // MBR-01-S05
         @Test
         void 횟수형_서비스가_다른_매장_소속이면_SERVICE_NOT_FOUND() {
             UUID serviceId = UUID.randomUUID();
@@ -153,6 +158,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
         }
 
+        // MBR-01-S06
         @Test
         void 금액형인데_서비스를_같이_고르면_INVALID_INPUT() {
             UUID serviceId = UUID.randomUUID();
@@ -165,6 +171,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // MBR-01-S07
         @Test
         void 금액형인데_충전금액이_없으면_INVALID_INPUT() {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, null, null, null);
@@ -176,6 +183,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // MBR-01-S08
         @Test
         void 금액형인데_충전횟수를_같이_입력하면_INVALID_INPUT() {
             CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, 100000, 6, null);
@@ -187,6 +195,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // MBR-01-S09
         @Test
         void 횟수형인데_충전횟수가_없으면_INVALID_INPUT() {
             UUID serviceId = UUID.randomUUID();
@@ -201,6 +210,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.INVALID_INPUT);
         }
 
+        // MBR-01-S10
         @Test
         void 횟수형인데_충전금액을_같이_입력하면_INVALID_INPUT() {
             UUID serviceId = UUID.randomUUID();
@@ -219,6 +229,7 @@ class MembershipPlanServiceTest {
     @Nested
     class ListPlans {
 
+        // MBR-02-S01
         @Test
         void 삭제되지_않은_매장_상품_목록을_반환한다() {
             MembershipPlan plan = planOf(UUID.randomUUID(), shop, true, false);
@@ -233,6 +244,7 @@ class MembershipPlanServiceTest {
     @Nested
     class UpdatePlan {
 
+        // MBR-03-S01
         @Test
         void 정상_수정하면_변경된_값으로_응답한다() {
             UUID planId = UUID.randomUUID();
@@ -248,6 +260,7 @@ class MembershipPlanServiceTest {
             assertThat(response.isActive()).isFalse();
         }
 
+        // MBR-03-S02
         @Test
         void 상품이_없으면_MEMBERSHIP_PLAN_NOT_FOUND() {
             UUID planId = UUID.randomUUID();
@@ -260,6 +273,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_NOT_FOUND);
         }
 
+        // MBR-03-S03
         @Test
         void 다른_매장_소속_상품이면_MEMBERSHIP_PLAN_NOT_FOUND로_가린다() {
             Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop-2").build();
@@ -275,6 +289,7 @@ class MembershipPlanServiceTest {
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_NOT_FOUND);
         }
 
+        // MBR-03-S04
         @Test
         void 이미_삭제된_상품이면_MEMBERSHIP_PLAN_NOT_FOUND() {
             UUID planId = UUID.randomUUID();
@@ -292,6 +307,7 @@ class MembershipPlanServiceTest {
     @Nested
     class DeletePlan {
 
+        // MBR-04-S01
         @Test
         void 활성_상태면_삭제를_거부한다() {
             UUID planId = UUID.randomUUID();
@@ -306,6 +322,7 @@ class MembershipPlanServiceTest {
             assertThat(active.isDeleted()).isFalse();
         }
 
+        // MBR-04-S02
         @Test
         void 비활성_상태면_소프트_삭제된다() {
             UUID planId = UUID.randomUUID();
@@ -318,6 +335,7 @@ class MembershipPlanServiceTest {
             assertThat(inactive.isActive()).isFalse();
         }
 
+        // MBR-04-S03
         @Test
         void 다른_매장_소속이면_MEMBERSHIP_PLAN_NOT_FOUND로_가린다() {
             Shop otherShop = Shop.builder().owner(shop.getOwner()).name("다른샵").slug("other-shop-3").build();

@@ -47,6 +47,7 @@ class AuthControllerTest {
         );
     }
 
+    // AUTH-03-C01
     @Test
     void 로그인에_성공하면_200과_토큰을_반환한다() throws Exception {
         when(authService.login(any())).thenReturn(sampleLoginResponse());
@@ -60,6 +61,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.role").value("OWNER"));
     }
 
+    // AUTH-03-C02
     @Test
     void 이메일이_비어있으면_400() throws Exception {
         LoginRequest request = new LoginRequest("", "password1234", null);
@@ -71,6 +73,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // AUTH-03-C03
     @Test
     void 비밀번호가_비어있으면_400() throws Exception {
         LoginRequest request = new LoginRequest("owner@vela.test", "", null);
@@ -82,6 +85,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // AUTH-04-C01
     @Test
     void 재발급에_성공하면_200과_새_토큰을_반환한다() throws Exception {
         when(authService.reissue(any())).thenReturn(new ReissueResponse("new-access-token", "new-refresh-token"));
@@ -94,6 +98,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.access_token").value("new-access-token"));
     }
 
+    // AUTH-04-C02
     @Test
     void refresh_token이_비어있으면_400() throws Exception {
         ReissueRequest request = new ReissueRequest("");

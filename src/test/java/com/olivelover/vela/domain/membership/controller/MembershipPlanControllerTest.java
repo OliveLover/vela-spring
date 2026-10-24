@@ -63,6 +63,7 @@ class MembershipPlanControllerTest {
         );
     }
 
+    // MBR-01-C01
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 생성은_OWNER_MANAGER만_허용한다(Role role) throws Exception {
@@ -77,6 +78,7 @@ class MembershipPlanControllerTest {
                 .andExpect(jsonPath("$.data.name").value("토탈회원권"));
     }
 
+    // MBR-01-C02
     @Test
     void 생성은_STAFF를_거부한다() throws Exception {
         CreateMembershipPlanRequest request = new CreateMembershipPlanRequest("토탈회원권", MembershipType.AMOUNT, null, 100000, 100000, null, null);
@@ -88,6 +90,7 @@ class MembershipPlanControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // MBR-01-C03
     @Test
     void 생성시_이름이_비어있으면_400() throws Exception {
         CreateMembershipPlanRequest request = new CreateMembershipPlanRequest(" ", MembershipType.AMOUNT, null, 100000, 100000, null, null);
@@ -100,6 +103,7 @@ class MembershipPlanControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // MBR-02-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -110,6 +114,7 @@ class MembershipPlanControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // MBR-03-C01
     @Test
     void 수정은_STAFF를_거부한다() throws Exception {
         UpdateMembershipPlanRequest request = new UpdateMembershipPlanRequest("새이름", null, 150000, 150000, null, null, true);
@@ -121,6 +126,7 @@ class MembershipPlanControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // MBR-03-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 수정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -134,6 +140,7 @@ class MembershipPlanControllerTest {
                 .andExpect(status().isOk());
     }
 
+    // MBR-04-C01
     @Test
     void 삭제는_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.delete("/api/v1/membership-plans/" + UUID.randomUUID())
@@ -141,6 +148,7 @@ class MembershipPlanControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // MBR-04-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 삭제는_OWNER_MANAGER를_허용한다(Role role) throws Exception {

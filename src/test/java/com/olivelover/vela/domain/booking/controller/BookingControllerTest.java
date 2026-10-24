@@ -77,6 +77,7 @@ class BookingControllerTest {
         return new RefundLineItemResponse(UUID.randomUUID(), "CARD", 10000, "사장", "변심", java.time.OffsetDateTime.now());
     }
 
+    // BKG-04-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
@@ -92,6 +93,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKG-04-C02
     @Test
     void 생성시_고객을_안_고르면_400() throws Exception {
         CreateBookingRequest request = new CreateBookingRequest(
@@ -105,6 +107,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // BKG-01-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -118,12 +121,14 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // BKG-02-C01
     @Test
     void 예약이력조회는_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/bookings/history").with(as(Role.STAFF)))
                 .andExpect(status().isForbidden());
     }
 
+    // BKG-02-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 예약이력조회는_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -134,6 +139,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // BKG-03-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 수납이력조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -144,6 +150,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // BKG-05-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 수정은_모든_role이_허용된다(Role role) throws Exception {
@@ -160,6 +167,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKG-07-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 결제등록은_모든_role이_허용된다(Role role) throws Exception {
@@ -176,6 +184,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKG-08-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 결제내역조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -187,6 +196,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(0));
     }
 
+    // BKG-09-C01
     @Test
     void 환불은_STAFF를_거부한다() throws Exception {
         UUID bookingId = UUID.randomUUID();
@@ -199,6 +209,7 @@ class BookingControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // BKG-09-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 환불은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -214,6 +225,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // BKG-10-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 환불내역조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -225,6 +237,7 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // BKG-06-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 삭제는_모든_role이_허용된다(Role role) throws Exception {

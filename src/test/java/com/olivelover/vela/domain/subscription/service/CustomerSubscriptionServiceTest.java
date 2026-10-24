@@ -140,6 +140,7 @@ class CustomerSubscriptionServiceTest {
     @Nested
     class Purchase {
 
+        // CUST-14-S01
         @Test
         void 정상_구매하면_구독과_상품의_항목들을_그대로_생성한다() {
             UUID customerId = UUID.randomUUID();
@@ -165,6 +166,7 @@ class CustomerSubscriptionServiceTest {
             verify(customerSubscriptionRepository).save(any(CustomerSubscription.class));
         }
 
+        // CUST-14-S02
         @Test
         void 결제수단이_섞이면_null로_저장된다() {
             UUID customerId = UUID.randomUUID();
@@ -183,6 +185,7 @@ class CustomerSubscriptionServiceTest {
             assertThat(response.paymentMethod()).isNull();
         }
 
+        // CUST-14-S03
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -196,6 +199,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CUST-14-S04
         @Test
         void 다른_매장_고객이면_CUSTOMER_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -211,6 +215,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CUST-14-S05
         @Test
         void 상품이_없으면_SUBSCRIPTION_PLAN_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -227,6 +232,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
         }
 
+        // CUST-14-S06
         @Test
         void 삭제된_상품이면_SUBSCRIPTION_PLAN_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -244,6 +250,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
         }
 
+        // CUST-14-S07
         @Test
         void 다른_매장_상품이면_SUBSCRIPTION_PLAN_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -263,6 +270,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
         }
 
+        // CUST-14-S08
         @Test
         void 판매중단된_상품이면_SUBSCRIPTION_PLAN_INACTIVE() {
             UUID customerId = UUID.randomUUID();
@@ -280,6 +288,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_INACTIVE);
         }
 
+        // CUST-14-S09
         @Test
         void 결제_합계가_상품가격과_다르면_INVALID_INPUT() {
             UUID customerId = UUID.randomUUID();
@@ -303,6 +312,7 @@ class CustomerSubscriptionServiceTest {
     @Nested
     class ListSubscriptions {
 
+        // CUST-15-S01
         @Test
         void 고객의_구독_목록을_최근_구매순으로_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -318,6 +328,7 @@ class CustomerSubscriptionServiceTest {
             assertThat(result.get(0).subscriptionId()).isEqualTo(subscription.getId());
         }
 
+        // CUST-15-S02
         @Test
         void 리필_시점이_지난_항목은_채워지고_정기_리필_거래가_남는다() {
             UUID customerId = UUID.randomUUID();
@@ -339,6 +350,7 @@ class CustomerSubscriptionServiceTest {
             verify(subscriptionTransactionRepository).save(argThat(tx -> "정기 리필".equals(tx.getNote())));
         }
 
+        // CUST-15-S03
         @Test
         void 리필_시점이_안_지났으면_그대로_두고_거래를_안_남긴다() {
             UUID customerId = UUID.randomUUID();
@@ -358,6 +370,7 @@ class CustomerSubscriptionServiceTest {
             verify(subscriptionTransactionRepository, never()).save(any());
         }
 
+        // CUST-15-S04
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -369,6 +382,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
         }
 
+        // CUST-15-S05
         @Test
         void 다른_매장_고객이면_CUSTOMER_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -385,6 +399,7 @@ class CustomerSubscriptionServiceTest {
     @Nested
     class ListItemTransactions {
 
+        // CUST-16-S01
         @Test
         void 항목의_거래_내역을_최근순으로_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -402,6 +417,7 @@ class CustomerSubscriptionServiceTest {
             assertThat(result).isEmpty();
         }
 
+        // CUST-16-S02
         @Test
         void 구독이_없으면_CUSTOMER_SUBSCRIPTION_NOT_FOUND() {
             UUID subscriptionId = UUID.randomUUID();
@@ -413,6 +429,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
+        // CUST-16-S03
         @Test
         void 다른_고객_소속_구독이면_CUSTOMER_SUBSCRIPTION_NOT_FOUND로_가린다() {
             UUID actualCustomerId = UUID.randomUUID();
@@ -427,6 +444,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
+        // CUST-16-S04
         @Test
         void 다른_매장_소속_구독이면_CUSTOMER_SUBSCRIPTION_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -440,6 +458,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
+        // CUST-16-S05
         @Test
         void 항목이_없으면_CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -455,6 +474,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
         }
 
+        // CUST-16-S06
         @Test
         void 항목이_다른_구독_소속이면_CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND로_가린다() {
             UUID customerId = UUID.randomUUID();
@@ -477,6 +497,7 @@ class CustomerSubscriptionServiceTest {
     @Nested
     class ListAllForShop {
 
+        // SUB-05-S01
         @Test
         void 매장_전체_구독을_항목_단위로_평탄화해서_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -504,6 +525,7 @@ class CustomerSubscriptionServiceTest {
     @Nested
     class UpdateExpiry {
 
+        // SUB-06-S01
         @Test
         void 유효기간을_정상_조정한다() {
             UUID customerId = UUID.randomUUID();
@@ -520,6 +542,7 @@ class CustomerSubscriptionServiceTest {
             assertThat(response.expiresAt()).isEqualTo(newExpiry);
         }
 
+        // SUB-06-S02
         @Test
         void 구독이_없으면_CUSTOMER_SUBSCRIPTION_NOT_FOUND() {
             UUID subscriptionId = UUID.randomUUID();
@@ -532,6 +555,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
 
+        // SUB-06-S03
         @Test
         void 다른_매장_소속이면_CUSTOMER_SUBSCRIPTION_NOT_FOUND로_가린다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -549,6 +573,7 @@ class CustomerSubscriptionServiceTest {
     @Nested
     class AdjustItemRemaining {
 
+        // SUB-07-S01
         @Test
         void 남은_값을_직접_조정하면_장부에_남는다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -565,6 +590,7 @@ class CustomerSubscriptionServiceTest {
             verify(subscriptionTransactionRepository).save(argThat(tx -> tx.getAmount() == 5000 && "직원 조정".equals(tx.getNote())));
         }
 
+        // SUB-07-S02
         @Test
         void 조정값이_기존과_같으면_델타가_0이라_장부에_안_남긴다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -580,6 +606,7 @@ class CustomerSubscriptionServiceTest {
             verify(subscriptionTransactionRepository, never()).save(any());
         }
 
+        // SUB-07-S03
         @Test
         void 항목이_없으면_CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND() {
             UUID itemId = UUID.randomUUID();
@@ -592,6 +619,7 @@ class CustomerSubscriptionServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
         }
 
+        // SUB-07-S04
         @Test
         void 다른_매장_소속_항목이면_CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND로_가린다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);

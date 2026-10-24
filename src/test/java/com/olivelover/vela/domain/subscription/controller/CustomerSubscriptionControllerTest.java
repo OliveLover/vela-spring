@@ -85,6 +85,7 @@ class CustomerSubscriptionControllerTest {
         );
     }
 
+    // SUB-05-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 매장_전체_조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -95,6 +96,7 @@ class CustomerSubscriptionControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // SUB-06-C01
     @Test
     void 유효기간_조정은_STAFF를_거부한다() throws Exception {
         UpdateCustomerSubscriptionRequest request = new UpdateCustomerSubscriptionRequest(OffsetDateTime.now().plusMonths(1));
@@ -106,6 +108,7 @@ class CustomerSubscriptionControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SUB-06-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 유효기간_조정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -119,6 +122,7 @@ class CustomerSubscriptionControllerTest {
                 .andExpect(status().isOk());
     }
 
+    // SUB-06-C03
     @Test
     void 유효기간이_비어있으면_400() throws Exception {
         String body = "{}";
@@ -131,6 +135,7 @@ class CustomerSubscriptionControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // SUB-07-C01
     @Test
     void 항목_조정은_STAFF를_거부한다() throws Exception {
         UpdateCustomerSubscriptionItemRequest request = new UpdateCustomerSubscriptionItemRequest(5000);
@@ -142,6 +147,7 @@ class CustomerSubscriptionControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // SUB-07-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 항목_조정은_OWNER_MANAGER를_허용한다(Role role) throws Exception {

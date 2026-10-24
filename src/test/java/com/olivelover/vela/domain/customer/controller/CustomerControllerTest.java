@@ -121,6 +121,7 @@ class CustomerControllerTest {
         );
     }
 
+    // CUST-14-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 구독_구매는_모든_role이_허용된다(Role role) throws Exception {
@@ -138,6 +139,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.price_paid").value(10000));
     }
 
+    // CUST-14-C02
     @ParameterizedTest
     @EnumSource(Role.class)
     void 결제내역이_비어있으면_role과_무관하게_400(Role role) throws Exception {
@@ -152,6 +154,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // CUST-15-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 구독_목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -163,6 +166,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // CUST-16-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 항목별_거래내역_조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -178,6 +182,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(0));
     }
 
+    // CUST-01-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 고객_목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -188,6 +193,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // CUST-02-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 고객_생성은_모든_role이_허용된다(Role role) throws Exception {
@@ -202,6 +208,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // CUST-02-C02
     @Test
     void 고객_생성시_이름이_없으면_400() throws Exception {
         CreateCustomerRequest request = new CreateCustomerRequest("", "010-1111-2222", null, null, null);
@@ -214,6 +221,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // CUST-03-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 고객_수정은_모든_role이_허용된다(Role role) throws Exception {
@@ -229,6 +237,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // CUST-04-C01
     @Test
     void 고객_삭제는_STAFF를_거부한다() throws Exception {
         UUID customerId = UUID.randomUUID();
@@ -237,6 +246,7 @@ class CustomerControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // CUST-04-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 고객_삭제는_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -246,6 +256,7 @@ class CustomerControllerTest {
                 .andExpect(status().isNoContent());
     }
 
+    // CUST-05-C01
     @Test
     void 블랙리스트_등록은_STAFF를_거부한다() throws Exception {
         UUID customerId = UUID.randomUUID();
@@ -258,6 +269,7 @@ class CustomerControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // CUST-05-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 블랙리스트_등록은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -272,6 +284,7 @@ class CustomerControllerTest {
                 .andExpect(status().isOk());
     }
 
+    // CUST-06-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 크레딧_거래내역_조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -283,6 +296,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // CUST-07-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 선결제_충전은_모든_role이_허용된다(Role role) throws Exception {
@@ -298,6 +312,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.success").value(true));
     }
 
+    // CUST-07-C02
     @Test
     void 선결제_충전시_결제내역이_비어있으면_400() throws Exception {
         UUID customerId = UUID.randomUUID();
@@ -311,12 +326,14 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // CUST-08-C01
     @Test
     void 매장_선결제_충전내역_조회는_STAFF를_거부한다() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/customers/credit-topups").with(as(Role.STAFF)))
                 .andExpect(status().isForbidden());
     }
 
+    // CUST-08-C02
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
     void 매장_선결제_충전내역_조회는_OWNER_MANAGER를_허용한다(Role role) throws Exception {
@@ -327,6 +344,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // CUST-09-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 예약_목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -338,6 +356,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(0));
     }
 
+    // CUST-10-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 결제이력_조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -349,6 +368,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(0));
     }
 
+    // CUST-11-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 회원권_구매는_모든_role이_허용된다(Role role) throws Exception {
@@ -365,6 +385,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.price_paid").value(100000));
     }
 
+    // CUST-11-C02
     @Test
     void 회원권_구매시_상품을_안_고르면_400() throws Exception {
         UUID customerId = UUID.randomUUID();
@@ -379,6 +400,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
+    // CUST-12-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 회원권_목록조회는_모든_role이_허용된다(Role role) throws Exception {
@@ -390,6 +412,7 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
+    // CUST-13-C01
     @ParameterizedTest
     @EnumSource(Role.class)
     void 회원권_거래내역_조회는_모든_role이_허용된다(Role role) throws Exception {

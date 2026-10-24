@@ -86,6 +86,7 @@ class CustomerServiceTest {
 
     @Nested
     class ListCustomers {
+        // CUST-01-S01
         @Test
         void 활성_고객만_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -99,6 +100,7 @@ class CustomerServiceTest {
 
     @Nested
     class CreateCustomer {
+        // CUST-02-S01
         @Test
         void 고객을_생성한다() {
             CreateCustomerRequest request = new CreateCustomerRequest("새고객", "010-1111-2222", "메모", null, null);
@@ -114,6 +116,7 @@ class CustomerServiceTest {
             verify(customerRepository).save(any());
         }
 
+        // CUST-02-S02
         @Test
         void 전화번호가_중복되면_예외() {
             CreateCustomerRequest request = new CreateCustomerRequest("새고객", "010-1111-2222", null, null, null);
@@ -128,6 +131,7 @@ class CustomerServiceTest {
 
     @Nested
     class UpdateCustomer {
+        // CUST-03-S01
         @Test
         void 고객_정보를_수정한다() {
             UUID customerId = UUID.randomUUID();
@@ -140,6 +144,7 @@ class CustomerServiceTest {
             assertThat(result.name()).isEqualTo("변경된이름");
         }
 
+        // CUST-03-S02
         @Test
         void 전화번호_변경시_중복이면_예외() {
             UUID customerId = UUID.randomUUID();
@@ -154,6 +159,7 @@ class CustomerServiceTest {
                     .isEqualTo(ErrorCode.CUSTOMER_PHONE_DUPLICATED);
         }
 
+        // CUST-03-S03
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -170,6 +176,7 @@ class CustomerServiceTest {
 
     @Nested
     class UpdateBlacklist {
+        // CUST-05-S01
         @Test
         void 블랙리스트로_등록한다() {
             UUID customerId = UUID.randomUUID();
@@ -183,6 +190,7 @@ class CustomerServiceTest {
             assertThat(result.blacklistReason()).isEqualTo("노쇼 반복");
         }
 
+        // CUST-05-S02
         @Test
         void 블랙리스트를_해제한다() {
             UUID customerId = UUID.randomUUID();
@@ -196,6 +204,7 @@ class CustomerServiceTest {
             assertThat(result.isBlacklisted()).isFalse();
         }
 
+        // CUST-05-S03
         @Test
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -211,6 +220,7 @@ class CustomerServiceTest {
 
     @Nested
     class ListCreditTransactions {
+        // CUST-06-S01
         @Test
         void 고객의_크레딧_거래내역을_반환한다() {
             UUID customerId = UUID.randomUUID();
@@ -224,6 +234,7 @@ class CustomerServiceTest {
             assertThat(result).hasSize(1);
         }
 
+        // CUST-06-S02
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -239,6 +250,7 @@ class CustomerServiceTest {
 
     @Nested
     class AddCredit {
+        // CUST-07-S01
         @Test
         void 선결제를_충전한다() {
             UUID customerId = UUID.randomUUID();
@@ -253,6 +265,7 @@ class CustomerServiceTest {
             verify(creditTransactionRepository).save(any());
         }
 
+        // CUST-07-S02
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
@@ -270,6 +283,7 @@ class CustomerServiceTest {
 
     @Nested
     class ListCreditTopUpsForShop {
+        // CUST-08-S01
         @Test
         void 매장의_선결제_충전내역을_반환한다() {
             Customer customer = customerOf(UUID.randomUUID(), shop);
@@ -285,6 +299,7 @@ class CustomerServiceTest {
 
     @Nested
     class DeleteCustomer {
+        // CUST-04-S01
         @Test
         void 고객을_비활성화한다() {
             UUID customerId = UUID.randomUUID();
@@ -296,6 +311,7 @@ class CustomerServiceTest {
             assertThat(customer.isActive()).isFalse();
         }
 
+        // CUST-04-S02
         @Test
         void 다른_매장_소속이면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
