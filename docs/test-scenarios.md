@@ -32,6 +32,13 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
   매장에서 일하면 User는 하나인데 ShopUser 행은 매장마다 따로 있고 role도 다를 수 있음 —
   `findByUserIdAndShopId`로 유저+매장을 같이 좁혀야 하는 이유를 직접 검증: 같은 이메일로 매장
   코드만 바꿔 두 번 로그인해서 서로 다른 매장/role이 올바르게 섞이지 않는지 확인)*
+- 다른 매장 OWNER가 내 매장에 직원으로도 소속돼있으면 매장코드로 직원 role을 받는다 *(2026-10-24
+  회귀 테스트 — `StaffService.createStaff()`는 이메일이 이미 존재하면 전역 role과 무관하게 계정을
+  재사용해서 ShopUser만 새로 추가하므로, "다른 매장의 OWNER를 내 매장 직원으로 영입"하는 것도
+  막혀있지 않음. 그런데 예전 `login()`은 `user.role == OWNER`만 보고 먼저 분기해서, 이런 사람이
+  shopSlug를 정확히 보내도 무시하고 항상 본인 소유 매장으로 로그인시켜버리는 버그가 있었음 —
+  사용자가 코드를 직접 읽다가 발견. 분기 기준을 "shopSlug 유무"로 바꿔서 고치고, `findByOwnerId`가
+  호출 안 됐는지(버그 경로를 안 탔는지)까지 `verify`로 고정)*
 - 직원이 매장코드 없이 로그인하면 LOGIN_FAILED
 - 매장코드가 존재하지 않으면 LOGIN_FAILED
 - 이 매장 소속이 아니면 LOGIN_FAILED

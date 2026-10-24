@@ -99,37 +99,37 @@ sequenceDiagram
         alt 비밀번호 불일치
             S-->>C: LOGIN_FAILED (401)
         else 비밀번호 일치
-            alt user.role == OWNER
-                S->>ShopRepo: findByOwnerId(userId)
-                alt 소유 매장 없음
-                    ShopRepo-->>S: empty
+            alt shopSlug 비어있음 (사장님 로그인 탭)
+                alt user.role != OWNER
                     S-->>C: LOGIN_FAILED (401)
                 else
-                    ShopRepo-->>S: shop
-                    Note over S: effectiveRole = OWNER (매장 1개뿐이라 모호함 없음)
-                end
-            else user.role != OWNER (직원)
-                alt shopSlug 비어있음
-                    S-->>C: LOGIN_FAILED (401)
-                else shopSlug 있음
-                    S->>ShopRepo: findBySlug(shopSlug)
-                    alt 매장코드 존재 안 함
+                    S->>ShopRepo: findByOwnerId(userId)
+                    alt 소유 매장 없음
                         ShopRepo-->>S: empty
                         S-->>C: LOGIN_FAILED (401)
                     else
-                        ShopRepo-->>S: targetShop
-                        S->>ShopUserRepo: findByUserIdAndShopId(userId, targetShop.id)
-                        Note over S,ShopUserRepo: 한 유저가 여러 매장에 소속될 수 있어서<br/>findByUserId만으로는 모호함 — 매장까지 같이 좁혀야 함
-                        alt 이 매장 소속 아님
-                            ShopUserRepo-->>S: empty
+                        ShopRepo-->>S: shop
+                        Note over S: effectiveRole = OWNER
+                    end
+                end
+            else shopSlug 있음 (직원 로그인 탭)
+                S->>ShopRepo: findBySlug(shopSlug)
+                alt 매장코드 존재 안 함
+                    ShopRepo-->>S: empty
+                    S-->>C: LOGIN_FAILED (401)
+                else
+                    ShopRepo-->>S: targetShop
+                    S->>ShopUserRepo: findByUserIdAndShopId(userId, targetShop.id)
+                    Note over S,ShopUserRepo: user.role(전역)이 OWNER여도 여기서 분기 안 함 —<br/>이 사람이 다른 매장 OWNER이면서 동시에 이 매장 직원일 수도 있어서<br/>(2026-10-24 수정 전엔 user.role==OWNER로 먼저 분기해서<br/>이 경우 shopSlug를 아예 무시하고 본인 매장으로 새버리는 버그가 있었음)
+                    alt 이 매장 소속 아님
+                        ShopUserRepo-->>S: empty
+                        S-->>C: LOGIN_FAILED (401)
+                    else 이 매장 소속
+                        ShopUserRepo-->>S: shopUser
+                        alt shopUser.isActive == false
                             S-->>C: LOGIN_FAILED (401)
-                        else 이 매장 소속
-                            ShopUserRepo-->>S: shopUser
-                            alt shopUser.isActive == false
-                                S-->>C: LOGIN_FAILED (401)
-                            else 활성 직원
-                                Note over S: effectiveRole = shopUser.role<br/>(유저 전역 role이 아니라 이 매장에서의 role)
-                            end
+                        else 활성 직원
+                            Note over S: effectiveRole = shopUser.role<br/>(유저 전역 role이 아니라 이 매장에서의 role)
                         end
                     end
                 end
@@ -143,12 +143,17 @@ sequenceDiagram
     end
 ```
 
-**주목할 점**: OWNER는 "유저 → 소유 매장"으로 바로 거슬러 올라가지만, 직원은 매장이 모호해서
-**매장 코드(slug)로 매장을 먼저 정한 뒤 그 매장 소속인지 확인**하는 순서로 감. 토큰에 실리는
-role은 유저의 전역 role이 아니라 **그 매장에서의 role**(`ShopUser.role`) — 같은 사람이 A매장에선
-STAFF, B매장에선 MANAGER일 수 있음. 실패 사유(이메일 없음/비밀번호 틀림/매장코드 없음/소속
-아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은 맞고 비밀번호만
-틀렸다" 같은 걸 못 알아내게 하기 위함.
+**주목할 점**: 분기 기준은 **"매장코드(shopSlug)를 보냈는지"**이지 user의 전역 role이 아님
+(2026-10-24 수정) — 처음엔 `user.role == OWNER`로 먼저 갈라서 "OWNER는 무조건 본인 소유 매장"
+취급했는데, `StaffService.createStaff()`가 이메일만 보고 기존 계정을 재사용하는 바람에 **다른
+매장의 OWNER를 내 매장 직원으로 영입하는 것도 막혀있지 않음** — 이런 사람은 shopSlug를 정확히
+보내도 `user.role==OWNER` 분기에 먼저 걸려서 shopSlug가 통째로 무시되고 항상 본인 매장으로
+로그인돼버리는 버그가 있었음. 지금은 shopSlug가 있으면 user의 전역 role과 무관하게 항상 그
+매장의 `ShopUser`를 기준으로 판단해서, 같은 사람이 A매장에선 OWNER, B매장에선 STAFF처럼 매장마다
+다른 역할을 가져도 정확히 그 매장의 role로 로그인됨. 토큰에 실리는 role은 유저의 전역 role이
+아니라 **그 매장에서의 role**(`ShopUser.role`). 실패 사유(이메일 없음/비밀번호 틀림/매장코드
+없음/소속 아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은 맞고
+비밀번호만 틀렸다" 같은 걸 못 알아내게 하기 위함.
 
 ### `POST /auth/reissue`
 

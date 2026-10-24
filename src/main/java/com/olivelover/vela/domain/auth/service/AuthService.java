@@ -114,19 +114,23 @@ public class AuthService {
         }
 
         // 한 유저가 여러 매장에 소속될 수 있어서(알바처럼 여러 매장에서 일하는 경우), "유저 →
-        // 매장"으로 거슬러 올라가면 모호해짐. 그래서 직원은 매장 코드(slug)로 매장을 먼저 정하고
-        // 그 매장 소속 중 이 유저인지 확인하는 순서로 감 — OWNER는 매장을 하나만 소유하므로
-        // 그대로 소유자 기준 조회. 틀린 이유는 구분해서 안 알려줌(기존 LOGIN_FAILED 관례와 동일)
+        // 매장"으로 거슬러 올라가면 모호해짐. 그래서 매장코드(slug)를 보냈는지로 분기함 — user.role이
+        // 전역 OWNER라고 해서 곧바로 "그 사람 소유 매장"으로 단정하면 안 됨: OWNER가 동시에 다른
+        // 매장의 직원(ShopUser.role=STAFF/MANAGER)일 수도 있어서, user.role만 보고 분기하면 그
+        // 사람이 매장코드를 정확히 보내도 무시된 채 항상 본인 소유 매장으로 로그인돼버리는 버그가
+        // 있었음(2026-10-24 수정). 매장코드를 안 보낸 경우에만 "본인 소유 매장" 경로를 쓰고(기존
+        // 사장님 로그인 탭 그대로), 보낸 경우엔 전역 role과 무관하게 항상 그 매장의 ShopUser 기준으로
+        // 판단함. 틀린 이유는 구분해서 안 알려줌(기존 LOGIN_FAILED 관례와 동일)
         Shop shop;
         Role effectiveRole;
-        if (user.getRole() == Role.OWNER) {
+        if (request.shopSlug() == null || request.shopSlug().isBlank()) {
+            if (user.getRole() != Role.OWNER) {
+                throw new BusinessException(ErrorCode.LOGIN_FAILED);
+            }
             shop = shopRepository.findByOwnerId(user.getId())
                     .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
             effectiveRole = Role.OWNER;
         } else {
-            if (request.shopSlug() == null || request.shopSlug().isBlank()) {
-                throw new BusinessException(ErrorCode.LOGIN_FAILED);
-            }
             Shop targetShop = shopRepository.findBySlug(request.shopSlug())
                     .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
             ShopUser shopUser = shopUserRepository.findByUserIdAndShopId(user.getId(), targetShop.getId())

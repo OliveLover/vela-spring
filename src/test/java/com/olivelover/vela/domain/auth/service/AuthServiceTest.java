@@ -193,6 +193,38 @@ class AuthServiceTest {
         }
 
         @Test
+        void 다른_매장_OWNER가_내_매장에_직원으로도_소속돼있으면_매장코드로_직원_role을_받는다() {
+            // 회귀 테스트(2026-10-24) — StaffService.createStaff()는 이메일이 이미 존재하면
+            // 전역 role이 뭐든 상관없이 그대로 재사용해서 ShopUser만 새로 추가함(다른 매장의
+            // OWNER를 내 매장 직원으로 영입하는 것도 막지 않음). 그런데 예전 login()은
+            // user.role == OWNER만 보고 분기해서, 이런 사람이 shopSlug를 정확히 보내도 무시하고
+            // 항상 본인 소유 매장으로 로그인시켜버리는 버그가 있었음 — 분기 기준을
+            // "shopSlug 유무"로 바꿔서 고침. 이 테스트는 그 특정 케이스를 고정함
+            UUID ownerUserId = UUID.randomUUID();
+            User ownerOfShopA = userOf(ownerUserId, "owner-a@vela.test", Role.OWNER);
+
+            UUID shopBId = UUID.randomUUID();
+            User ownerOfShopB = User.builder().email("owner-b@vela.test").password("x").name("사장B").phone("010").role(Role.OWNER).build();
+            Shop shopB = Shop.builder().owner(ownerOfShopB).name("B샵").slug("shop-b").build();
+            ReflectionTestUtils.setField(shopB, "id", shopBId);
+
+            // shop A에서는 본인이 OWNER, shop B에서는 createStaff로 영입된 STAFF
+            ShopUser shopUserAtShopB = shopUserOf(UUID.randomUUID(), shopB, ownerOfShopA, Role.STAFF);
+
+            LoginRequest request = new LoginRequest("owner-a@vela.test", "password1234", "shop-b");
+            when(userRepository.findByEmail("owner-a@vela.test")).thenReturn(Optional.of(ownerOfShopA));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+            when(shopRepository.findBySlug("shop-b")).thenReturn(Optional.of(shopB));
+            when(shopUserRepository.findByUserIdAndShopId(ownerUserId, shopBId)).thenReturn(Optional.of(shopUserAtShopB));
+
+            LoginResponse response = authService.login(request);
+
+            assertThat(response.shopId()).isEqualTo(shopBId);
+            assertThat(response.role()).isEqualTo(Role.STAFF);
+            verify(shopRepository, never()).findByOwnerId(any());
+        }
+
+        @Test
         void 직원이_매장코드_없이_로그인하면_LOGIN_FAILED() {
             User staff = userOf(UUID.randomUUID(), "staff@vela.test", Role.STAFF);
             LoginRequest request = new LoginRequest("staff@vela.test", "password1234", null);
