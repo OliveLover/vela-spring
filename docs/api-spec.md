@@ -2515,3 +2515,25 @@ AWS IAM 비유로 짚어서, 패치 대신 구조를 바꿈:
   `docs/test-scenarios.md`/`docs/sequence.md`의 Auth·Staff 도메인 상세 시나리오/다이어그램은
   이 재설계로 메커니즘이 통째로 바뀌어서 전면 재작성이 필요 — 이번엔 범위 밖으로 남겨둠
   (다음에 이어서 정리).
+
+2026-10-25: **로그인 요청에 `asStaff` 필드 추가 — 사장님/직원 탭 구분을 `shopSlug` 유무
+추론 대신 명시적으로.** 기존엔 `shopSlug`가 비어있는지만 보고 사장님/직원 경로를 갈랐는데,
+직원 탭인데 매장 코드를 안 적은 요청이 프론트 검증(클라이언트 측에서만 막던 것)을 우회하면
+그대로 사장님 로그인 경로로 새버리는 구멍이 있었음(사용자가 로그인 흐름을 추론만으로 직접
+발견). `LoginRequest`에 필수(`@NotNull`) `asStaff: Boolean` 필드를 추가해 백엔드가 직접
+판단하도록 바꿈 — `asStaff=true`인데 `shopSlug`가 없으면 이제 `400 INVALID_INPUT`으로 명확히
+막힘. 엔드포인트/필드 개수 변화 없음(요청 바디 필드 1개 추가뿐) — `AUTH-03` 테스트
+시나리오/`sequence.md` 다이어그램 갱신 완료(`AUTH-03-S08` 재분류, `AUTH-03-S12`/`AUTH-03-C04`
+신설, 총 테스트 작성됨 수는 70으로 증가).
+
+2026-10-25: **인증 실패 시 403이 아니라 401을 반환하도록 `JwtAuthenticationEntryPoint` 추가.**
+토큰이 없거나 유효하지 않은 요청이 `anyRequest().authenticated()`에 걸리면, Spring Security
+기본 엔트리포인트(`Http403ForbiddenEntryPoint`)가 `403`+빈 바디를 내려주고 있었음 — 위 에러
+코드 표(§0)에는 `INVALID_TOKEN`이 `401`로 문서화돼 있었는데 실제 동작은 그렇지 않았던
+간극. 프론트 `client.ts`의 "401이면 refresh 후 1회 재시도" 안전망이 정확히 `401`만 체크해서,
+클라이언트 측 선제 만료 감지를 놓치는 경우(시계 오차 등) 이 안전망이 걸리지 않는 문제로
+이어짐 — 토큰 유효시간을 10초/60초로 줄여 실제 API 호출로 재현·검증한 뒤 발견. `SecurityConfig`
+에 `exceptionHandling(authenticationEntryPoint(...))` 연결, `401 INVALID_TOKEN` + 표준
+`ApiResponse` 에러 바디로 응답하도록 수정(`@PreAuthorize` 권한 부족 시의 기존 `403
+ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개수 변화 없음(횡단 보안 인프라
+수정).
