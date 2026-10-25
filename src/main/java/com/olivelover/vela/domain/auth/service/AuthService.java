@@ -112,12 +112,18 @@ public class AuthService {
         );
     }
 
-    // 매장코드(shopSlug) 유무로 완전히 다른 두 경로를 탐 — 사장님은 User(email+password)로
-    // 인증하고, 직원은 더 이상 User를 거치지 않고 ShopUser 자신의 email+password로 직접
-    // 실패 사유는 구분해서 안 알려줌(기존 관례)
+    // request.asStaff()로 완전히 다른 두 경로를 탐 — 사장님은 User(email+password)로 인증하고,
+    // 직원은 더 이상 User를 거치지 않고 ShopUser 자신의 email+password로 직접 인증함. 실패
+    // 사유는 구분해서 안 알려줌(기존 관례). 2026-10-25 수정: 예전엔 shopSlug가 비었는지만 보고
+    // 분기했는데, 그러면 "직원 탭인데 매장코드를 안 적은 요청"도 프론트 검증을 우회하면(또는
+    // 직접 API 호출하면) 그냥 사장님 로그인으로 처리돼버리는 모호함이 있었음 — asStaff를
+    // 프론트가 명시적으로 보내게 해서 백엔드가 직접 판단하도록 바꿈
     public LoginResponse login(LoginRequest request) {
-        if (request.shopSlug() == null || request.shopSlug().isBlank()) {
+        if (!request.asStaff()) {
             return loginAsOwner(request);
+        }
+        if (request.shopSlug() == null || request.shopSlug().isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "매장 코드를 입력해주세요.");
         }
         return loginAsStaff(request);
     }

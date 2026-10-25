@@ -67,29 +67,38 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ### `POST /auth/login` — public `AUTH-03`
 
+> `asStaff` 필드 추가(2026-10-25): 예전엔 `shopSlug` 비어있는지만 보고 사장님/직원 탭을
+> 추론했는데, "직원 탭인데 매장 코드를 안 적은 요청"이 프론트 검증을 우회하면 사장님 로그인으로
+> 새버리는 구멍이 있었음(사용자가 직접 로그인 흐름을 추론만으로 발견). 프론트가 `asStaff`를
+> 명시적으로 보내게 바꿔서 백엔드가 직접 판단하도록 수정.
+
 **서비스**: `AuthServiceTest.Login` (`domain/auth/service/AuthServiceTest.java`)
-- [ ] `AUTH-03-S01` OWNER는 소유 매장으로 로그인한다 *(User 인증 → `findByOwnerId`로 매장 →
+- [x] `AUTH-03-S01` OWNER는 소유 매장으로 로그인한다 *(User 인증 → `findByOwnerId`로 매장 →
   `findByUserIdAndShopId`로 본인 ShopUser까지 찾아서 응답에 `userId`도 실리는지 확인)*
-- [ ] `AUTH-03-S02` 비밀번호가 틀리면 LOGIN_FAILED
-- [ ] `AUTH-03-S03` 이메일이 없으면 LOGIN_FAILED
-- [ ] `AUTH-03-S04` OWNER인데 소유 매장이 없으면 LOGIN_FAILED
-- [ ] `AUTH-03-S05` 직원은 매장의 ShopUser 자체 비밀번호로 로그인한다 *(2026-10-25 — 직원 로그인이
+- [x] `AUTH-03-S02` 비밀번호가 틀리면 LOGIN_FAILED
+- [x] `AUTH-03-S03` 이메일이 없으면 LOGIN_FAILED
+- [x] `AUTH-03-S04` OWNER인데 소유 매장이 없으면 LOGIN_FAILED
+- [x] `AUTH-03-S05` 직원은 매장의 ShopUser 자체 비밀번호로 로그인한다 *(2026-10-25 — 직원 로그인이
   `User`를 완전히 안 거침: `userRepository.findByEmail`이 한 번도 호출 안 되는지
   `verify(never())`로 직접 확인. 응답의 `userId`는 null)*
-- [ ] `AUTH-03-S06` 같은 이메일이 다른 매장에 독립된 직원 계정으로도 있을 수 있다 *(회귀 테스트 —
+- [x] `AUTH-03-S06` 같은 이메일이 다른 매장에 독립된 직원 계정으로도 있을 수 있다 *(회귀 테스트 —
   한쪽은 자기 매장을 소유한 User(사장님 탭), 다른 쪽은 완전히 별개 매장의 독립된 직원 ShopUser
   (직원 탭, 비밀번호도 다름)로 서로 아무 연관이 없음을 확인. `userRepository`가 전혀 안 불림)*
-- [ ] `AUTH-03-S07` 직원 비밀번호가 틀리면 LOGIN_FAILED
-- [ ] `AUTH-03-S08` 직원이 매장코드 없이 로그인하면 LOGIN_FAILED *(직원 이메일은 `users` 테이블에
-  아예 없어서 사장님 탭 경로로는 처음부터 못 찾음)*
-- [ ] `AUTH-03-S09` 매장코드가 존재하지 않으면 LOGIN_FAILED
-- [ ] `AUTH-03-S10` 이 매장 소속이 아니면 LOGIN_FAILED
-- [ ] `AUTH-03-S11` 비활성화된 직원이면 LOGIN_FAILED
+- [x] `AUTH-03-S07` 직원 비밀번호가 틀리면 LOGIN_FAILED
+- [x] `AUTH-03-S08` 직원 탭인데 매장코드가 없으면 INVALID_INPUT *(2026-10-25 — `asStaff=true`인데
+  `shopSlug`가 비어있으면 바로 400으로 막음. `userRepository`는 전혀 안 불림)*
+- [x] `AUTH-03-S09` 매장코드가 존재하지 않으면 LOGIN_FAILED
+- [x] `AUTH-03-S10` 이 매장 소속이 아니면 LOGIN_FAILED
+- [x] `AUTH-03-S11` 비활성화된 직원이면 LOGIN_FAILED
+- [x] `AUTH-03-S12` 사장님 탭이면 매장코드가 있어도 무시하고 사장님 경로로 간다 *(2026-10-25 —
+  `asStaff=false`가 최종 기준이라 `shopSlug`를 같이 보내도 라우팅엔 영향 없음을 확인.
+  `shopRepository.findBySlug`가 전혀 안 불림)*
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
-- [ ] `AUTH-03-C01` 로그인에 성공하면 200과 토큰을 반환한다
-- [ ] `AUTH-03-C02` 이메일이 비어있으면 400
-- [ ] `AUTH-03-C03` 비밀번호가 비어있으면 400
+- [x] `AUTH-03-C01` 로그인에 성공하면 200과 토큰을 반환한다
+- [x] `AUTH-03-C02` 이메일이 비어있으면 400
+- [x] `AUTH-03-C03` 비밀번호가 비어있으면 400
+- [x] `AUTH-03-C04` asStaff가 없으면 400 *(2026-10-25 신설 — `@NotNull` 검증)*
 
 ### `POST /auth/reissue` — public `AUTH-04`
 

@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -225,7 +226,7 @@ class AuthServiceTest {
             UUID shopUserId = UUID.randomUUID();
             User owner = userOf(userId, "owner@vela.test", Role.OWNER);
             ShopUser ownerShopUser = ownerShopUserOf(shopUserId, shop, owner);
-            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", null);
+            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", false, null);
             when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(owner));
             when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findByOwnerId(userId)).thenReturn(Optional.of(shop));
@@ -243,7 +244,7 @@ class AuthServiceTest {
         @Test
         void 비밀번호가_틀리면_LOGIN_FAILED() {
             User owner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
-            LoginRequest request = new LoginRequest("owner@vela.test", "wrongpassword", null);
+            LoginRequest request = new LoginRequest("owner@vela.test", "wrongpassword", false, null);
             when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(owner));
             when(passwordEncoder.matches("wrongpassword", "encoded")).thenReturn(false);
 
@@ -256,7 +257,7 @@ class AuthServiceTest {
         // AUTH-03-S03
         @Test
         void 이메일이_없으면_LOGIN_FAILED() {
-            LoginRequest request = new LoginRequest("none@vela.test", "password1234", null);
+            LoginRequest request = new LoginRequest("none@vela.test", "password1234", false, null);
             when(userRepository.findByEmail("none@vela.test")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.login(request))
@@ -270,7 +271,7 @@ class AuthServiceTest {
         void OWNER인데_소유_매장이_없으면_LOGIN_FAILED() {
             UUID userId = UUID.randomUUID();
             User owner = userOf(userId, "owner@vela.test", Role.OWNER);
-            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", null);
+            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", false, null);
             when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(owner));
             when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
             when(shopRepository.findByOwnerId(userId)).thenReturn(Optional.empty());
@@ -284,10 +285,10 @@ class AuthServiceTest {
         // AUTH-03-S05
         @Test
         void 직원은_매장의_ShopUser_자체_비밀번호로_로그인한다() {
-            // 2026-10-24 — 직원은 더 이상 User를 안 거침: userRepository는 한 번도 안 불림
+            // 직원은 User를 안 거침: userRepository는 한 번도 안 불림
             UUID shopUserId = UUID.randomUUID();
             ShopUser shopUser = staffShopUserOf(shopUserId, shop, "staff@vela.test", Role.MANAGER);
-            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "test-shop");
+            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", true, "test-shop");
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
             when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.of(shopUser));
             when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
@@ -303,17 +304,23 @@ class AuthServiceTest {
         // AUTH-03-S06
         @Test
         void 같은_이메일이_다른_매장에_독립된_직원_계정으로도_있을_수_있다() {
-            // 회귀 테스트(2026-10-24) — User/ShopUser 완전 분리 후: 같은 이메일이 한쪽은 자기
-            // 매장을 소유한 User(사장님 탭 로그인), 다른 쪽은 완전히 별개 매장의 독립된 직원
-            // ShopUser(직원 탭 로그인, 비밀번호도 다름)일 수 있음 — 서로 아무 연관이 없어서
-            // 예전처럼 "전역 role과 매장 role이 섞이는" 버그 자체가 날 수 없음
+            // A매장주인 owner-a@vela.test(User, 실존) + B매장 직원 owner-a@vela.test(ShopUser,
+            // 완전 별개) — 같은 이메일로 둘 다 "진짜" 존재해도 안 섞이는지 확인. userRepository.
+            // findByEmail("owner-a@vela.test")을 일부러 스텁해둬서, 혹시라도 코드가 실수로
+            // User 쪽을 봤다면 이 가짜 사장님 데이터가 섞여 들어와 assertion이 깨지게 함
+            User ownerOfShopA = User.builder().email("owner-a@vela.test").password("x").name("A매장사장").phone("010").role(Role.OWNER).build();
+            // 정상 코드라면 이 스텁은 끝까지 안 쓰임(= strict stub이 "불필요한 스텁"이라고
+            // 불평함) — 그게 바로 증명하려는 바라서 lenient()로 허용해둠
+            lenient().when(userRepository.findByEmail("owner-a@vela.test")).thenReturn(Optional.of(ownerOfShopA));
+
             UUID shopBId = UUID.randomUUID();
             User otherOwner = User.builder().email("other@vela.test").password("x").name("사장2").phone("010").role(Role.OWNER).build();
             Shop shopB = Shop.builder().owner(otherOwner).name("B샵").slug("shop-b").build();
             ReflectionTestUtils.setField(shopB, "id", shopBId);
+
             ShopUser staffInShopB = staffShopUserOf(UUID.randomUUID(), shopB, "owner-a@vela.test", Role.STAFF);
 
-            LoginRequest request = new LoginRequest("owner-a@vela.test", "staff-password", "shop-b");
+            LoginRequest request = new LoginRequest("owner-a@vela.test", "staff-password", true, "shop-b");
             when(shopRepository.findBySlug("shop-b")).thenReturn(Optional.of(shopB));
             when(shopUserRepository.findByShopIdAndEmail(shopBId, "owner-a@vela.test")).thenReturn(Optional.of(staffInShopB));
             when(passwordEncoder.matches("staff-password", "encoded")).thenReturn(true);
@@ -322,6 +329,9 @@ class AuthServiceTest {
 
             assertThat(response.shopId()).isEqualTo(shopBId);
             assertThat(response.role()).isEqualTo(Role.STAFF);
+            // 이 매장(shop-b)에서 B매장 직원으로 로그인했다는 건 확인했고, 그 과정에서
+            // "실존하는" A매장주인 User(findByEmail 스텁해둔 그 객체)는 단 한 번도 조회 안
+            // 됐는지까지 확인 — 즉 같은 이메일이 두 곳에 실제로 있어도 서로 완전히 독립적
             verify(userRepository, never()).findByEmail(any());
         }
 
@@ -329,7 +339,7 @@ class AuthServiceTest {
         @Test
         void 직원_비밀번호가_틀리면_LOGIN_FAILED() {
             ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
-            LoginRequest request = new LoginRequest("staff@vela.test", "wrongpassword", "test-shop");
+            LoginRequest request = new LoginRequest("staff@vela.test", "wrongpassword", true, "test-shop");
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
             when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.of(shopUser));
             when(passwordEncoder.matches("wrongpassword", "encoded")).thenReturn(false);
@@ -342,22 +352,24 @@ class AuthServiceTest {
 
         // AUTH-03-S08
         @Test
-        void 직원이_매장코드_없이_로그인하면_LOGIN_FAILED() {
-            // 직원 이메일은 users 테이블에 아예 없으므로 사장님 탭(매장코드 없음) 경로로는
-            // 처음부터 못 찾음
-            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", null);
-            when(userRepository.findByEmail("staff@vela.test")).thenReturn(Optional.empty());
+        void 직원_탭인데_매장코드가_없으면_INVALID_INPUT() {
+            // 회귀 테스트(2026-10-25 사용자 발견) — 예전엔 shopSlug가 비었는지만 보고 분기해서,
+            // 직원 탭인데 매장코드를 안 넣은 요청이 그냥 사장님 로그인 경로로 새버렸음(프론트
+            // 검증을 우회하거나 API를 직접 호출하면 재현됨). asStaff를 명시적으로 받으면서부터는
+            // 매장코드 누락을 바로 거부함 — userRepository는 아예 안 불림(사장님 경로로 안 샘)
+            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", true, null);
 
             assertThatThrownBy(() -> authService.login(request))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(ErrorCode.LOGIN_FAILED);
+                    .isEqualTo(ErrorCode.INVALID_INPUT);
+            verify(userRepository, never()).findByEmail(any());
         }
 
         // AUTH-03-S09
         @Test
         void 매장코드가_존재하지_않으면_LOGIN_FAILED() {
-            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "no-such-shop");
+            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", true, "no-such-shop");
             when(shopRepository.findBySlug("no-such-shop")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> authService.login(request))
@@ -369,7 +381,7 @@ class AuthServiceTest {
         // AUTH-03-S10
         @Test
         void 이_매장_소속이_아니면_LOGIN_FAILED() {
-            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "test-shop");
+            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", true, "test-shop");
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
             when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.empty());
 
@@ -384,7 +396,7 @@ class AuthServiceTest {
         void 비활성화된_직원이면_LOGIN_FAILED() {
             ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
             shopUser.deactivate();
-            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", "test-shop");
+            LoginRequest request = new LoginRequest("staff@vela.test", "password1234", true, "test-shop");
             when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
             when(shopUserRepository.findByShopIdAndEmail(shopId, "staff@vela.test")).thenReturn(Optional.of(shopUser));
             when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
@@ -393,6 +405,27 @@ class AuthServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.LOGIN_FAILED);
+        }
+
+        // AUTH-03-S12
+        @Test
+        void 사장님_탭이면_매장코드가_있어도_무시하고_사장님_경로로_간다() {
+            // 회귀 테스트(2026-10-25) — asStaff가 이제 유일한 분기 기준이라는 걸 명확히 함.
+            // 어쩌다 shopSlug에 값이 섞여 들어와도 asStaff=false면 무조건 사장님 경로
+            UUID userId = UUID.randomUUID();
+            UUID shopUserId = UUID.randomUUID();
+            User owner = userOf(userId, "owner@vela.test", Role.OWNER);
+            ShopUser ownerShopUser = ownerShopUserOf(shopUserId, shop, owner);
+            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", false, "test-shop");
+            when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(owner));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+            when(shopRepository.findByOwnerId(userId)).thenReturn(Optional.of(shop));
+            when(shopUserRepository.findByUserIdAndShopId(userId, shopId)).thenReturn(Optional.of(ownerShopUser));
+
+            LoginResponse response = authService.login(request);
+
+            assertThat(response.role()).isEqualTo(Role.OWNER);
+            verify(shopRepository, never()).findBySlug(any());
         }
     }
 

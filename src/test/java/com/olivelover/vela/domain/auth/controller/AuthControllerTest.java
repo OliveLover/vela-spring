@@ -51,7 +51,7 @@ class AuthControllerTest {
     @Test
     void 로그인에_성공하면_200과_토큰을_반환한다() throws Exception {
         when(authService.login(any())).thenReturn(sampleLoginResponse());
-        LoginRequest request = new LoginRequest("owner@vela.test", "password1234", null);
+        LoginRequest request = new LoginRequest("owner@vela.test", "password1234", false, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/login")
                         .contentType("application/json")
@@ -64,7 +64,7 @@ class AuthControllerTest {
     // AUTH-03-C02
     @Test
     void 이메일이_비어있으면_400() throws Exception {
-        LoginRequest request = new LoginRequest("", "password1234", null);
+        LoginRequest request = new LoginRequest("", "password1234", false, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/login")
                         .contentType("application/json")
@@ -76,7 +76,21 @@ class AuthControllerTest {
     // AUTH-03-C03
     @Test
     void 비밀번호가_비어있으면_400() throws Exception {
-        LoginRequest request = new LoginRequest("owner@vela.test", "", null);
+        LoginRequest request = new LoginRequest("owner@vela.test", "", false, null);
+
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/login")
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+    }
+
+    // AUTH-03-C04
+    @Test
+    void asStaff가_없으면_400() throws Exception {
+        // 2026-10-25 추가 — 사장님/직원 중 어느 탭인지를 프론트가 명시적으로 안 보내면
+        // 아예 요청 자체를 거부함(shopSlug 유무로 추론하던 예전 방식의 모호함을 없앰)
+        LoginRequest request = new LoginRequest("owner@vela.test", "password1234", null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/login")
                         .contentType("application/json")

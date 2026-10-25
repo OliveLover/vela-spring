@@ -99,7 +99,7 @@ sequenceDiagram
 통과시켜야 한다" 같은 교차 판단이 더 이상 필요 없어짐. 직원 등록 화면(`AddStaffModal.tsx`)은
 여전히 기준이 달라서(`STAFF-06`, "이 매장에 이미 있는가") 별개로 유지.
 
-### `POST /auth/login` `AUTH-03`
+### `POST /auth/login` `AUTH-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -112,9 +112,9 @@ sequenceDiagram
     participant Jwt as JwtProvider
     participant RTRepo as RefreshTokenRepository
 
-    C->>Ctrl: POST /auth/login {email, password, shopSlug?}
+    C->>Ctrl: POST /auth/login {email, password, asStaff, shopSlug?}
     Ctrl->>S: login(request)
-    alt shopSlug 비어있음 (사장님 탭) — loginAsOwner
+    alt asStaff == false (사장님 탭) — loginAsOwner
         S->>UserRepo: findByEmail(email)
         alt 이메일 없음
             UserRepo-->>S: empty
@@ -138,25 +138,29 @@ sequenceDiagram
                 end
             end
         end
-    else shopSlug 있음 (직원 탭) — loginAsStaff
-        S->>ShopRepo: findBySlug(shopSlug)
-        alt 매장코드 존재 안 함
-            ShopRepo-->>S: empty
-            S-->>C: LOGIN_FAILED (401)
-        else
-            ShopRepo-->>S: shop
-            S->>ShopUserRepo: findByShopIdAndEmail(shop.id, email)
-            Note over S,UserRepo: User는 한 번도 안 거침(여기선 UserRepo 호출 자체가 없음) —<br/>ShopUser 자신의 email/password로 직접 인증(2026-10-25)
-            alt 이 매장에 그 이메일 없음
-                ShopUserRepo-->>S: empty
+    else asStaff == true (직원 탭) — loginAsStaff
+        alt shopSlug 비어있음
+            S-->>C: INVALID_INPUT (400, "매장 코드를 입력해주세요.")
+        else shopSlug 있음
+            S->>ShopRepo: findBySlug(shopSlug)
+            alt 매장코드 존재 안 함
+                ShopRepo-->>S: empty
                 S-->>C: LOGIN_FAILED (401)
             else
-                ShopUserRepo-->>S: shopUser
-                S->>S: passwordEncoder.matches(password, shopUser.password)
-                alt 비밀번호 불일치 또는 비활성
+                ShopRepo-->>S: shop
+                S->>ShopUserRepo: findByShopIdAndEmail(shop.id, email)
+                Note over S,UserRepo: User는 한 번도 안 거침(여기선 UserRepo 호출 자체가 없음) —<br/>ShopUser 자신의 email/password로 직접 인증(2026-10-25)
+                alt 이 매장에 그 이메일 없음
+                    ShopUserRepo-->>S: empty
                     S-->>C: LOGIN_FAILED (401)
                 else
-                    S->>S: effectiveRole = shopUser.role, userId = null
+                    ShopUserRepo-->>S: shopUser
+                    S->>S: passwordEncoder.matches(password, shopUser.password)
+                    alt 비밀번호 불일치 또는 비활성
+                        S-->>C: LOGIN_FAILED (401)
+                    else
+                        S->>S: effectiveRole = shopUser.role, userId = null
+                    end
                 end
             end
         end
@@ -176,6 +180,13 @@ role과 매장 role이 다를 수 있다"는 혼동이 반복됐는데(다른 �
 항상 `shopUser.id`, `userId` 클레임은 사장님 세션에서만 채워짐. 실패 사유(이메일 없음/비밀번호
 틀림/매장코드 없음/소속 아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은
 맞고 비밀번호만 틀렸다" 같은 걸 못 알아내게 하기 위함.
+
+**`asStaff` 필드가 따로 필요한 이유(2026-10-25 추가)**: 예전엔 `shopSlug`가 비어있는지만 보고
+사장님/직원을 구분했는데, 이러면 "직원 탭인데 매장 코드를 깜빡 안 적은 요청"이 프론트 검증을
+우회하면(직접 API 호출 등) 그냥 사장님 로그인으로 새버리는 구멍이 있었음 — 백엔드가 "어느 탭에서
+온 요청인지"를 판단할 자체 수단이 없었던 것. 그래서 프론트가 `asStaff`를 명시적으로 보내게 하고,
+그 값이 없으면(`@NotNull`) 요청 자체를 400으로 거부함. `asStaff == true`인데 `shopSlug`가 비어있는
+경우는 더 이상 "사장님 로그인으로 흘러가는" 게 아니라 명시적으로 `INVALID_INPUT`(400)으로 막힘.
 
 ### `POST /auth/reissue` `AUTH-04`
 
