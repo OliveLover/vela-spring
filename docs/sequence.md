@@ -188,7 +188,7 @@ role과 매장 role이 다를 수 있다"는 혼동이 반복됐는데(다른 �
 그 값이 없으면(`@NotNull`) 요청 자체를 400으로 거부함. `asStaff == true`인데 `shopSlug`가 비어있는
 경우는 더 이상 "사장님 로그인으로 흘러가는" 게 아니라 명시적으로 `INVALID_INPUT`(400)으로 막힘.
 
-### `POST /auth/reissue` `AUTH-04`
+### `POST /auth/reissue` `AUTH-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -247,7 +247,7 @@ sequenceDiagram
 또 호출해서 재조회했는데, 이제 재조회할 "두 번째 신원" 자체가 없어져서 그 호출이 통째로
 사라짐(권한 상승 버그 클래스가 구조적으로 불가능해짐).
 
-### `POST /auth/logout` `AUTH-05`
+### `POST /auth/logout` `AUTH-05` ✅
 
 ```mermaid
 sequenceDiagram

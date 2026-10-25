@@ -103,23 +103,23 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /auth/reissue` — public `AUTH-04`
 
 **서비스**: `AuthServiceTest.Reissue` (`domain/auth/service/AuthServiceTest.java`)
-- [ ] `AUTH-04-S01` 유효한 토큰이면 재발급하고 현재 role을 그대로 싣는다 *(2026-10-25 — `stored.
+- [x] `AUTH-04-S01` 유효한 토큰이면 재발급하고 현재 role을 그대로 싣는다 *(2026-10-25 — `stored.
   getShopUser()`는 JPA 지연 로딩이라 재발급마다 DB에서 다시 읽힘. 재조회할 "두 번째 신원" 자체가
   없어져서 예전처럼 `shopUserRepository.findByUserIdAndShopId`를 또 호출할 필요가 없어짐)*
-- [ ] `AUTH-04-S02` OWNER 세션이면 userId 클레임도 같이 실어서 재발급한다
-- [ ] `AUTH-04-S03` 토큰이 유효하지 않으면 INVALID_TOKEN
-- [ ] `AUTH-04-S04` 저장된 토큰이 없으면 INVALID_TOKEN
-- [ ] `AUTH-04-S05` 이미 폐기된 토큰이면 REFRESH_TOKEN_REUSED로 이 세션을 무효화한다 *(토큰 재사용
+- [x] `AUTH-04-S02` OWNER 세션이면 userId 클레임도 같이 실어서 재발급한다
+- [x] `AUTH-04-S03` 토큰이 유효하지 않으면 INVALID_TOKEN
+- [x] `AUTH-04-S04` 저장된 토큰이 없으면 INVALID_TOKEN
+- [x] `AUTH-04-S05` 이미 폐기된 토큰이면 REFRESH_TOKEN_REUSED로 이 세션을 무효화한다 *(토큰 재사용
   탐지 → 탈취 의심 시 `revokeAllByShopUserId` 호출. 2026-10-25 — 무효화 범위가 "그 사람의 모든
   매장 세션"에서 "이 로그인 세션 하나"로 좁아짐, `RefreshToken.shopUser` 단일 FK 덕분)*
-- [ ] `AUTH-04-S06` 만료된 토큰이면 EXPIRED_TOKEN
-- [ ] `AUTH-04-S07` 비활성화된 직원이면 INVALID_TOKEN *(2026-10-25 겸사겸사 고침 — 예전엔 비활성화/
+- [x] `AUTH-04-S06` 만료된 토큰이면 EXPIRED_TOKEN
+- [x] `AUTH-04-S07` 비활성화된 직원이면 INVALID_TOKEN *(2026-10-25 겸사겸사 고침 — 예전엔 비활성화/
   삭제된 직원의 리프레시 토큰이 만료 전까지 계속 유효하던 갭이 있었음)*
-- [ ] `AUTH-04-S08` 삭제된 직원이면 INVALID_TOKEN
+- [x] `AUTH-04-S08` 삭제된 직원이면 INVALID_TOKEN
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
-- [ ] `AUTH-04-C01` 재발급에 성공하면 200과 새 토큰을 반환한다
-- [ ] `AUTH-04-C02` refresh_token이 비어있으면 400
+- [x] `AUTH-04-C01` 재발급에 성공하면 200과 새 토큰을 반환한다
+- [x] `AUTH-04-C02` refresh_token이 비어있으면 400
 
 > `logout`(`AUTH-05`)은 단순 CRUD라 범위 밖(테스트 없음, ID는 api-spec.md에 부여돼 있지만 하위
 > 시나리오 없음).
