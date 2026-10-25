@@ -30,7 +30,7 @@
 > 직원(MANAGER/STAFF)은 더 이상 `User`를 거치지 않고 `ShopUser` 자신의 email/password로 완전히
 > 독립된 매장별 계정이 됨. 아래 다이어그램 전부 새로 그림, ✅ 표시도 전부 리셋.
 
-### `POST /auth/signup` `AUTH-01`
+### `POST /auth/signup` `AUTH-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -77,7 +77,7 @@ sequenceDiagram
 (모든 세션에 항상 존재), `userId`는 OWNER 세션에서만 채워지는 별도 nullable 클레임(`/users/me`
 전용).
 
-### `GET /auth/check-email` `AUTH-02`
+### `GET /auth/check-email` `AUTH-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -116,28 +116,42 @@ sequenceDiagram
     Ctrl->>S: login(request)
     alt shopSlug 비어있음 (사장님 탭) — loginAsOwner
         S->>UserRepo: findByEmail(email)
-        alt 이메일 없음 또는 비밀번호 불일치
+        alt 이메일 없음
+            UserRepo-->>S: empty
             S-->>C: LOGIN_FAILED (401)
-        else 인증 성공
-            S->>ShopRepo: findByOwnerId(user.id)
-            alt 소유 매장 없음
+        else 이메일 있음
+            UserRepo-->>S: user
+            S->>S: passwordEncoder.matches(password, user.password)
+            alt 비밀번호 불일치
                 S-->>C: LOGIN_FAILED (401)
-            else
-                S->>ShopUserRepo: findByUserIdAndShopId(user.id, shop.id)
-                Note over S,ShopUserRepo: 본인 ShopUser(=signup() 때 같이 만들어진 행)를 찾음
-                S->>S: effectiveRole = OWNER, userId 클레임 채움
+            else 인증 성공
+                S->>ShopRepo: findByOwnerId(user.id)
+                alt 소유 매장 없음
+                    ShopRepo-->>S: empty
+                    S-->>C: LOGIN_FAILED (401)
+                else
+                    ShopRepo-->>S: shop
+                    S->>ShopUserRepo: findByUserIdAndShopId(user.id, shop.id)
+                    ShopUserRepo-->>S: shopUser
+                    Note over S,ShopUserRepo: 본인 ShopUser(=signup() 때 같이 만들어진 행)를 찾음
+                    S->>S: effectiveRole = OWNER, userId 클레임 채움
+                end
             end
         end
     else shopSlug 있음 (직원 탭) — loginAsStaff
         S->>ShopRepo: findBySlug(shopSlug)
         alt 매장코드 존재 안 함
+            ShopRepo-->>S: empty
             S-->>C: LOGIN_FAILED (401)
         else
+            ShopRepo-->>S: shop
             S->>ShopUserRepo: findByShopIdAndEmail(shop.id, email)
             Note over S,UserRepo: User는 한 번도 안 거침(여기선 UserRepo 호출 자체가 없음) —<br/>ShopUser 자신의 email/password로 직접 인증(2026-10-25)
             alt 이 매장에 그 이메일 없음
+                ShopUserRepo-->>S: empty
                 S-->>C: LOGIN_FAILED (401)
             else
+                ShopUserRepo-->>S: shopUser
                 S->>S: passwordEncoder.matches(password, shopUser.password)
                 alt 비밀번호 불일치 또는 비활성
                     S-->>C: LOGIN_FAILED (401)

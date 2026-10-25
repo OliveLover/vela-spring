@@ -50,7 +50,6 @@ public class AuthService {
         return slug;
     }
 
-    // users 테이블엔 이제 매장 소유자(OWNER)만 들어감(2026-10-24, User/ShopUser 완전 분리) —
     // StaffService.createStaff()가 더 이상 User를 만들지 않으므로 단순 존재 체크로 충분함
     @Transactional(readOnly = true)
     public CheckEmailResponse checkEmail(String email) {
@@ -115,7 +114,7 @@ public class AuthService {
 
     // 매장코드(shopSlug) 유무로 완전히 다른 두 경로를 탐 — 사장님은 User(email+password)로
     // 인증하고, 직원은 더 이상 User를 거치지 않고 ShopUser 자신의 email+password로 직접
-    // 인증함(2026-10-24, User/ShopUser 완전 분리). 실패 사유는 구분해서 안 알려줌(기존 관례)
+    // 실패 사유는 구분해서 안 알려줌(기존 관례)
     public LoginResponse login(LoginRequest request) {
         if (request.shopSlug() == null || request.shopSlug().isBlank()) {
             return loginAsOwner(request);

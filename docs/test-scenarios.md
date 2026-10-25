@@ -44,12 +44,12 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /auth/signup` — public `AUTH-01`
 
 **서비스**: `AuthServiceTest.Signup` (`domain/auth/service/AuthServiceTest.java`)
-- [ ] `AUTH-01-S01` 정상 가입하면 매장과 OWNER ShopUser를 같이 생성한다 *(OWNER의 ShopUser도
+- [x] `AUTH-01-S01` 정상 가입하면 매장과 OWNER ShopUser를 같이 생성한다 *(OWNER의 ShopUser도
   email/name/phone을 User에서 그대로 미러링해서 생성되는지까지 ArgumentCaptor로 확인)*
-- [ ] `AUTH-01-S02` 이미 존재하는 이메일이면 EMAIL_DUPLICATED *(2026-10-25 — `users` 테이블엔
+- [x] `AUTH-01-S02` 이미 존재하는 이메일이면 EMAIL_DUPLICATED *(2026-10-25 — `users` 테이블엔
   이제 매장 소유자만 들어가므로(직원은 더 이상 User를 안 만듦), 다시 단순한 `existsByEmail`
   기준으로 돌아옴)*
-- [ ] `AUTH-01-S03` 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다 *(`generateUniqueSlug()`의
+- [x] `AUTH-01-S03` 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다 *(`generateUniqueSlug()`의
   `do-while` 재시도 로직 — `existsBySlug`를 `true, false` 순서로 스텁해서 첫 번째 충돌 후 실제로
   재시도가 일어나는지 `verify(times(2))`로 직접 확인)*
 
@@ -58,8 +58,8 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /auth/check-email` — public `AUTH-02`
 
 **서비스**: `AuthServiceTest.CheckEmail` (`domain/auth/service/AuthServiceTest.java`)
-- [ ] `AUTH-02-S01` 존재하지 않는 이메일이면 exists false
-- [ ] `AUTH-02-S02` 이미 존재하는 이메일이면 exists true *(2026-10-25 — `signup()`과 마찬가지로
+- [x] `AUTH-02-S01` 존재하지 않는 이메일이면 exists false
+- [x] `AUTH-02-S02` 이미 존재하는 이메일이면 exists true *(2026-10-25 — `signup()`과 마찬가지로
   단순 `existsByEmail`로 돌아옴. "다른 매장 직원으로만 있으면" 같은 교차 판단은 더 이상 필요
   없음 — `users`/`shop_users`가 완전히 분리된 네임스페이스라서)*
 

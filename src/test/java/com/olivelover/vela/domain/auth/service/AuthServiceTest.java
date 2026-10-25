@@ -160,8 +160,7 @@ class AuthServiceTest {
         // AUTH-01-S02
         @Test
         void 이미_존재하는_이메일이면_EMAIL_DUPLICATED() {
-            // 2026-10-24 — users 테이블엔 이제 매장 소유자만 들어가므로(직원은 더 이상 User를
-            // 안 만듦), "이메일이 User로 존재하는가"가 다시 그대로 진짜 중복 기준이 됨
+            // "이메일이 User로 존재하는가"가 중복 기준이 됨
             when(userRepository.existsByEmail("exists@vela.test")).thenReturn(true);
             SignupRequest request = new SignupRequest("exists@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
 
