@@ -307,7 +307,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /users/me` `USER-02`
+### `PATCH /users/me` `USER-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -333,7 +333,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /users/me/password` `USER-03`
+### `PATCH /users/me/password` `USER-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -360,7 +360,7 @@ sequenceDiagram
     end
 ```
 
-### `GET /users/me/avatar-presets` `USER-04`
+### `GET /users/me/avatar-presets` `USER-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -382,7 +382,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /users/me/avatar` & `POST /users/me/avatar` `USER-05` `USER-06`
+### `PATCH /users/me/avatar` & `POST /users/me/avatar` `USER-05` ✅ `USER-06` ✅
 
 ```mermaid
 sequenceDiagram
