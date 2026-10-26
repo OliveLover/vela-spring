@@ -286,7 +286,7 @@ sequenceDiagram
 > 대신 `/staff/me`(5장 `STAFF-07`~`STAFF-09`)를 씀. `PATCH /users/me`는 추가로 `ShopUser`
 > 표시용 사본(OWNER 본인 행의 email/name/phone)도 같이 동기화하도록 바뀜(아래 참고).
 
-### `GET /users/me` `USER-01`
+### `GET /users/me` `USER-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -321,8 +321,10 @@ sequenceDiagram
     C->>Ctrl: PATCH /users/me {name, phone}
     Ctrl->>S: updateMe(userId, request)
     S->>Repo: findById(userId)
+    Repo-->>S: user (없으면 USER_NOT_FOUND)
     S->>S: user.changeName(name)<br/>user.updatePhone(phone)
     S->>ShopUserRepo: findByUserId(userId)
+    ShopUserRepo-->>S: shopUser 또는 empty
     opt 본인 ShopUser 행 있음
         S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
         Note over S,ShopUserRepo: 2026-10-25 추가 — 안 하면 listBookableStaff()/감사이력<br/>표시가 User를 바꿔도 옛날 이름으로 남음(ShopUser가<br/>표시용 사본을 따로 들고 있어서)
@@ -344,6 +346,7 @@ sequenceDiagram
     C->>Ctrl: PATCH /users/me/password {currentPassword, newPassword}
     Ctrl->>S: changePassword(userId, request)
     S->>Repo: findById(userId)
+    Repo-->>S: user (없으면 USER_NOT_FOUND)
     S->>Enc: matches(currentPassword, user.password)
     alt 불일치
         Enc-->>S: false
@@ -396,6 +399,7 @@ sequenceDiagram
             S-->>C: INVALID_INPUT (400)
         else
             S->>Repo: findById(userId)
+            Repo-->>S: user (없으면 USER_NOT_FOUND)
             S->>S: deleteOldCustomAvatar(user)
             Note over S,S3: 직접 업로드했던 이전 사진(profile-image/{userId}/...)만 지움 —<br/>기본 제공 이미지는 다른 유저도 같이 참조하는 공유 자산이라 절대 안 지움
             opt 이전 키가 내 커스텀 업로드였음
@@ -412,6 +416,7 @@ sequenceDiagram
             S-->>C: INVALID_INPUT (400)
         else
             S->>Repo: findById(userId)
+            Repo-->>S: user (없으면 USER_NOT_FOUND)
             S->>S: deleteOldCustomAvatar(user) (위와 동일 가드)
             opt 이전 키가 내 커스텀 업로드였음
                 S->>S3: deleteObject(oldKey)
@@ -445,6 +450,7 @@ sequenceDiagram
     C->>Ctrl: GET /shop/settings
     Ctrl->>S: getSettings(shopId)
     S->>Repo: findById(shopId)
+    Repo-->>S: shop (없으면 SHOP_NOT_FOUND)
     opt businessDocumentKey 있음
         S->>S: presignGetUrl + 확장자로 pdf/image 타입 판별
     end
@@ -465,11 +471,13 @@ sequenceDiagram
         C->>Ctrl: {name, phone, address}
         Ctrl->>S: updateInfo(shopId, request)
         S->>Repo: findById(shopId)
+        Repo-->>S: shop (없으면 SHOP_NOT_FOUND)
         S->>S: shop.updateInfo(name, phone, address)
     else PATCH /shop/settings/business
         C->>Ctrl: {businessRegistrationNumber, businessOwnerName, businessAddress}
         Ctrl->>S: updateBusinessInfo(shopId, request)
         S->>Repo: findById(shopId)
+        Repo-->>S: shop (없으면 SHOP_NOT_FOUND)
         S->>S: shop.updateBusinessInfo(...)
     end
     S-->>Ctrl: ShopSettingsResponse
@@ -493,6 +501,7 @@ sequenceDiagram
             S-->>C: INVALID_INPUT (400)
         else
             S->>Repo: findById(shopId)
+            Repo-->>S: shop (없으면 SHOP_NOT_FOUND)
             opt 기존 문서 있음
                 S->>S3: deleteObject(기존 key)
             end
@@ -503,6 +512,7 @@ sequenceDiagram
         C->>Ctrl: (바디 없음)
         Ctrl->>S: deleteBusinessDocument(shopId)
         S->>Repo: findById(shopId)
+        Repo-->>S: shop (없으면 SHOP_NOT_FOUND)
         opt 기존 문서 있음
             S->>S3: deleteObject(기존 key)
         end
@@ -528,10 +538,11 @@ sequenceDiagram
     participant Repo as ServiceRepository
 
     C->>Ctrl: POST /services {name, price, durationMinutes}
-    Ctrl->>S: createService(shopId, request, actorUserId)
+    Ctrl->>S: createService(shopId, request, actorShopUserId)
     S->>ShopRepo: findById(shopId)
     ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
-    S->>ShopUserRepo: findByUserIdAndShopId(actorUserId, shopId)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     Note over S,ShopUserRepo: 없으면 null로 두고 진행(createdBy 기록용이라 필수 아님)
     S->>Repo: save(Service.builder()...)
     S-->>Ctrl: ServiceResponse
@@ -566,6 +577,7 @@ sequenceDiagram
     C->>Ctrl: PATCH /services/{id} {name, price, durationMinutes, isActive}
     Ctrl->>S: updateService(shopId, serviceId, request, actorUserId)
     S->>Repo: findById(serviceId)
+    Repo-->>S: service (없으면/삭제됨/다른매장 SERVICE_NOT_FOUND)
     alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
         S-->>C: SERVICE_NOT_FOUND (404)
     else
@@ -587,6 +599,7 @@ sequenceDiagram
     C->>Ctrl: DELETE /services/{id}
     Ctrl->>S: deleteService(shopId, serviceId)
     S->>Repo: findById(serviceId)
+    Repo-->>S: service (없으면/삭제됨/다른매장 SERVICE_NOT_FOUND)
     alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
         S-->>C: SERVICE_NOT_FOUND (404)
     else 찾음
@@ -658,6 +671,7 @@ sequenceDiagram
             S-->>C: EMAIL_DUPLICATED (409)
         else
             S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: shopUser 또는 null
             Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
             S->>Enc: encode(password)
             S->>ShopUserRepo: save(ShopUser(shop, email, password, name, phone, role, createdBy))
@@ -687,12 +701,14 @@ sequenceDiagram
         C->>Ctrl: GET /staff
         Ctrl->>S: listStaff(shopId)
         S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+        Repo-->>S: List<ShopUser>
         S->>S: role == OWNER인 행 제외
         Note over S: 사장님은 "직원"이 아니므로 관리 목록에서 숨김
     else GET /staff/bookable (예약 담당자 선택용)
         C->>Ctrl: GET /staff/bookable
         Ctrl->>S: listBookableStaff(shopId)
         S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+        Repo-->>S: List<ShopUser>
         Note over S: OWNER도 포함 — 사장님도 직접 시술을 맡을 수 있어서<br/>(OWNER 행도 email/name/phone이 User를 미러링하고 있어<br/>표시가 끊김없이 됨)
     end
     S-->>Ctrl: List<StaffResponse>
@@ -714,6 +730,7 @@ sequenceDiagram
         S-->>C: INVALID_INPUT (400)
     else
         S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: STAFF_NOT_FOUND (404)
         else
@@ -740,6 +757,7 @@ sequenceDiagram
     C->>Ctrl: DELETE /staff/{id}
     Ctrl->>S: deleteStaff(shopId, shopUserId)
     S->>Repo: findById(shopUserId)
+    Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
     alt 없음 OR 다른 매장 소속
         S-->>C: STAFF_NOT_FOUND (404)
     else 찾음
@@ -766,17 +784,20 @@ sequenceDiagram
         C->>Ctrl: GET /staff/me
         Ctrl->>S: getMe(principal.shopUserId)
         S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser
         S-->>Ctrl: StaffMeResponse
     else PATCH /staff/me
         C->>Ctrl: PATCH /staff/me {name, phone}
         Ctrl->>S: updateMe(principal.shopUserId, request)
         S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser
         S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
         S-->>Ctrl: StaffMeResponse
     else PATCH /staff/me/password
         C->>Ctrl: PATCH /staff/me/password {currentPassword, newPassword}
         Ctrl->>S: changeMyPassword(principal.shopUserId, request)
         S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser
         S->>Enc: matches(currentPassword, shopUser.password)
         alt 불일치
             S-->>C: INVALID_CURRENT_PASSWORD (400)
@@ -812,15 +833,18 @@ sequenceDiagram
         C->>Ctrl: GET /customers
         Ctrl->>S: listCustomers(shopId)
         S->>Repo: findByShopIdAndIsActiveTrue(shopId)
+        Repo-->>S: List<Customer>
     else POST /customers
         C->>Ctrl: {name, phone, memo, birthDate, gender}
-        Ctrl->>S: createCustomer(shopId, request, actorUserId)
+        Ctrl->>S: createCustomer(shopId, request, actorShopUserId)
         S->>Repo: existsByShopIdAndPhone(shopId, phone)
         alt 전화번호 중복
             S-->>C: CUSTOMER_PHONE_DUPLICATED (409)
         else
             S->>ShopRepo: findById(shopId)
-            S->>ShopUserRepo: findByUserIdAndShopId(actorUserId, shopId)
+            ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
             S->>Repo: save(Customer.builder()...)
         end
     end
@@ -841,6 +865,7 @@ sequenceDiagram
         C->>Ctrl: {name, phone, memo, birthDate, gender}
         Ctrl->>S: updateCustomer(shopId, customerId, request, actorUserId)
         S->>Repo: findById(customerId)
+        Repo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_NOT_FOUND (404)
         else
@@ -854,6 +879,7 @@ sequenceDiagram
         C->>Ctrl: DELETE /customers/{id}
         Ctrl->>S: deleteCustomer(shopId, customerId)
         S->>Repo: findById(customerId)
+        Repo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_NOT_FOUND (404)
         else
@@ -876,6 +902,7 @@ sequenceDiagram
     C->>Ctrl: PATCH /customers/{id}/blacklist {isBlacklisted, reason}
     Ctrl->>S: updateBlacklist(shopId, customerId, request, actorUserId)
     S->>Repo: findById(customerId)
+    Repo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
     alt 없음 OR 다른 매장 소속
         S-->>C: CUSTOMER_NOT_FOUND (404)
     else
@@ -902,12 +929,13 @@ sequenceDiagram
     alt GET .../credit-transactions
         C->>Ctrl: GET
         Ctrl->>S: listCreditTransactions(shopId, customerId)
-        S->>Repo: findById + 매장 소속 확인
+        S->>Repo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>CTRepo: findByCustomerIdOrderByCreatedAtDesc(customerId)
+        CTRepo-->>S: List<CreditTransaction>
     else POST .../credit (선결제 충전)
         C->>Ctrl: {payments: [{method, amount}, ...]}
         Ctrl->>S: addCredit(shopId, customerId, request)
-        S->>Repo: findById + 매장 소속 확인
+        S->>Repo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>S: totalAmount = sum(payments)<br/>method = 결제수단이 섞이면 null
         S->>S: customer.adjustCredit(+totalAmount)
         S->>CTRepo: save(note="선결제 충전")
@@ -915,6 +943,7 @@ sequenceDiagram
         C->>Ctrl: GET
         Ctrl->>S: listCreditTopUpsForShop(shopId)
         S->>CTRepo: findByCustomer_Shop_IdAndNoteOrderByCreatedAtDesc(shopId, "선결제 충전")
+        CTRepo-->>S: List<CreditTransaction>
         Note over S,CTRepo: note 문자열 매칭으로 "수동 충전"만 가려냄 —<br/>예약 결제 초과분이 자동으로 적립되는 크레딧(다른 note)은 여기 안 섞임
     end
     S-->>Ctrl: Response(List)
@@ -935,8 +964,9 @@ sequenceDiagram
     alt GET .../bookings (예약 이력 전체, 취소/노쇼 포함)
         C->>Ctrl: GET
         Ctrl->>S: listBookingsByCustomer(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인
+        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>Repo: findByCustomerIdOrderByStartsAtDesc(customerId)
+        Repo-->>S: List<Booking>
         Note over S: BookingItem 배치 로딩 +<br/>그룹(방문) 단위로 저장된 사진을 전/후로 나눠서 묶음
         loop 사진마다
             S->>S3Url: presignGetUrl(s3Key)
@@ -944,8 +974,9 @@ sequenceDiagram
     else GET .../payment-history (고객별 수납 이력)
         C->>Ctrl: GET
         Ctrl->>S: listPaymentHistoryForCustomer(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인
+        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>Repo: findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc
+        Repo-->>S: List<Booking>
         Note over S: 매장 전체 수납 이력(GET /bookings/payment-history)과<br/>완전히 같은 그룹 병합 로직 재사용 — 6장 참고
     end
     S-->>Ctrl: List<BookingResponse>
@@ -969,6 +1000,7 @@ sequenceDiagram
         Ctrl->>S: purchase(shopId, customerId, request)
         S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>PlanRepo: findById(planId)
+        PlanRepo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
         alt 상품 없음 OR 삭제됨 OR 다른 매장
             S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
         else
@@ -987,8 +1019,9 @@ sequenceDiagram
     else GET (고객의 회원권 목록)
         C->>Ctrl: GET
         Ctrl->>S: listMemberships(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인
+        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
+        Repo-->>S: List<CustomerMembership>
     end
     S-->>Ctrl: CustomerMembershipResponse(List)
     Ctrl-->>C: 200/201
@@ -1007,10 +1040,12 @@ sequenceDiagram
     C->>Ctrl: GET
     Ctrl->>S: listTransactions(shopId, customerId, membershipId)
     S->>Repo: findById(membershipId)
+    Repo-->>S: membership (없으면/다른고객/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
     alt 없음 OR 이 고객 소속 아님 OR 다른 매장 소속
         S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
     else
         S->>TxRepo: findByCustomerMembershipIdOrderByCreatedAtDesc(membershipId)
+        TxRepo-->>S: List<MembershipTransaction>
         S-->>Ctrl: List<MembershipTransactionResponse>
         Ctrl-->>C: 200
     end
@@ -1033,8 +1068,9 @@ sequenceDiagram
     alt POST (구매)
         C->>Ctrl: {planId, payments: [...]}
         Ctrl->>S: purchase(shopId, customerId, request)
-        S->>CustRepo: findById + 매장 소속 확인
+        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>PlanRepo: findById(planId)
+        PlanRepo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
         alt 상품 없음/삭제됨/다른 매장
             S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
         else
@@ -1046,6 +1082,7 @@ sequenceDiagram
                 else
                     S->>Repo: save(CustomerSubscription(expiresAt=now+durationMonths))
                     S->>PlanItemRepo: findBySubscriptionPlanId(plan.id)
+                    PlanItemRepo-->>S: List<SubscriptionPlanItem>
                     loop 상품의 항목(서비스)마다
                         S->>ItemRepo: save(CustomerSubscriptionItem 스냅샷 복사<br/>+ 첫 주기분 바로 지급)
                         S->>TxRepo: save(note="구독 구매")
@@ -1056,9 +1093,11 @@ sequenceDiagram
     else GET (고객의 구독 목록)
         C->>Ctrl: GET
         Ctrl->>S: listSubscriptions(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인
+        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
         S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
+        Repo-->>S: List<CustomerSubscription>
         S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
+        ItemRepo-->>S: List<CustomerSubscriptionItem>
         loop 항목마다
             S->>S: item.refillIfDue(now, subscription.expiresAt)
             opt 리필됨
@@ -1092,14 +1131,17 @@ sequenceDiagram
     C->>Ctrl: GET
     Ctrl->>S: listItemTransactions(shopId, customerId, subscriptionId, itemId)
     S->>Repo: findById(subscriptionId)
+    Repo-->>S: subscription (없으면/다른고객/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
     alt 없음 OR 이 고객 소속 아님 OR 다른 매장 소속
         S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
     else
         S->>ItemRepo: findById(itemId)
+        ItemRepo-->>S: item (없으면/다른구독 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND)
         alt 없음 OR 이 구독 소속 아님
             S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
         else
             S->>TxRepo: findByCustomerSubscriptionItemIdOrderByCreatedAtDesc(itemId)
+            TxRepo-->>S: List<SubscriptionTransaction>
             S-->>Ctrl: List<SubscriptionTransactionResponse>
             Ctrl-->>C: 200
         end
@@ -1124,11 +1166,13 @@ sequenceDiagram
     C->>Ctrl: POST /membership-plans {name, type, serviceId?, price, grantedAmount?, grantedCount?, validDays?}
     Ctrl->>S: createPlan(shopId, request, actorUserId)
     S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
     alt type == COUNT (횟수형)
         alt serviceId == null
             S-->>C: INVALID_INPUT (400) "서비스를 선택해주세요"
         else
             S->>SvcRepo: findById(serviceId)
+            SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
             alt 없음 OR 다른 매장 소속
                 S-->>C: SERVICE_NOT_FOUND (404)
             end
@@ -1190,6 +1234,7 @@ sequenceDiagram
         C->>Ctrl: {name, serviceId?, price, grantedAmount?, grantedCount?, validDays, isActive}
         Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
         S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
         alt 없음 OR 삭제됨 OR 다른 매장
             S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
         else
@@ -1200,6 +1245,7 @@ sequenceDiagram
         C->>Ctrl: DELETE
         Ctrl->>S: deletePlan(shopId, planId)
         S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
         alt 없음 OR 삭제됨 OR 다른 매장
             S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
         else
@@ -1228,10 +1274,12 @@ sequenceDiagram
         C->>Ctrl: GET
         Ctrl->>S: listAllForShop(shopId)
         S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
+        Repo-->>S: List<CustomerMembership>
     else PATCH /memberships/{id} (유효기간 + 잔여량 조정)
         C->>Ctrl: {expiresAt, remainingValue?}
         Ctrl->>S: adjust(shopId, membershipId, request, actorUserId)
         S->>Repo: findById(membershipId)
+        Repo-->>S: membership (없으면/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
         else
@@ -1273,6 +1321,7 @@ sequenceDiagram
     C->>Ctrl: POST /subscription-plans {name, price, durationMonths, items: [...]}
     Ctrl->>S: createPlan(shopId, request, actorUserId)
     S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
     S->>Repo: save(SubscriptionPlan.builder()...)
     loop 요청의 항목(item)마다
         alt item.type == AMOUNT (금액형, 서비스 무관)
@@ -1288,6 +1337,7 @@ sequenceDiagram
                 S-->>C: INVALID_INPUT (400)
             else
                 S->>SvcRepo: findById(serviceId)
+                SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
                 alt 없음 OR 다른 매장 소속
                     S-->>C: SERVICE_NOT_FOUND (404)
                 end
@@ -1316,7 +1366,9 @@ sequenceDiagram
     C->>Ctrl: GET /subscription-plans
     Ctrl->>S: listPlans(shopId)
     S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    Repo-->>S: List<SubscriptionPlan>
     S->>ItemRepo: findBySubscriptionPlanIdIn(상품id들)
+    ItemRepo-->>S: List<SubscriptionPlanItem>
     S->>S: 상품id별로 항목들을 묶어서 응답에 같이 실음
     S-->>Ctrl: List<SubscriptionPlanResponse>
     Ctrl-->>C: 200
@@ -1336,6 +1388,7 @@ sequenceDiagram
         C->>Ctrl: {name, price, durationMonths, isActive, items: [...]}
         Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
         S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
         alt 없음 OR 삭제됨 OR 다른 매장
             S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
         else
@@ -1350,6 +1403,7 @@ sequenceDiagram
         C->>Ctrl: DELETE
         Ctrl->>S: deletePlan(shopId, planId)
         S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
         alt 없음 OR 삭제됨 OR 다른 매장
             S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
         else
@@ -1383,7 +1437,9 @@ sequenceDiagram
     C->>Ctrl: GET /subscriptions (매장 전체 현황)
     Ctrl->>S: listAllForShop(shopId)
     S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
+    Repo-->>S: List<CustomerSubscription>
     S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
+    ItemRepo-->>S: List<CustomerSubscriptionItem>
     loop 항목마다
         S->>S: item.refillIfDue(now, subscription.expiresAt)
         opt 리필됨
@@ -1410,6 +1466,7 @@ sequenceDiagram
         C->>Ctrl: {expiresAt}
         Ctrl->>S: updateExpiry(shopId, subscriptionId, request, actorUserId)
         S->>Repo: findById(subscriptionId)
+        Repo-->>S: subscription (없으면/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
         else
@@ -1419,6 +1476,7 @@ sequenceDiagram
         C->>Ctrl: {remainingValue}
         Ctrl->>S: adjustItemRemaining(shopId, itemId, request, actorUserId)
         S->>ItemRepo: findById(itemId)
+        ItemRepo-->>S: item (없으면/다른매장 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
         else
@@ -1455,6 +1513,7 @@ sequenceDiagram
     C->>Ctrl: POST /bookings {customerId, shopUserId?, serviceId, date, startTime, note?, consultationId?}
     Ctrl->>S: createBooking(shopId, request, actorUserId)
     S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
     S->>CustRepo: findById(customerId) + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
     opt consultationId 있음 (상담에서 "예약 잡기"로 생성)
         S->>ConsultRepo: findById + 매장 소속 확인 (CONSULTATION_NOT_FOUND)
@@ -1462,20 +1521,24 @@ sequenceDiagram
     S->>GroupRepo: save(BookingGroup) + 예약번호 발급
     Note over S,GroupRepo: 서비스 1개짜리(단건)도 항상 그룹 1개 하위로 생성됨 —<br/>그룹 메모/그룹 결제수단 같은 "방문 단위" 기능을 단건에도 그대로 쓰기 위함(2026-10-13)
     S->>SvcRepo: findById(serviceId)
+    SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
     alt 없음 OR 다른 매장 소속
         S-->>C: SERVICE_NOT_FOUND (404)
     else
         opt shopUserId 있음
             S->>ShopUserRepo: findById(shopUserId)
+            ShopUserRepo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
             alt 없음 OR 다른 매장 소속
                 S-->>C: STAFF_NOT_FOUND (404)
             end
             S->>BookingRepo: findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(겹침 체크)
+            BookingRepo-->>S: 겹침 있음/없음
             alt 담당자 시간 겹침
                 S-->>C: BOOKING_TIME_CONFLICT (409)
             end
         end
         S->>BookingRepo: findFirstByCustomerIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(겹침 체크)
+        BookingRepo-->>S: 겹침 있음/없음
         alt 고객 시간 겹침
             S-->>C: BOOKING_TIME_CONFLICT (409)
         end
@@ -1508,7 +1571,9 @@ sequenceDiagram
     C->>Ctrl: GET /bookings?from=&to=
     Ctrl->>S: listBookings(shopId, from, to)
     S->>Repo: findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc
+    Repo-->>S: List<Booking>
     S->>ItemRepo: findByBookingIdIn(배치 로딩, N+1 방지)
+    ItemRepo-->>S: Map<bookingId, List<BookingItem>>
     S-->>Ctrl: List<BookingResponse>
     Ctrl-->>C: 200
 ```
@@ -1526,7 +1591,9 @@ sequenceDiagram
     C->>Ctrl: GET /bookings/history
     Ctrl->>S: listAllForShop(shopId)
     S->>Repo: findByShopIdOrderByStartsAtDesc(shopId)
+    Repo-->>S: List<Booking>
     S->>ItemRepo: findByBookingIdIn(배치 로딩)
+    ItemRepo-->>S: Map<bookingId, List<BookingItem>>
     S-->>Ctrl: List<BookingResponse>
     Ctrl-->>C: 200
 ```
@@ -1546,13 +1613,17 @@ sequenceDiagram
     C->>Ctrl: GET /bookings/payment-history
     Ctrl->>S: listPaymentHistoryForShop(shopId)
     S->>Repo: findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc
+    Repo-->>S: List<Booking>
     S->>ItemRepo: findByBookingIdIn(배치 로딩)
+    ItemRepo-->>S: Map<bookingId, List<BookingItem>>
     S->>S: 같은 bookingGroupId로 묶고, 그 그룹에 **실제로 예약이 2개 이상**인 것만 분리
     alt 그룹 크기 1 이하 (단건 결제 경로를 탄 예약)
         S->>PayRepo: findByBookingIdInOrderByCreatedAtAsc
+        PayRepo-->>S: Map<bookingId, List<BookingPayment>>
         Note over S: 서비스별 개별 행 그대로 유지(BookingResponse.from)
     else 그룹 크기 2 이상 (그룹 결제 경로를 탄 묶음)
         S->>GroupPayRepo: findByBookingGroupIdOrderByCreatedAtAsc
+        GroupPayRepo-->>S: List<BookingGroupPayment>
         Note over S: 서비스별로 안 쪼개고 한 줄로 합산(BookingResponse.fromGroup)
     end
     S->>S: 개별+그룹 섞어서 결제 처리 시각(paidAt) 최근순 재정렬
@@ -1578,7 +1649,7 @@ sequenceDiagram
 
     C->>Ctrl: PATCH /bookings/{id} {shopUserId?, serviceId, date, startTime, status, note, totalAmount, paidAmount}
     Ctrl->>S: updateBooking(shopId, bookingId, request, actorUserId)
-    S->>Repo: findById(bookingId) + 매장 소속 확인
+    S->>Repo: findById(bookingId) + 매장 소속 확인 (BOOKING_NOT_FOUND)
     alt 없음 OR 다른 매장
         S-->>C: BOOKING_NOT_FOUND (404)
     else
@@ -1589,8 +1660,10 @@ sequenceDiagram
             opt shopUserId 있음
                 S->>ShopUserRepo: findById + STAFF_NOT_FOUND 가능
                 S->>Repo: 담당자 겹침 체크(자기 자신 제외)
+                Repo-->>S: 겹침 있음/없음
             end
             S->>Repo: 고객 겹침 체크(자기 자신 제외) + 상담 교차검사
+            Repo-->>S: 겹침 있음/없음
             Note over S: 셋 다 BOOKING_TIME_CONFLICT (POST와 동일 3종 겹침 검사,<br/>AndIdNot으로 자기 자신만 제외)
             S->>S: booking.update(...) — 일정/담당자/메모/상태만 변경<br/>(회원권·구독·크레딧 차감은 안 건드림)
             Note over S: 미수금 재계산 시 이미 적용된 차감분(creditDelta 등)까지<br/>합쳐서 판단 — 안 그러면 회원권만으로 완납된 예약이<br/>메모만 고쳐도 미수금으로 잘못 떨어짐
@@ -1613,7 +1686,7 @@ sequenceDiagram
 
     C->>Ctrl: DELETE /bookings/{id}
     Ctrl->>S: deleteBooking(shopId, bookingId)
-    S->>Repo: findById(bookingId) + 매장 소속 확인
+    S->>Repo: findById(bookingId) + 매장 소속 확인 (BOOKING_NOT_FOUND)
     alt paymentConfirmedAt != null (결제 확인을 한 번이라도 거침)
         S-->>C: BOOKING_PAYMENT_CONFIRMED (409)
         Note over S,C: 결제·수납번호·회원권/구독 차감 기록이 통째로 사라지는 사고 방지 —<br/>지우려면 수납 정보에서 "결제 삭제"로 먼저 미확정 상태로 되돌려야 함
@@ -1644,13 +1717,14 @@ sequenceDiagram
 
     C->>Ctrl: POST .../payments {totalAmount, discountAmount, payments[], updatedPayments[]?, deletedPaymentIds[]?, applyCreditAmount?, useMembershipId?, useSubscriptionItemId?, resetConfirmation?}
     Ctrl->>S: processPayment(shopId, bookingId, request, actorUserId)
-    S->>Repo: findById(bookingId) + 매장 소속 확인
+    S->>Repo: findById(bookingId) + 매장 소속 확인 (BOOKING_NOT_FOUND)
     alt paymentStatus == REFUNDED
         S-->>C: BOOKING_ALREADY_REFUNDED (409)
     else
         S->>PayRepo: 저장된 결제줄 중 deletedPaymentIds 삭제, updatedPayments 수정
         S->>PayRepo: 새 payments 라인 저장
         S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → realPaidAmount 합계
+        PayRepo-->>S: realPaidAmount
         Note over S: 크레딧/회원권/구독을 전부 "되돌린 뒤 재적용"(idempotent reverse-then-reapply)<br/>— 같은 예약을 여러 번 고쳐도 잔액이 안 어긋나게 함
         S->>S: customer.adjustCredit(+이전 creditDelta) (되돌리기)
         S->>MemRepo: 이전에 쓰던 회원권 있으면 잔여 복구
@@ -1661,10 +1735,12 @@ sequenceDiagram
             S->>S: remainingDue = billedAmount - realPaidAmount
             opt useMembershipId 있음
                 S->>MemRepo: findById + 소유권/서비스일치/만료/잔액 검증
+                MemRepo-->>S: membership
                 S->>S: 금액형=min(잔액,remainingDue) 차감, 횟수형=1회로 remainingDue 전액 커버
             end
             opt useSubscriptionItemId 있음 (남은 remainingDue에 대해)
                 S->>SubRepo: findById + 소유권/서비스일치/만료 검증 + refillIfDue
+                SubRepo-->>S: item
                 S->>S: 금액형=min(잔액,남은금액) 차감, 횟수형=1회로 전액 커버
             end
             S->>S: excess = max(실결제-청구액, 0) → 초과분은 고객 크레딧으로 적립
@@ -1719,7 +1795,7 @@ sequenceDiagram
 
     C->>Ctrl: POST .../refund {refunds: [{method, amount}], creditRefundAmount?, note}
     Ctrl->>S: refundBooking(shopId, bookingId, request, actorUserId)
-    S->>Repo: findById + 매장 소속 확인
+    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
     alt 그룹에 예약이 2개 이상 묶여있음
         S-->>C: BOOKING_GROUP_REFUND_NOT_SUPPORTED (409)
         Note over S,C: 그룹 전체 환불은 POST /booking-groups/{id}/refund로 가야 함
@@ -1729,6 +1805,7 @@ sequenceDiagram
         S-->>C: BOOKING_NOT_REFUNDABLE (409)
     else
         S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → totalPaid 합계
+        PayRepo-->>S: totalPaid
         alt 환불 요청 합계 > totalPaid
             S-->>C: BOOKING_REFUND_EXCEEDS_PAID (409)
         else
@@ -1783,6 +1860,7 @@ sequenceDiagram
     C->>Ctrl: POST /booking-groups {customerId, visits: [{serviceId, shopUserId?, date, startTime, note?}, ...]}
     Ctrl->>S: createBookingGroup(shopId, request, actorUserId)
     S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
     S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
     S->>GroupRepo: save(BookingGroup) + 그룹 예약번호 1개 발급
     loop visits 배열의 서비스마다
@@ -1808,7 +1886,7 @@ sequenceDiagram
 
     C->>Ctrl: POST .../payments {perBooking: [{bookingId, discountAmount?, useMembershipId?, useSubscriptionItemId?}, ...], payments[], applyCreditAmount?, resetConfirmation?}
     Ctrl->>S: processGroupPayment(shopId, groupId, request, actorUserId)
-    S->>GroupRepo: findById + 매장 소속 확인
+    S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
     loop perBooking 각 항목
         S->>Repo: findById(bookingId) + 이 그룹 소속 확인 (BOOKING_NOT_FOUND)
     end
@@ -1916,14 +1994,16 @@ sequenceDiagram
 
     C->>Ctrl: POST .../refund {refunds: [...], creditRefundAmount?, note}
     Ctrl->>S: refundBookingGroup(shopId, groupId, request, actorUserId)
-    S->>GroupRepo: findById + 매장 소속 확인
+    S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
     S->>Repo: findByBookingGroupIdOrderByStartsAtAsc(groupId)
+    Repo-->>S: List<Booking>
     alt 예약 중 하나라도 이미 REFUNDED
         S-->>C: BOOKING_ALREADY_REFUNDED (409)
     else 예약 중 하나라도 결제 확인 전
         S-->>C: BOOKING_NOT_REFUNDABLE (409)
     else
         S->>PayRepo: findByBookingGroupIdOrderByCreatedAtAsc → totalPaid 합계
+        PayRepo-->>S: totalPaid
         alt 환불 요청 합계 > totalPaid
             S-->>C: BOOKING_REFUND_EXCEEDS_PAID (409)
         else
@@ -1994,8 +2074,9 @@ sequenceDiagram
     else DELETE (삭제)
         C->>Ctrl: DELETE .../photos/{photoId}
         Ctrl->>S: deletePhoto(shopId, groupId, photoId)
-        S->>GroupRepo: findById + 매장 소속 확인
+        S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
         S->>PhotoRepo: findByIdAndBookingGroupId(photoId, groupId)
+        PhotoRepo-->>S: photo (없으면 PHOTO_NOT_FOUND)
         alt 없음
             S-->>C: PHOTO_NOT_FOUND (404)
         else
@@ -2030,6 +2111,7 @@ sequenceDiagram
     C->>Ctrl: POST /consultations {customerId, shopUserId?, date, startTime, endTime, note?}
     Ctrl->>S: createConsultation(shopId, request, actorUserId)
     S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
     S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
     opt shopUserId 있음
         S->>ShopUserRepo: findById + 매장 소속 확인 (STAFF_NOT_FOUND)
@@ -2039,19 +2121,23 @@ sequenceDiagram
     else
         opt shopUserId 있음 (담당자 축)
             S->>ConsultRepo: findFirstByShopUserId...(상담 테이블 자기 겹침)
+            ConsultRepo-->>S: 겹침 있음/없음
             alt 겹침
                 S-->>C: CONSULTATION_TIME_CONFLICT (409) "이미 다른 상담이 있어요"
             end
             S->>BookingRepo: findFirstByShopUserId...(예약 테이블 교차검사)
+            BookingRepo-->>S: 겹침 있음/없음
             alt 겹침
                 S-->>C: CONSULTATION_TIME_CONFLICT (409) "이미 다른 예약이 있어요"
             end
         end
         S->>ConsultRepo: findFirstByCustomerId...(상담 테이블 자기 겹침, 고객 축)
+        ConsultRepo-->>S: 겹침 있음/없음
         alt 겹침
             S-->>C: CONSULTATION_TIME_CONFLICT (409)
         end
         S->>BookingRepo: findFirstByCustomerId...(예약 테이블 교차검사, 고객 축)
+        BookingRepo-->>S: 겹침 있음/없음
         alt 겹침
             S-->>C: CONSULTATION_TIME_CONFLICT (409)
         end
@@ -2151,28 +2237,35 @@ sequenceDiagram
     rect rgb(245,245,245)
         Note over S: 오늘/어제 예약 건수
         S->>BookingRepo: findByShopIdAndStartsAtBetween(오늘 범위) — 취소 제외
+        BookingRepo-->>S: List<Booking>
         S->>BookingRepo: findByShopIdAndStartsAtBetween(어제 범위) — 취소 제외
+        BookingRepo-->>S: List<Booking>
     end
     rect rgb(245,245,245)
         Note over S: 최근 6개월 월별 매출(이번 달/지난 달 비교용 포함)
         S->>BookingRepo: findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc<br/>(6개월치만 필터)
+        BookingRepo-->>S: List<Booking>
         S->>S: 월별로 묶어서 paidAmount 합산 × 6
     end
     rect rgb(245,245,245)
         Note over S: 이번 달 인기 서비스 Top 5
         S->>ItemRepo: findByBookingShopIdAndBookingStartsAtBetween(이번 달)
+        ItemRepo-->>S: List<BookingItem>
         S->>S: 서비스명으로 그룹핑 후 건수 내림차순 상위 5개
     end
     rect rgb(245,245,245)
         Note over S: 직원별 오늘 현황(완료/전체) — 예약은 결제완료(PAID) 기준,<br/>상담은 결제 개념이 없어 종료시각이 지났는지로 판단
         S->>S: 오늘 예약을 담당자별로 그룹핑 → PAID 건수 집계
         S->>ConsultRepo: findByShopIdAndStartsAtBetween(오늘) — 취소 제외
+        ConsultRepo-->>S: List<Consultation>
         S->>S: 오늘 상담을 담당자별로 그룹핑 → 종료시각 지난 건수 집계
     end
     rect rgb(245,245,245)
         Note over S: 미수금 있는 고객 전체 + 이번/지난달 신규 고객 수
         S->>CustRepo: findByShopIdAndUnpaidAmountGreaterThanOrderByUnpaidAmountDesc(0)
+        CustRepo-->>S: List<Customer>
         S->>CustRepo: countByShopIdAndCreatedAtBetween(이번 달 / 지난 달)
+        CustRepo-->>S: count
     end
     S-->>Ctrl: DashboardResponse
     Ctrl-->>C: 200
@@ -2197,14 +2290,19 @@ sequenceDiagram
     participant ConsultRepo as ConsultationRepository
 
     C->>Ctrl: GET /dashboard/staff
-    Ctrl->>S: getStaffDashboard(shopId, actorUserId)
-    S->>ShopUserRepo: findByUserIdAndShopId(actorUserId, shopId)
+    Ctrl->>S: getStaffDashboard(shopId, actorShopUserId)
+    S->>ShopUserRepo: findById(actorShopUserId)
     alt 없음
+        ShopUserRepo-->>S: empty
         S-->>C: STAFF_NOT_FOUND (404)
     else
+        ShopUserRepo-->>S: self
         S->>BookingRepo: findByShopIdAndStartsAtBetween(오늘) → 본인이 담당자인 것만 필터
+        BookingRepo-->>S: List<Booking>
         S->>ItemRepo: findByBookingIdIn(배치 로딩)
+        ItemRepo-->>S: Map<bookingId, List<BookingItem>>
         S->>ConsultRepo: findByShopIdAndStartsAtBetween(오늘) → 본인이 담당자인 것만 필터
+        ConsultRepo-->>S: List<Consultation>
         S-->>Ctrl: StaffDashboardResponse(오늘 예약/상담만, 매출·미수금 없음)
         Ctrl-->>C: 200
     end
