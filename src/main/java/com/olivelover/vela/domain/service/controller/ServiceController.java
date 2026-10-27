@@ -24,6 +24,16 @@ public class ServiceController {
 
     private final ServiceService serviceService;
 
+    @GetMapping
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<ServiceResponse>>> list(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        List<ServiceResponse> response = serviceService.listServices(principal.getShopId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
     public ResponseEntity<ApiResponse<ServiceResponse>> create(
@@ -34,16 +44,6 @@ public class ServiceController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
-    }
-
-    @GetMapping
-    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
-    public ResponseEntity<ApiResponse<List<ServiceResponse>>> list(
-            @AuthenticationPrincipal CustomUserDetails principal
-    ) {
-        List<ServiceResponse> response = serviceService.listServices(principal.getShopId());
-        return ResponseEntity
-                .ok(ApiResponse.success(response));
     }
 
     @PatchMapping("/{serviceId}")

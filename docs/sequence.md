@@ -438,7 +438,7 @@ sequenceDiagram
 
 ## 2. Shop (매장 설정)
 
-### `GET /shop/settings` `SHOP-01`
+### `GET /shop/settings` `SHOP-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -458,7 +458,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /shop/settings` (OWNER) / `PATCH /shop/settings/business` (OWNER) `SHOP-02` `SHOP-03`
+### `PATCH /shop/settings` (OWNER) / `PATCH /shop/settings/business` (OWNER) `SHOP-02` ✅ `SHOP-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -484,7 +484,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /shop/settings/business-document` (OWNER, multipart) / `DELETE /shop/settings/business-document` (OWNER) `SHOP-04` `SHOP-05`
+### `POST /shop/settings/business-document` (OWNER, multipart) / `DELETE /shop/settings/business-document` (OWNER) `SHOP-04` ✅ `SHOP-05` ✅
 
 ```mermaid
 sequenceDiagram
@@ -526,6 +526,22 @@ sequenceDiagram
 
 ## 3. Service
 
+### `GET /services` (all) `SVC-01`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ServiceController
+    participant S as ServiceService
+    participant Repo as ServiceRepository
+
+    C->>Ctrl: GET /services
+    Ctrl->>S: listServices(shopId)
+    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    S-->>Ctrl: List<ServiceResponse>
+    Ctrl-->>C: 200
+```
+
 ### `POST /services` (OWNER, MANAGER) `SVC-02`
 
 ```mermaid
@@ -547,22 +563,6 @@ sequenceDiagram
     S->>Repo: save(Service.builder()...)
     S-->>Ctrl: ServiceResponse
     Ctrl-->>C: 201
-```
-
-### `GET /services` (all) `SVC-01`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as ServiceController
-    participant S as ServiceService
-    participant Repo as ServiceRepository
-
-    C->>Ctrl: GET /services
-    Ctrl->>S: listServices(shopId)
-    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
-    S-->>Ctrl: List<ServiceResponse>
-    Ctrl-->>C: 200
 ```
 
 ### `PATCH /services/{id}` (OWNER, MANAGER) `SVC-03`
