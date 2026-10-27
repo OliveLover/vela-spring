@@ -565,7 +565,7 @@ sequenceDiagram
     Ctrl-->>C: 201
 ```
 
-### `PATCH /services/{id}` (OWNER, MANAGER) `SVC-03`
+### `PATCH /services/{id}` (OWNER, MANAGER) `SVC-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -590,7 +590,7 @@ sequenceDiagram
     end
 ```
 
-### `DELETE /services/{id}` (OWNER, MANAGER) `SVC-04`
+### `DELETE /services/{id}` (OWNER, MANAGER) `SVC-04` ✅
 
 ```mermaid
 sequenceDiagram

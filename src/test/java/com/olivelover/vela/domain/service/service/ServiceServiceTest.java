@@ -77,6 +77,23 @@ class ServiceServiceTest {
     }
 
     @Nested
+    class ListServices {
+
+        // SVC-01-S01
+        @Test
+        void 삭제되지_않은_매장_서비스만_반환한다() {
+            Service a = serviceOf(UUID.randomUUID(), shop, true, false);
+            Service b = serviceOf(UUID.randomUUID(), shop, false, false);
+            when(serviceRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(a, b));
+
+            List<ServiceResponse> result = serviceService.listServices(shopId);
+
+            assertThat(result).hasSize(2);
+            assertThat(result).extracting(ServiceResponse::name).containsExactly("커트", "커트");
+        }
+    }
+
+    @Nested
     class CreateService {
 
         // SVC-02-S01
@@ -119,23 +136,6 @@ class ServiceServiceTest {
             ServiceResponse response = serviceService.createService(shopId, request, actorUserId);
 
             assertThat(response.createdByName()).isNull();
-        }
-    }
-
-    @Nested
-    class ListServices {
-
-        // SVC-01-S01
-        @Test
-        void 삭제되지_않은_매장_서비스만_반환한다() {
-            Service a = serviceOf(UUID.randomUUID(), shop, true, false);
-            Service b = serviceOf(UUID.randomUUID(), shop, false, false);
-            when(serviceRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(a, b));
-
-            List<ServiceResponse> result = serviceService.listServices(shopId);
-
-            assertThat(result).hasSize(2);
-            assertThat(result).extracting(ServiceResponse::name).containsExactly("커트", "커트");
         }
     }
 

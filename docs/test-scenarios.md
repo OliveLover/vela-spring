@@ -151,25 +151,25 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `PATCH /services/{id}` — OWNER, MANAGER `SVC-03`
 
 **서비스**: `ServiceServiceTest.UpdateService`
-- [ ] `SVC-03-S01` 정상 수정하면 변경된 값으로 응답한다
-- [ ] `SVC-03-S02` 존재하지 않는 서비스면 SERVICE_NOT_FOUND
-- [ ] `SVC-03-S03` 다른 매장 소속 서비스면 SERVICE_NOT_FOUND로 가린다
-- [ ] `SVC-03-S04` 이미 삭제된 서비스면 SERVICE_NOT_FOUND
+- [x] `SVC-03-S01` 정상 수정하면 변경된 값으로 응답한다
+- [x] `SVC-03-S02` 존재하지 않는 서비스면 SERVICE_NOT_FOUND
+- [x] `SVC-03-S03` 다른 매장 소속 서비스면 SERVICE_NOT_FOUND로 가린다
+- [x] `SVC-03-S04` 이미 삭제된 서비스면 SERVICE_NOT_FOUND
 
 **컨트롤러**: `ServiceControllerTest`
-- [ ] `SVC-03-C01` 수정은 STAFF를 거부한다
-- [ ] `SVC-03-C02` 수정은 OWNER/MANAGER를 허용한다
+- [x] `SVC-03-C01` 수정은 STAFF를 거부한다
+- [x] `SVC-03-C02` 수정은 OWNER/MANAGER를 허용한다
 
 ### `DELETE /services/{id}` — OWNER, MANAGER `SVC-04`
 
 **서비스**: `ServiceServiceTest.DeleteService`
-- [ ] `SVC-04-S01` 활성 상태면 삭제를 거부한다
-- [ ] `SVC-04-S02` 비활성 상태면 소프트 삭제된다
-- [ ] `SVC-04-S03` 다른 매장 소속이면 SERVICE_NOT_FOUND로 가린다
+- [x] `SVC-04-S01` 활성 상태면 삭제를 거부한다
+- [x] `SVC-04-S02` 비활성 상태면 소프트 삭제된다
+- [x] `SVC-04-S03` 다른 매장 소속이면 SERVICE_NOT_FOUND로 가린다
 
 **컨트롤러**: `ServiceControllerTest`
-- [ ] `SVC-04-C01` 삭제는 STAFF를 거부한다
-- [ ] `SVC-04-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [x] `SVC-04-C01` 삭제는 STAFF를 거부한다
+- [x] `SVC-04-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ---
 

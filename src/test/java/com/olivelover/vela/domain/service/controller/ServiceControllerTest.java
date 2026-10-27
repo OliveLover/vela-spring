@@ -67,6 +67,17 @@ class ServiceControllerTest {
         return new ServiceResponse(UUID.randomUUID(), "커트", 20000, 30, true, OffsetDateTime.now(), "사장", "사장");
     }
 
+    // SVC-01-C01
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
+        when(serviceService.listServices(shopId)).thenReturn(List.of(sampleResponse()));
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/services").with(as(role)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+    }
+
     // SVC-02-C01
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
@@ -107,17 +118,6 @@ class ServiceControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
-    }
-
-    // SVC-01-C01
-    @ParameterizedTest
-    @EnumSource(Role.class)
-    void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
-        when(serviceService.listServices(shopId)).thenReturn(List.of(sampleResponse()));
-
-        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/services").with(as(role)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1));
     }
 
     // SVC-03-C01
