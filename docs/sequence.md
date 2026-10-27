@@ -623,202 +623,6 @@ sequenceDiagram
 
 ---
 
-## 5. Staff
-
-> **2026-10-25 전면 재작성** — `User`/`ShopUser` 완전 분리로 `createStaff()`의 "기존 User
-> 재사용" 분기가 통째로 삭제됨. 아래 다이어그램 전부 새로 그림, ✅ 표시도 전부 리셋. `/staff/me`
-> 3개(`STAFF-07~09`)는 이번에 신설.
-
-### `GET /staff/check-email` (OWNER, MANAGER) `STAFF-06`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as StaffController
-    participant S as StaffService
-    participant ShopUserRepo as ShopUserRepository
-
-    C->>Ctrl: GET /staff/check-email?email=...
-    Ctrl->>S: checkEmail(shopId, email)
-    S->>ShopUserRepo: existsByShopIdAndEmail(shopId, email)
-    ShopUserRepo-->>S: boolean
-    S-->>Ctrl: exists
-    Ctrl-->>C: 200
-```
-
-**주목할 점**: 2026-10-25 — `UserRepository` 의존이 통째로 사라지고 `ShopUserRepository.
-existsByShopIdAndEmail` 하나로 단순해짐. 직원이 더 이상 `User`를 거치지 않으니 "이 매장에
-이미 이 이메일이 있는가"만 보면 끝 — 예전처럼 `AUTH-02`와 기준을 맞출 필요도 없어짐(둘 다 이제
-각자의 테이블에서 단순 존재 확인).
-
-### `POST /staff` (OWNER, MANAGER) `STAFF-01`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as StaffController
-    participant S as StaffService
-    participant ShopRepo as ShopRepository
-    participant ShopUserRepo as ShopUserRepository
-    participant Enc as PasswordEncoder
-
-    C->>Ctrl: POST /staff {email, password, name, phone, role}
-    Ctrl->>S: createStaff(shopId, request, actorShopUserId)
-    alt role == OWNER
-        S-->>C: INVALID_INPUT (400)
-    else
-        S->>ShopRepo: findById(shopId)
-        ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
-        S->>ShopUserRepo: existsByShopIdAndEmail(shopId, email)
-        alt 이미 이 매장에 같은 이메일
-            S-->>C: EMAIL_DUPLICATED (409)
-        else
-            S->>ShopUserRepo: findById(actorShopUserId)
-            ShopUserRepo-->>S: shopUser 또는 null
-            Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
-            S->>Enc: encode(password)
-            S->>ShopUserRepo: save(ShopUser(shop, email, password, name, phone, role, createdBy))
-            Note over S,ShopUserRepo: user는 설정 안 함(null) — User를 아예 안 만듦
-            S-->>Ctrl: StaffResponse
-            Ctrl-->>C: 201
-        end
-    end
-```
-
-**주목할 점**: 2026-10-25 — 예전엔 "이메일이 이미 존재하면 User를 재사용할지, 이 매장에 이미
-있으면 중복으로 막을지"를 가르는 2단 분기였는데, 이제 `User`를 아예 안 만들기 때문에 그 분기
-자체가 사라짐. `ShopUser`가 `email`/`password`/`name`/`phone`을 전부 자기 컬럼으로 직접 가지는
-완전히 독립된 매장별 계정이 됨 — 같은 사람이 여러 매장에서 일해도 매장마다 비밀번호가 다를 수
-있고, 한쪽을 고쳐도 다른 쪽엔 영향 없음.
-
-### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` `STAFF-03`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as StaffController
-    participant S as StaffService
-    participant Repo as ShopUserRepository
-
-    alt GET /staff (직원 관리 목록)
-        C->>Ctrl: GET /staff
-        Ctrl->>S: listStaff(shopId)
-        S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
-        Repo-->>S: List<ShopUser>
-        S->>S: role == OWNER인 행 제외
-        Note over S: 사장님은 "직원"이 아니므로 관리 목록에서 숨김
-    else GET /staff/bookable (예약 담당자 선택용)
-        C->>Ctrl: GET /staff/bookable
-        Ctrl->>S: listBookableStaff(shopId)
-        S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
-        Repo-->>S: List<ShopUser>
-        Note over S: OWNER도 포함 — 사장님도 직접 시술을 맡을 수 있어서<br/>(OWNER 행도 email/name/phone이 User를 미러링하고 있어<br/>표시가 끊김없이 됨)
-    end
-    S-->>Ctrl: List<StaffResponse>
-    Ctrl-->>C: 200
-```
-
-### `PATCH /staff/{id}` (OWNER, MANAGER) `STAFF-04`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as StaffController
-    participant S as StaffService
-    participant Repo as ShopUserRepository
-
-    C->>Ctrl: PATCH /staff/{id} {name, phone, role, isActive}
-    Ctrl->>S: updateStaff(shopId, shopUserId, request, actorShopUserId)
-    alt role == OWNER
-        S-->>C: INVALID_INPUT (400)
-    else
-        S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
-        alt 없음 OR 다른 매장 소속
-            S-->>C: STAFF_NOT_FOUND (404)
-        else
-            S->>S: shopUser.changeRole(role)<br/>shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
-            Note over S: 2026-10-25 — 이제 ShopUser 자신의 필드만 바꾸면 됨.<br/>예전엔 shopUser.user.changeName()처럼 공유 User를 고쳐서<br/>같은 사람이 소속된 다른 매장 이름까지 같이 바뀌는 숨은<br/>버그가 있었는데, 공유되는 User가 없어져서 구조적으로 사라짐
-            alt isActive 바뀜
-                S->>S: shopUser.activate() 또는 deactivate()
-            end
-            S-->>Ctrl: StaffResponse
-            Ctrl-->>C: 200
-        end
-    end
-```
-
-### `DELETE /staff/{id}` (OWNER, MANAGER) `STAFF-05`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as StaffController
-    participant S as StaffService
-    participant Repo as ShopUserRepository
-
-    C->>Ctrl: DELETE /staff/{id}
-    Ctrl->>S: deleteStaff(shopId, shopUserId)
-    S->>Repo: findById(shopUserId)
-    Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
-    alt 없음 OR 다른 매장 소속
-        S-->>C: STAFF_NOT_FOUND (404)
-    else 찾음
-        alt shopUser.isActive == true
-            S-->>C: STAFF_STILL_ACTIVE (409)
-        else 비활성 상태
-            S->>S: shopUser.delete() (소프트 삭제)
-            Ctrl-->>C: 200
-        end
-    end
-```
-
-### `GET`/`PATCH /staff/me`, `PATCH /staff/me/password` (MANAGER, STAFF) `STAFF-07` `STAFF-08` `STAFF-09`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as StaffController
-    participant S as StaffService
-    participant Repo as ShopUserRepository
-    participant Enc as PasswordEncoder
-
-    alt GET /staff/me
-        C->>Ctrl: GET /staff/me
-        Ctrl->>S: getMe(principal.shopUserId)
-        S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser
-        S-->>Ctrl: StaffMeResponse
-    else PATCH /staff/me
-        C->>Ctrl: PATCH /staff/me {name, phone}
-        Ctrl->>S: updateMe(principal.shopUserId, request)
-        S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser
-        S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
-        S-->>Ctrl: StaffMeResponse
-    else PATCH /staff/me/password
-        C->>Ctrl: PATCH /staff/me/password {currentPassword, newPassword}
-        Ctrl->>S: changeMyPassword(principal.shopUserId, request)
-        S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser
-        S->>Enc: matches(currentPassword, shopUser.password)
-        alt 불일치
-            S-->>C: INVALID_CURRENT_PASSWORD (400)
-        else
-            S->>Enc: encode(newPassword)
-            S->>S: shopUser.changePassword(encoded)
-        end
-    end
-    Ctrl-->>C: 200
-```
-
-**주목할 점**: 신규(2026-10-25) — 직원(MANAGER/STAFF)은 더 이상 `User`가 없어서 `/users/me`를
-못 씀(그쪽은 이제 OWNER 전용으로 좁혀짐, `USER-01`~`USER-06` 참고). `principal.shopUserId`가
-곧 수정 대상 행이라 `shopId` 교차 확인 자체가 필요 없음 — 토큰 주체가 자기 자신이므로 "다른
-매장 소속이면 거부" 같은 가드가 원천적으로 불필요.
-
----
-
 ## 4. Customer
 
 ### `GET /customers` / `POST /customers` `CUST-01` `CUST-02`
@@ -1153,345 +957,199 @@ sequenceDiagram
 
 ---
 
-## 9. Membership (회원권)
+## 5. Staff
 
-### `POST /membership-plans` (OWNER, MANAGER) `MBR-01`
+> **2026-10-25 전면 재작성** — `User`/`ShopUser` 완전 분리로 `createStaff()`의 "기존 User
+> 재사용" 분기가 통째로 삭제됨. 아래 다이어그램 전부 새로 그림, ✅ 표시도 전부 리셋. `/staff/me`
+> 3개(`STAFF-07~09`)는 이번에 신설.
+
+### `GET /staff/check-email` (OWNER, MANAGER) `STAFF-06`
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant Ctrl as MembershipPlanController
-    participant S as MembershipPlanService
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant ShopUserRepo as ShopUserRepository
+
+    C->>Ctrl: GET /staff/check-email?email=...
+    Ctrl->>S: checkEmail(shopId, email)
+    S->>ShopUserRepo: existsByShopIdAndEmail(shopId, email)
+    ShopUserRepo-->>S: boolean
+    S-->>Ctrl: exists
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 2026-10-25 — `UserRepository` 의존이 통째로 사라지고 `ShopUserRepository.
+existsByShopIdAndEmail` 하나로 단순해짐. 직원이 더 이상 `User`를 거치지 않으니 "이 매장에
+이미 이 이메일이 있는가"만 보면 끝 — 예전처럼 `AUTH-02`와 기준을 맞출 필요도 없어짐(둘 다 이제
+각자의 테이블에서 단순 존재 확인).
+
+### `POST /staff` (OWNER, MANAGER) `STAFF-01`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as StaffController
+    participant S as StaffService
     participant ShopRepo as ShopRepository
-    participant SvcRepo as ServiceRepository
-    participant Repo as MembershipPlanRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant Enc as PasswordEncoder
 
-    C->>Ctrl: POST /membership-plans {name, type, serviceId?, price, grantedAmount?, grantedCount?, validDays?}
-    Ctrl->>S: createPlan(shopId, request, actorUserId)
-    S->>ShopRepo: findById(shopId)
-    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
-    alt type == COUNT (횟수형)
-        alt serviceId == null
-            S-->>C: INVALID_INPUT (400) "서비스를 선택해주세요"
+    C->>Ctrl: POST /staff {email, password, name, phone, role}
+    Ctrl->>S: createStaff(shopId, request, actorShopUserId)
+    alt role == OWNER
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>ShopRepo: findById(shopId)
+        ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+        S->>ShopUserRepo: existsByShopIdAndEmail(shopId, email)
+        alt 이미 이 매장에 같은 이메일
+            S-->>C: EMAIL_DUPLICATED (409)
         else
-            S->>SvcRepo: findById(serviceId)
-            SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
-            alt 없음 OR 다른 매장 소속
-                S-->>C: SERVICE_NOT_FOUND (404)
-            end
-        end
-    else type == AMOUNT (금액형)
-        alt serviceId != null
-            S-->>C: INVALID_INPUT (400) "서비스를 지정할 수 없습니다"
-        end
-    end
-    alt type == AMOUNT
-        alt grantedAmount == null
-            S-->>C: INVALID_INPUT (400)
-        else alt grantedCount != null
-            S-->>C: INVALID_INPUT (400) "충전 횟수를 입력할 수 없습니다"
-        end
-    else type == COUNT
-        alt grantedCount == null
-            S-->>C: INVALID_INPUT (400)
-        else alt grantedAmount != null
-            S-->>C: INVALID_INPUT (400) "충전 금액을 입력할 수 없습니다"
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: shopUser 또는 null
+            Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
+            S->>Enc: encode(password)
+            S->>ShopUserRepo: save(ShopUser(shop, email, password, name, phone, role, createdBy))
+            Note over S,ShopUserRepo: user는 설정 안 함(null) — User를 아예 안 만듦
+            S-->>Ctrl: StaffResponse
+            Ctrl-->>C: 201
         end
     end
-    S->>Repo: save(MembershipPlan.builder()...)
-    S-->>Ctrl: MembershipPlanResponse
-    Ctrl-->>C: 201
 ```
 
-**주목할 점**: 금액형/횟수형이 **서로 반대쪽 필드를 명시적으로 금지**함(둘 다 `INVALID_INPUT`) —
-"안 쓰면 그냥 무시" 방식이 아니라 "잘못 섞어 보내면 바로 에러"로 막아서, 저장된 데이터에 두 타입이
-섞인 반쪽짜리 상태가 생기지 않게 함. `SubscriptionPlanItem`의 항목별 검증도 같은 철학(이월
-여부까지 한 축 더 있음).
+**주목할 점**: 2026-10-25 — 예전엔 "이메일이 이미 존재하면 User를 재사용할지, 이 매장에 이미
+있으면 중복으로 막을지"를 가르는 2단 분기였는데, 이제 `User`를 아예 안 만들기 때문에 그 분기
+자체가 사라짐. `ShopUser`가 `email`/`password`/`name`/`phone`을 전부 자기 컬럼으로 직접 가지는
+완전히 독립된 매장별 계정이 됨 — 같은 사람이 여러 매장에서 일해도 매장마다 비밀번호가 다를 수
+있고, 한쪽을 고쳐도 다른 쪽엔 영향 없음.
 
-### `GET /membership-plans` (all) `MBR-02`
+### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` `STAFF-03`
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant Ctrl as MembershipPlanController
-    participant S as MembershipPlanService
-    participant Repo as MembershipPlanRepository
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
 
-    C->>Ctrl: GET /membership-plans
-    Ctrl->>S: listPlans(shopId)
-    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
-    S-->>Ctrl: List<MembershipPlanResponse>
+    alt GET /staff (직원 관리 목록)
+        C->>Ctrl: GET /staff
+        Ctrl->>S: listStaff(shopId)
+        S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+        Repo-->>S: List<ShopUser>
+        S->>S: role == OWNER인 행 제외
+        Note over S: 사장님은 "직원"이 아니므로 관리 목록에서 숨김
+    else GET /staff/bookable (예약 담당자 선택용)
+        C->>Ctrl: GET /staff/bookable
+        Ctrl->>S: listBookableStaff(shopId)
+        S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+        Repo-->>S: List<ShopUser>
+        Note over S: OWNER도 포함 — 사장님도 직접 시술을 맡을 수 있어서<br/>(OWNER 행도 email/name/phone이 User를 미러링하고 있어<br/>표시가 끊김없이 됨)
+    end
+    S-->>Ctrl: List<StaffResponse>
     Ctrl-->>C: 200
 ```
 
-### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER) `MBR-03` `MBR-04`
+### `PATCH /staff/{id}` (OWNER, MANAGER) `STAFF-04`
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant Ctrl as MembershipPlanController
-    participant S as MembershipPlanService
-    participant Repo as MembershipPlanRepository
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
 
-    alt PATCH (수정)
-        C->>Ctrl: {name, serviceId?, price, grantedAmount?, grantedCount?, validDays, isActive}
-        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
-        S->>Repo: findById(planId)
-        Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
-        alt 없음 OR 삭제됨 OR 다른 매장
-            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
-        else
-            Note over S: 생성 때와 같은 타입별 검증(resolveService + validateGrantedValues) 재적용
-            S->>S: plan.update(name, service, price, grantedAmount, grantedCount, validDays, isActive, actor)
-        end
-    else DELETE (소프트 삭제)
-        C->>Ctrl: DELETE
-        Ctrl->>S: deletePlan(shopId, planId)
-        S->>Repo: findById(planId)
-        Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
-        alt 없음 OR 삭제됨 OR 다른 매장
-            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
-        else
-            alt plan.isActive == true
-                S-->>C: MEMBERSHIP_PLAN_STILL_ACTIVE (409)
-            else
-                S->>S: plan.delete()
-            end
-        end
-    end
-    S-->>Ctrl: MembershipPlanResponse / void
-    Ctrl-->>C: 200
-```
-
-### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER) `MBR-05` `MBR-06`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as CustomerMembershipController
-    participant S as CustomerMembershipService
-    participant Repo as CustomerMembershipRepository
-    participant TxRepo as MembershipTransactionRepository
-
-    alt GET /memberships (매장 전체 현황)
-        C->>Ctrl: GET
-        Ctrl->>S: listAllForShop(shopId)
-        S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
-        Repo-->>S: List<CustomerMembership>
-    else PATCH /memberships/{id} (유효기간 + 잔여량 조정)
-        C->>Ctrl: {expiresAt, remainingValue?}
-        Ctrl->>S: adjust(shopId, membershipId, request, actorUserId)
-        S->>Repo: findById(membershipId)
-        Repo-->>S: membership (없으면/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
+    C->>Ctrl: PATCH /staff/{id} {name, phone, role, isActive}
+    Ctrl->>S: updateStaff(shopId, shopUserId, request, actorShopUserId)
+    alt role == OWNER
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
-            S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
+            S-->>C: STAFF_NOT_FOUND (404)
         else
-            S->>S: membership.updateExpiresAt(expiresAt)
-            opt remainingValue가 옴
-                S->>S: before = membership.remainingValue<br/>membership.setRemainingValue(new)<br/>delta = new - before
-                alt delta != 0
-                    S->>TxRepo: save(note="직원 조정")
-                else delta == 0
-                    Note over S,TxRepo: 값이 실제로 안 바뀌었으면 장부에 안 남김
-                end
+            S->>S: shopUser.changeRole(role)<br/>shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
+            Note over S: 2026-10-25 — 이제 ShopUser 자신의 필드만 바꾸면 됨.<br/>예전엔 shopUser.user.changeName()처럼 공유 User를 고쳐서<br/>같은 사람이 소속된 다른 매장 이름까지 같이 바뀌는 숨은<br/>버그가 있었는데, 공유되는 User가 없어져서 구조적으로 사라짐
+            alt isActive 바뀜
+                S->>S: shopUser.activate() 또는 deactivate()
             end
+            S-->>Ctrl: StaffResponse
+            Ctrl-->>C: 200
         end
     end
-    S-->>Ctrl: Response(List/단건)
-    Ctrl-->>C: 200
 ```
 
-**주목할 점**: 조정이 "장부에 남을지 말지"는 **값이 실제로 바뀌었는지(delta != 0)**로만 결정됨 —
-직원이 조정 화면에서 아무 변경 없이 저장을 눌러도 `MembershipTransaction`에 0원짜리 기록이
-쌓이지 않도록 하는 가드. `SubscriptionItem.adjustItemRemaining`도 동일한 패턴.
-
----
-
-## 10. Subscription (정기구독)
-
-### `POST /subscription-plans` (OWNER, MANAGER) `SUB-01`
+### `DELETE /staff/{id}` (OWNER, MANAGER) `STAFF-05`
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant Ctrl as SubscriptionPlanController
-    participant S as SubscriptionPlanService
-    participant ShopRepo as ShopRepository
-    participant SvcRepo as ServiceRepository
-    participant Repo as SubscriptionPlanRepository
-    participant ItemRepo as SubscriptionPlanItemRepository
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
 
-    C->>Ctrl: POST /subscription-plans {name, price, durationMonths, items: [...]}
-    Ctrl->>S: createPlan(shopId, request, actorUserId)
-    S->>ShopRepo: findById(shopId)
-    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
-    S->>Repo: save(SubscriptionPlan.builder()...)
-    loop 요청의 항목(item)마다
-        alt item.type == AMOUNT (금액형, 서비스 무관)
-            alt serviceId 지정됨 OR name 없음 OR amountPerCycle 없음 OR countPerCycle 있음
-                S-->>C: INVALID_INPUT (400)
-            else
-                alt allowRollover인데 rolloverCapAmount 없음, 또는 반대
-                    S-->>C: INVALID_INPUT (400)
-                end
-            end
-        else item.type == COUNT (횟수형, 서비스 전용)
-            alt serviceId 없음 OR name 있음 OR countPerCycle 없음 OR amountPerCycle 있음 OR 이월 설정함
-                S-->>C: INVALID_INPUT (400)
-            else
-                S->>SvcRepo: findById(serviceId)
-                SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
-                alt 없음 OR 다른 매장 소속
-                    S-->>C: SERVICE_NOT_FOUND (404)
-                end
-            end
+    C->>Ctrl: DELETE /staff/{id}
+    Ctrl->>S: deleteStaff(shopId, shopUserId)
+    S->>Repo: findById(shopUserId)
+    Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
+    alt 없음 OR 다른 매장 소속
+        S-->>C: STAFF_NOT_FOUND (404)
+    else 찾음
+        alt shopUser.isActive == true
+            S-->>C: STAFF_STILL_ACTIVE (409)
+        else 비활성 상태
+            S->>S: shopUser.delete() (소프트 삭제)
+            Ctrl-->>C: 200
         end
-        S->>ItemRepo: save(SubscriptionPlanItem)
     end
-    S-->>Ctrl: SubscriptionPlanResponse
-    Ctrl-->>C: 201
 ```
 
-**주목할 점**: 회원권 상품보다 검증 축이 하나 더 많음 — 금액형/횟수형 구분에 **이월(rollover) 허용
-여부**까지 교차 검증함(횟수형은 이월 자체가 아예 불가능, 금액형만 "이월 허용 + 한도" 쌍으로
-설정 가능). 항목은 리스트라 **루프 안에서 항목 개수만큼 같은 검증이 반복**됨.
-
-### `GET /subscription-plans` (all) `SUB-02`
+### `GET`/`PATCH /staff/me`, `PATCH /staff/me/password` (MANAGER, STAFF) `STAFF-07` `STAFF-08` `STAFF-09`
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant Ctrl as SubscriptionPlanController
-    participant S as SubscriptionPlanService
-    participant Repo as SubscriptionPlanRepository
-    participant ItemRepo as SubscriptionPlanItemRepository
+    participant Ctrl as StaffController
+    participant S as StaffService
+    participant Repo as ShopUserRepository
+    participant Enc as PasswordEncoder
 
-    C->>Ctrl: GET /subscription-plans
-    Ctrl->>S: listPlans(shopId)
-    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
-    Repo-->>S: List<SubscriptionPlan>
-    S->>ItemRepo: findBySubscriptionPlanIdIn(상품id들)
-    ItemRepo-->>S: List<SubscriptionPlanItem>
-    S->>S: 상품id별로 항목들을 묶어서 응답에 같이 실음
-    S-->>Ctrl: List<SubscriptionPlanResponse>
-    Ctrl-->>C: 200
-```
-
-### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER) `SUB-03` `SUB-04`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as SubscriptionPlanController
-    participant S as SubscriptionPlanService
-    participant Repo as SubscriptionPlanRepository
-    participant ItemRepo as SubscriptionPlanItemRepository
-
-    alt PATCH (수정)
-        C->>Ctrl: {name, price, durationMonths, isActive, items: [...]}
-        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
-        S->>Repo: findById(planId)
-        Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
-        alt 없음 OR 삭제됨 OR 다른 매장
-            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+    alt GET /staff/me
+        C->>Ctrl: GET /staff/me
+        Ctrl->>S: getMe(principal.shopUserId)
+        S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser
+        S-->>Ctrl: StaffMeResponse
+    else PATCH /staff/me
+        C->>Ctrl: PATCH /staff/me {name, phone}
+        Ctrl->>S: updateMe(principal.shopUserId, request)
+        S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser
+        S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
+        S-->>Ctrl: StaffMeResponse
+    else PATCH /staff/me/password
+        C->>Ctrl: PATCH /staff/me/password {currentPassword, newPassword}
+        Ctrl->>S: changeMyPassword(principal.shopUserId, request)
+        S->>Repo: findById(shopUserId)
+        Repo-->>S: shopUser
+        S->>Enc: matches(currentPassword, shopUser.password)
+        alt 불일치
+            S-->>C: INVALID_CURRENT_PASSWORD (400)
         else
-            S->>S: plan.update(name, price, durationMonths, isActive, actor)
-            S->>ItemRepo: deleteBySubscriptionPlanId(planId)
-            Note over S,ItemRepo: 기존 항목을 전부 지우고 요청에 온 항목으로 통째로 새로 만듦<br/>(항목별 diff/patch 없음 — 생성 때와 같은 검증을 그대로 재사용하기 위한 선택)
-            loop 새 항목마다
-                S->>ItemRepo: save(SubscriptionPlanItem) (생성 때와 동일한 검증)
-            end
-        end
-    else DELETE (소프트 삭제)
-        C->>Ctrl: DELETE
-        Ctrl->>S: deletePlan(shopId, planId)
-        S->>Repo: findById(planId)
-        Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
-        alt 없음 OR 삭제됨 OR 다른 매장
-            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
-        else
-            alt plan.isActive == true
-                S-->>C: SUBSCRIPTION_PLAN_STILL_ACTIVE (409)
-            else
-                S->>S: plan.delete()
-            end
+            S->>Enc: encode(newPassword)
+            S->>S: shopUser.changePassword(encoded)
         end
     end
-    S-->>Ctrl: SubscriptionPlanResponse / void
     Ctrl-->>C: 200
 ```
 
-**주목할 점**: 수정은 항목을 하나씩 비교해서 고치지 않고 **전부 지우고 요청 내용으로 새로
-만듦**(`deleteBySubscriptionPlanId` 후 재생성) — 이미 이 상품으로 구매한 고객의
-`CustomerSubscriptionItem`은 구매 시점에 스냅샷으로 복사해둬서 상품 쪽 항목이 통째로 바뀌어도
-영향 없음.
-
-### `GET /subscriptions` (all) `SUB-05`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as CustomerSubscriptionController
-    participant S as CustomerSubscriptionService
-    participant Repo as CustomerSubscriptionRepository
-    participant ItemRepo as CustomerSubscriptionItemRepository
-    participant TxRepo as SubscriptionTransactionRepository
-
-    C->>Ctrl: GET /subscriptions (매장 전체 현황)
-    Ctrl->>S: listAllForShop(shopId)
-    S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
-    Repo-->>S: List<CustomerSubscription>
-    S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
-    ItemRepo-->>S: List<CustomerSubscriptionItem>
-    loop 항목마다
-        S->>S: item.refillIfDue(now, subscription.expiresAt)
-        opt 리필됨
-            S->>TxRepo: save(note="정기 리필")
-        end
-    end
-    Note over S: 고객 상세의 listSubscriptions와 같은 지연 리필 로직 재사용(4장 참고) —<br/>구독 1개에 항목(서비스)이 여러 개면 항목 하나당 한 줄로 평탄화해서 반환
-    S-->>Ctrl: List<CustomerSubscriptionOverviewResponse>
-    Ctrl-->>C: 200
-```
-
-### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER `SUB-06` `SUB-07`
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant Ctrl as CustomerSubscriptionController
-    participant S as CustomerSubscriptionService
-    participant Repo as CustomerSubscriptionRepository
-    participant ItemRepo as CustomerSubscriptionItemRepository
-    participant TxRepo as SubscriptionTransactionRepository
-
-    alt PATCH /subscriptions/{id}
-        C->>Ctrl: {expiresAt}
-        Ctrl->>S: updateExpiry(shopId, subscriptionId, request, actorUserId)
-        S->>Repo: findById(subscriptionId)
-        Repo-->>S: subscription (없으면/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
-        alt 없음 OR 다른 매장 소속
-            S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
-        else
-            S->>S: subscription.updateExpiresAt(expiresAt)
-        end
-    else PATCH /subscriptions/items/{id}
-        C->>Ctrl: {remainingValue}
-        Ctrl->>S: adjustItemRemaining(shopId, itemId, request, actorUserId)
-        S->>ItemRepo: findById(itemId)
-        ItemRepo-->>S: item (없으면/다른매장 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND)
-        alt 없음 OR 다른 매장 소속
-            S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
-        else
-            S->>S: before = item.remainingValue<br/>item.setRemainingValue(new)<br/>delta = new - before
-            alt delta != 0
-                S->>TxRepo: save(note="직원 조정")
-            end
-        end
-    end
-    S-->>Ctrl: Response
-    Ctrl-->>C: 200
-```
+**주목할 점**: 신규(2026-10-25) — 직원(MANAGER/STAFF)은 더 이상 `User`가 없어서 `/users/me`를
+못 씀(그쪽은 이제 OWNER 전용으로 좁혀짐, `USER-01`~`USER-06` 참고). `principal.shopUserId`가
+곧 수정 대상 행이라 `shopId` 교차 확인 자체가 필요 없음 — 토큰 주체가 자기 자신이므로 "다른
+매장 소속이면 거부" 같은 가드가 원천적으로 불필요.
 
 ---
 
@@ -2314,3 +1972,346 @@ sequenceDiagram
 **주목할 점**: `GET /dashboard`(OWNER/MANAGER용)와 완전히 분리된 메서드 — 매장 전체 매출/미수금처럼
 민감한 집계는 응답에 아예 담지 않고, **본인이 담당자로 배정된 오늘 예약/상담만** 돌려줌. 기존
 `getDashboard()` 로직은 한 줄도 안 건드리고 별도 메서드로 추가됨(2026-10-19).
+
+
+---
+
+## 9. Membership (회원권)
+
+### `POST /membership-plans` (OWNER, MANAGER) `MBR-01`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as MembershipPlanController
+    participant S as MembershipPlanService
+    participant ShopRepo as ShopRepository
+    participant SvcRepo as ServiceRepository
+    participant Repo as MembershipPlanRepository
+
+    C->>Ctrl: POST /membership-plans {name, type, serviceId?, price, grantedAmount?, grantedCount?, validDays?}
+    Ctrl->>S: createPlan(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    alt type == COUNT (횟수형)
+        alt serviceId == null
+            S-->>C: INVALID_INPUT (400) "서비스를 선택해주세요"
+        else
+            S->>SvcRepo: findById(serviceId)
+            SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
+            alt 없음 OR 다른 매장 소속
+                S-->>C: SERVICE_NOT_FOUND (404)
+            end
+        end
+    else type == AMOUNT (금액형)
+        alt serviceId != null
+            S-->>C: INVALID_INPUT (400) "서비스를 지정할 수 없습니다"
+        end
+    end
+    alt type == AMOUNT
+        alt grantedAmount == null
+            S-->>C: INVALID_INPUT (400)
+        else alt grantedCount != null
+            S-->>C: INVALID_INPUT (400) "충전 횟수를 입력할 수 없습니다"
+        end
+    else type == COUNT
+        alt grantedCount == null
+            S-->>C: INVALID_INPUT (400)
+        else alt grantedAmount != null
+            S-->>C: INVALID_INPUT (400) "충전 금액을 입력할 수 없습니다"
+        end
+    end
+    S->>Repo: save(MembershipPlan.builder()...)
+    S-->>Ctrl: MembershipPlanResponse
+    Ctrl-->>C: 201
+```
+
+**주목할 점**: 금액형/횟수형이 **서로 반대쪽 필드를 명시적으로 금지**함(둘 다 `INVALID_INPUT`) —
+"안 쓰면 그냥 무시" 방식이 아니라 "잘못 섞어 보내면 바로 에러"로 막아서, 저장된 데이터에 두 타입이
+섞인 반쪽짜리 상태가 생기지 않게 함. `SubscriptionPlanItem`의 항목별 검증도 같은 철학(이월
+여부까지 한 축 더 있음).
+
+### `GET /membership-plans` (all) `MBR-02`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as MembershipPlanController
+    participant S as MembershipPlanService
+    participant Repo as MembershipPlanRepository
+
+    C->>Ctrl: GET /membership-plans
+    Ctrl->>S: listPlans(shopId)
+    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    S-->>Ctrl: List<MembershipPlanResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER) `MBR-03` `MBR-04`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as MembershipPlanController
+    participant S as MembershipPlanService
+    participant Repo as MembershipPlanRepository
+
+    alt PATCH (수정)
+        C->>Ctrl: {name, serviceId?, price, grantedAmount?, grantedCount?, validDays, isActive}
+        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
+        S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
+        else
+            Note over S: 생성 때와 같은 타입별 검증(resolveService + validateGrantedValues) 재적용
+            S->>S: plan.update(name, service, price, grantedAmount, grantedCount, validDays, isActive, actor)
+        end
+    else DELETE (소프트 삭제)
+        C->>Ctrl: DELETE
+        Ctrl->>S: deletePlan(shopId, planId)
+        S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
+        else
+            alt plan.isActive == true
+                S-->>C: MEMBERSHIP_PLAN_STILL_ACTIVE (409)
+            else
+                S->>S: plan.delete()
+            end
+        end
+    end
+    S-->>Ctrl: MembershipPlanResponse / void
+    Ctrl-->>C: 200
+```
+
+### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER) `MBR-05` `MBR-06`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerMembershipController
+    participant S as CustomerMembershipService
+    participant Repo as CustomerMembershipRepository
+    participant TxRepo as MembershipTransactionRepository
+
+    alt GET /memberships (매장 전체 현황)
+        C->>Ctrl: GET
+        Ctrl->>S: listAllForShop(shopId)
+        S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
+        Repo-->>S: List<CustomerMembership>
+    else PATCH /memberships/{id} (유효기간 + 잔여량 조정)
+        C->>Ctrl: {expiresAt, remainingValue?}
+        Ctrl->>S: adjust(shopId, membershipId, request, actorUserId)
+        S->>Repo: findById(membershipId)
+        Repo-->>S: membership (없으면/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
+        else
+            S->>S: membership.updateExpiresAt(expiresAt)
+            opt remainingValue가 옴
+                S->>S: before = membership.remainingValue<br/>membership.setRemainingValue(new)<br/>delta = new - before
+                alt delta != 0
+                    S->>TxRepo: save(note="직원 조정")
+                else delta == 0
+                    Note over S,TxRepo: 값이 실제로 안 바뀌었으면 장부에 안 남김
+                end
+            end
+        end
+    end
+    S-->>Ctrl: Response(List/단건)
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 조정이 "장부에 남을지 말지"는 **값이 실제로 바뀌었는지(delta != 0)**로만 결정됨 —
+직원이 조정 화면에서 아무 변경 없이 저장을 눌러도 `MembershipTransaction`에 0원짜리 기록이
+쌓이지 않도록 하는 가드. `SubscriptionItem.adjustItemRemaining`도 동일한 패턴.
+
+---
+
+## 10. Subscription (정기구독)
+
+### `POST /subscription-plans` (OWNER, MANAGER) `SUB-01`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as SubscriptionPlanController
+    participant S as SubscriptionPlanService
+    participant ShopRepo as ShopRepository
+    participant SvcRepo as ServiceRepository
+    participant Repo as SubscriptionPlanRepository
+    participant ItemRepo as SubscriptionPlanItemRepository
+
+    C->>Ctrl: POST /subscription-plans {name, price, durationMonths, items: [...]}
+    Ctrl->>S: createPlan(shopId, request, actorUserId)
+    S->>ShopRepo: findById(shopId)
+    ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>Repo: save(SubscriptionPlan.builder()...)
+    loop 요청의 항목(item)마다
+        alt item.type == AMOUNT (금액형, 서비스 무관)
+            alt serviceId 지정됨 OR name 없음 OR amountPerCycle 없음 OR countPerCycle 있음
+                S-->>C: INVALID_INPUT (400)
+            else
+                alt allowRollover인데 rolloverCapAmount 없음, 또는 반대
+                    S-->>C: INVALID_INPUT (400)
+                end
+            end
+        else item.type == COUNT (횟수형, 서비스 전용)
+            alt serviceId 없음 OR name 있음 OR countPerCycle 없음 OR amountPerCycle 있음 OR 이월 설정함
+                S-->>C: INVALID_INPUT (400)
+            else
+                S->>SvcRepo: findById(serviceId)
+                SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
+                alt 없음 OR 다른 매장 소속
+                    S-->>C: SERVICE_NOT_FOUND (404)
+                end
+            end
+        end
+        S->>ItemRepo: save(SubscriptionPlanItem)
+    end
+    S-->>Ctrl: SubscriptionPlanResponse
+    Ctrl-->>C: 201
+```
+
+**주목할 점**: 회원권 상품보다 검증 축이 하나 더 많음 — 금액형/횟수형 구분에 **이월(rollover) 허용
+여부**까지 교차 검증함(횟수형은 이월 자체가 아예 불가능, 금액형만 "이월 허용 + 한도" 쌍으로
+설정 가능). 항목은 리스트라 **루프 안에서 항목 개수만큼 같은 검증이 반복**됨.
+
+### `GET /subscription-plans` (all) `SUB-02`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as SubscriptionPlanController
+    participant S as SubscriptionPlanService
+    participant Repo as SubscriptionPlanRepository
+    participant ItemRepo as SubscriptionPlanItemRepository
+
+    C->>Ctrl: GET /subscription-plans
+    Ctrl->>S: listPlans(shopId)
+    S->>Repo: findByShopIdAndIsDeletedFalse(shopId)
+    Repo-->>S: List<SubscriptionPlan>
+    S->>ItemRepo: findBySubscriptionPlanIdIn(상품id들)
+    ItemRepo-->>S: List<SubscriptionPlanItem>
+    S->>S: 상품id별로 항목들을 묶어서 응답에 같이 실음
+    S-->>Ctrl: List<SubscriptionPlanResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER) `SUB-03` `SUB-04`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as SubscriptionPlanController
+    participant S as SubscriptionPlanService
+    participant Repo as SubscriptionPlanRepository
+    participant ItemRepo as SubscriptionPlanItemRepository
+
+    alt PATCH (수정)
+        C->>Ctrl: {name, price, durationMonths, isActive, items: [...]}
+        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
+        S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+        else
+            S->>S: plan.update(name, price, durationMonths, isActive, actor)
+            S->>ItemRepo: deleteBySubscriptionPlanId(planId)
+            Note over S,ItemRepo: 기존 항목을 전부 지우고 요청에 온 항목으로 통째로 새로 만듦<br/>(항목별 diff/patch 없음 — 생성 때와 같은 검증을 그대로 재사용하기 위한 선택)
+            loop 새 항목마다
+                S->>ItemRepo: save(SubscriptionPlanItem) (생성 때와 동일한 검증)
+            end
+        end
+    else DELETE (소프트 삭제)
+        C->>Ctrl: DELETE
+        Ctrl->>S: deletePlan(shopId, planId)
+        S->>Repo: findById(planId)
+        Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
+        alt 없음 OR 삭제됨 OR 다른 매장
+            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+        else
+            alt plan.isActive == true
+                S-->>C: SUBSCRIPTION_PLAN_STILL_ACTIVE (409)
+            else
+                S->>S: plan.delete()
+            end
+        end
+    end
+    S-->>Ctrl: SubscriptionPlanResponse / void
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 수정은 항목을 하나씩 비교해서 고치지 않고 **전부 지우고 요청 내용으로 새로
+만듦**(`deleteBySubscriptionPlanId` 후 재생성) — 이미 이 상품으로 구매한 고객의
+`CustomerSubscriptionItem`은 구매 시점에 스냅샷으로 복사해둬서 상품 쪽 항목이 통째로 바뀌어도
+영향 없음.
+
+### `GET /subscriptions` (all) `SUB-05`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerSubscriptionController
+    participant S as CustomerSubscriptionService
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+
+    C->>Ctrl: GET /subscriptions (매장 전체 현황)
+    Ctrl->>S: listAllForShop(shopId)
+    S->>Repo: findByCustomer_Shop_IdOrderByPurchasedAtDesc(shopId)
+    Repo-->>S: List<CustomerSubscription>
+    S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
+    ItemRepo-->>S: List<CustomerSubscriptionItem>
+    loop 항목마다
+        S->>S: item.refillIfDue(now, subscription.expiresAt)
+        opt 리필됨
+            S->>TxRepo: save(note="정기 리필")
+        end
+    end
+    Note over S: 고객 상세의 listSubscriptions와 같은 지연 리필 로직 재사용(4장 참고) —<br/>구독 1개에 항목(서비스)이 여러 개면 항목 하나당 한 줄로 평탄화해서 반환
+    S-->>Ctrl: List<CustomerSubscriptionOverviewResponse>
+    Ctrl-->>C: 200
+```
+
+### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER `SUB-06` `SUB-07`
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerSubscriptionController
+    participant S as CustomerSubscriptionService
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+
+    alt PATCH /subscriptions/{id}
+        C->>Ctrl: {expiresAt}
+        Ctrl->>S: updateExpiry(shopId, subscriptionId, request, actorUserId)
+        S->>Repo: findById(subscriptionId)
+        Repo-->>S: subscription (없으면/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
+        else
+            S->>S: subscription.updateExpiresAt(expiresAt)
+        end
+    else PATCH /subscriptions/items/{id}
+        C->>Ctrl: {remainingValue}
+        Ctrl->>S: adjustItemRemaining(shopId, itemId, request, actorUserId)
+        S->>ItemRepo: findById(itemId)
+        ItemRepo-->>S: item (없으면/다른매장 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
+        else
+            S->>S: before = item.remainingValue<br/>item.setRemainingValue(new)<br/>delta = new - before
+            alt delta != 0
+                S->>TxRepo: save(note="직원 조정")
+            end
+        end
+    end
+    S-->>Ctrl: Response
+    Ctrl-->>C: 200
+```
