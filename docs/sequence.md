@@ -526,7 +526,7 @@ sequenceDiagram
 
 ## 3. Service
 
-### `GET /services` (all) `SVC-01`
+### `GET /services` (all) `SVC-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -542,7 +542,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `POST /services` (OWNER, MANAGER) `SVC-02`
+### `POST /services` (OWNER, MANAGER) `SVC-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -573,14 +573,17 @@ sequenceDiagram
     participant Ctrl as ServiceController
     participant S as ServiceService
     participant Repo as ServiceRepository
+    participant ShopUserRepo as ShopUserRepository
 
     C->>Ctrl: PATCH /services/{id} {name, price, durationMinutes, isActive}
-    Ctrl->>S: updateService(shopId, serviceId, request, actorUserId)
+    Ctrl->>S: updateService(shopId, serviceId, request, actorShopUserId)
     S->>Repo: findById(serviceId)
     Repo-->>S: service (없으면/삭제됨/다른매장 SERVICE_NOT_FOUND)
     alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
         S-->>C: SERVICE_NOT_FOUND (404)
     else
+        S->>ShopUserRepo: findById(actorShopUserId)
+        ShopUserRepo-->>S: actor 또는 null
         S->>S: service.update(name, price, duration, isActive, actor)
         S-->>Ctrl: ServiceResponse
         Ctrl-->>C: 200

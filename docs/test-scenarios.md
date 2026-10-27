@@ -131,22 +131,22 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /services` — all `SVC-01`
 
 **서비스**: `ServiceServiceTest.ListServices`
-- [ ] `SVC-01-S01` 삭제되지 않은 매장 서비스만 반환한다
+- [x] `SVC-01-S01` 삭제되지 않은 매장 서비스만 반환한다
 
 **컨트롤러**: `ServiceControllerTest`
-- [ ] `SVC-01-C01` 목록조회는 모든 role이 허용된다
+- [x] `SVC-01-C01` 목록조회는 모든 role이 허용된다
 
 ### `POST /services` — OWNER, MANAGER `SVC-02`
 
 **서비스**: `ServiceServiceTest.CreateService`
-- [ ] `SVC-02-S01` 매장과 요청값으로 서비스를 생성하고 응답한다
-- [ ] `SVC-02-S02` 매장이 없으면 SHOP_NOT_FOUND
-- [ ] `SVC-02-S03` actor로 조회되는 ShopUser가 없어도 createdBy null로 생성된다
+- [x] `SVC-02-S01` 매장과 요청값으로 서비스를 생성하고 응답한다
+- [x] `SVC-02-S02` 매장이 없으면 SHOP_NOT_FOUND
+- [x] `SVC-02-S03` actor로 조회되는 ShopUser가 없어도 createdBy null로 생성된다
 
 **컨트롤러**: `ServiceControllerTest`
-- [ ] `SVC-02-C01` 생성은 OWNER/MANAGER만 허용한다
-- [ ] `SVC-02-C02` 생성은 STAFF를 거부한다
-- [ ] `SVC-02-C03` 생성시 이름이 비어있으면 400
+- [x] `SVC-02-C01` 생성은 OWNER/MANAGER만 허용한다
+- [x] `SVC-02-C02` 생성은 STAFF를 거부한다
+- [x] `SVC-02-C03` 생성시 이름이 비어있으면 400
 
 ### `PATCH /services/{id}` — OWNER, MANAGER `SVC-03`
 
