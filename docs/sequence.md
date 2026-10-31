@@ -2332,7 +2332,7 @@ sequenceDiagram
 
 ## 10. Subscription (정기구독)
 
-### `POST /subscription-plans` (OWNER, MANAGER) `SUB-01`
+### `POST /subscription-plans` (OWNER, MANAGER) `SUB-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2343,11 +2343,14 @@ sequenceDiagram
     participant SvcRepo as ServiceRepository
     participant Repo as SubscriptionPlanRepository
     participant ItemRepo as SubscriptionPlanItemRepository
+    participant ShopUserRepo as ShopUserRepository
 
     C->>Ctrl: POST /subscription-plans {name, price, durationMonths, items: [...]}
-    Ctrl->>S: createPlan(shopId, request, actorUserId)
+    Ctrl->>S: createPlan(shopId, request, actorShopUserId)
     S->>ShopRepo: findById(shopId)
     ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     S->>Repo: save(SubscriptionPlan.builder()...)
     loop 요청의 항목(item)마다
         alt item.type == AMOUNT (금액형, 서비스 무관)
@@ -2379,7 +2382,7 @@ sequenceDiagram
 여부**까지 교차 검증함(횟수형은 이월 자체가 아예 불가능, 금액형만 "이월 허용 + 한도" 쌍으로
 설정 가능). 항목은 리스트라 **루프 안에서 항목 개수만큼 같은 검증이 반복**됨.
 
-### `GET /subscription-plans` (all) `SUB-02`
+### `GET /subscription-plans` (all) `SUB-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2400,7 +2403,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER) `SUB-03` `SUB-04`
+### `PATCH /subscription-plans/{id}` / `DELETE /subscription-plans/{id}` (OWNER, MANAGER) `SUB-03` ✅ `SUB-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2410,20 +2413,26 @@ sequenceDiagram
     participant Repo as SubscriptionPlanRepository
     participant ItemRepo as SubscriptionPlanItemRepository
 
+    participant ShopUserRepo as ShopUserRepository
+
     alt PATCH (수정)
         C->>Ctrl: {name, price, durationMonths, isActive, items: [...]}
-        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
+        Ctrl->>S: updatePlan(shopId, planId, request, actorShopUserId)
         S->>Repo: findById(planId)
         Repo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
         alt 없음 OR 삭제됨 OR 다른 매장
             S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
         else
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
             S->>S: plan.update(name, price, durationMonths, isActive, actor)
             S->>ItemRepo: deleteBySubscriptionPlanId(planId)
             Note over S,ItemRepo: 기존 항목을 전부 지우고 요청에 온 항목으로 통째로 새로 만듦<br/>(항목별 diff/patch 없음 — 생성 때와 같은 검증을 그대로 재사용하기 위한 선택)
             loop 새 항목마다
                 S->>ItemRepo: save(SubscriptionPlanItem) (생성 때와 동일한 검증)
             end
+            S-->>Ctrl: SubscriptionPlanResponse
+            Ctrl-->>C: 200
         end
     else DELETE (소프트 삭제)
         C->>Ctrl: DELETE
@@ -2437,11 +2446,11 @@ sequenceDiagram
                 S-->>C: SUBSCRIPTION_PLAN_STILL_ACTIVE (409)
             else
                 S->>S: plan.delete()
+                S-->>Ctrl: void
+                Ctrl-->>C: 204
             end
         end
     end
-    S-->>Ctrl: SubscriptionPlanResponse / void
-    Ctrl-->>C: 200
 ```
 
 **주목할 점**: 수정은 항목을 하나씩 비교해서 고치지 않고 **전부 지우고 요청 내용으로 새로
@@ -2449,7 +2458,7 @@ sequenceDiagram
 `CustomerSubscriptionItem`은 구매 시점에 스냅샷으로 복사해둬서 상품 쪽 항목이 통째로 바뀌어도
 영향 없음.
 
-### `GET /subscriptions` (all) `SUB-05`
+### `GET /subscriptions` (all) `SUB-05` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2468,7 +2477,7 @@ sequenceDiagram
     ItemRepo-->>S: List<CustomerSubscriptionItem>
     loop 항목마다
         S->>S: item.refillIfDue(now, subscription.expiresAt)
-        opt 리필됨
+        opt 리필됨 AND 실제로 값이 바뀜
             S->>TxRepo: save(note="정기 리필")
         end
     end
@@ -2477,7 +2486,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER `SUB-06` `SUB-07`
+### `PATCH /subscriptions/{id}` (유효기간 조정) / `PATCH /subscriptions/items/{id}` (항목별 잔여량 조정) — 둘 다 OWNER, MANAGER `SUB-06` ✅ `SUB-07` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2487,26 +2496,31 @@ sequenceDiagram
     participant Repo as CustomerSubscriptionRepository
     participant ItemRepo as CustomerSubscriptionItemRepository
     participant TxRepo as SubscriptionTransactionRepository
+    participant ShopUserRepo as ShopUserRepository
 
     alt PATCH /subscriptions/{id}
         C->>Ctrl: {expiresAt}
-        Ctrl->>S: updateExpiry(shopId, subscriptionId, request, actorUserId)
+        Ctrl->>S: updateExpiry(shopId, subscriptionId, request, actorShopUserId)
         S->>Repo: findById(subscriptionId)
         Repo-->>S: subscription (없으면/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
         else
-            S->>S: subscription.updateExpiresAt(expiresAt)
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
+            S->>S: subscription.updateExpiresAt(expiresAt)<br/>subscription.markUpdatedBy(actor)
         end
     else PATCH /subscriptions/items/{id}
         C->>Ctrl: {remainingValue}
-        Ctrl->>S: adjustItemRemaining(shopId, itemId, request, actorUserId)
+        Ctrl->>S: adjustItemRemaining(shopId, itemId, request, actorShopUserId)
         S->>ItemRepo: findById(itemId)
         ItemRepo-->>S: item (없으면/다른매장 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND (404)
         else
-            S->>S: before = item.remainingValue<br/>item.setRemainingValue(new)<br/>delta = new - before
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
+            S->>S: before = item.remainingValue<br/>item.setRemainingValue(new)<br/>item.markUpdatedBy(actor)<br/>delta = new - before
             alt delta != 0
                 S->>TxRepo: save(note="직원 조정")
             end
