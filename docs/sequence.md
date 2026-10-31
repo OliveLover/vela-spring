@@ -2270,6 +2270,64 @@ sequenceDiagram
 직원이 조정 화면에서 아무 변경 없이 저장을 눌러도 `MembershipTransaction`에 0원짜리 기록이
 쌓이지 않도록 하는 가드. `SubscriptionItem.adjustItemRemaining`도 동일한 패턴.
 
+### `POST /memberships/{id}/refund` / `GET /memberships/{id}/refunds` (환불 POST는 OWNER, MANAGER) `MBR-07` ✅ `MBR-08` ✅
+
+> 2026-10-14 구현, 2026-10-31 뒤늦게 문서화(§9 "뒤늦게 문서화된 이유" 참고).
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerMembershipController
+    participant S as CustomerMembershipService
+    participant Repo as CustomerMembershipRepository
+    participant TxRepo as MembershipTransactionRepository
+    participant RefundRepo as MembershipRefundRepository
+    participant ShopUserRepo as ShopUserRepository
+
+    alt POST .../refund
+        C->>Ctrl: {refunds: [{method, amount}], note?}
+        Ctrl->>S: refund(shopId, membershipId, request, actorShopUserId)
+        S->>Repo: findById(membershipId)
+        Repo-->>S: membership (없으면/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
+        else
+            alt membership.isRefunded == true
+                S-->>C: MEMBERSHIP_ALREADY_REFUNDED (409)
+            else pricePaid <= 0
+                S-->>C: MEMBERSHIP_NOT_REFUNDABLE (409)
+            else 환불 요청 합계 > pricePaid
+                S-->>C: MEMBERSHIP_REFUND_EXCEEDS_PAID (409)
+            else
+                S->>ShopUserRepo: findById(actorShopUserId)
+                ShopUserRepo-->>S: actor 또는 null
+                loop 환불 요청 줄마다
+                    S->>RefundRepo: save(MembershipRefund)
+                end
+                S->>S: before = remainingValue<br/>membership.setRemainingValue(0)<br/>delta = 0 - before
+                opt delta != 0
+                    S->>TxRepo: save(note="환불로 잔여 소멸")
+                end
+                S->>S: membership.markRefunded(actor) — 재사용 완전 차단(터미널)
+            end
+        end
+    else GET .../refunds
+        C->>Ctrl: GET
+        Ctrl->>S: listRefunds(shopId, membershipId)
+        S->>Repo: findById(membershipId)
+        Repo-->>S: membership (없으면/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
+        S->>RefundRepo: findByCustomerMembershipIdOrderByCreatedAtAsc(membershipId)
+    end
+    S-->>Ctrl: Response(단건/List)
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 예약 환불(`BKG-09`)과 거의 같은 패턴(직원이 직접 금액/방법 입력, `ProcessRefundRequest`
+재사용)이지만, 예약은 "받은 돈만 돌려주고 나머지 이력은 안 건드리는" 반면 회원권은 환불 즉시
+**남은 금액/횟수를 0으로 소멸**시켜서 재사용을 완전히 막음 — 구매 금액 일부만 환불해도 잔여
+전체가 사라지는 구조(부분 환불이라는 개념 자체가 없음). `creditRefundAmount`는
+`ProcessRefundRequest`에 필드는 있지만 이 도메인에선 안 읽음(무시).
+
 ---
 
 ## 10. Subscription (정기구독)

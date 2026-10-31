@@ -1618,7 +1618,7 @@ bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절
 
 ---
 
-## 9. Membership (회원권) `[구현됨: 상품 CRUD, 고객 구매/조회, 결제 모달에서 차감, 매장 전체 현황, 고객 단위 조정(유효기간+잔여량)]`
+## 9. Membership (회원권) `[구현됨: 상품 CRUD, 고객 구매/조회, 결제 모달에서 차감, 매장 전체 현황, 고객 단위 조정(유효기간+잔여량), 환불]`
 
 > 2026-10-02 신규. 조사해보니 "회원권"이 하나가 아니라 두 종류였음 — ① **금액형(AMOUNT, "토탈회원권")**:
 > 특정 서비스에 안 묶이고 아무 시술에나 쓰는 선결제. ② **횟수형(COUNT)**: "발관리 6회권"처럼 특정
@@ -1753,6 +1753,41 @@ Response `201`
 씀 — 2026-10-05부터 실제로 사용되는 UI가 생김.
 
 에러(공통): `CUSTOMER_MEMBERSHIP_NOT_FOUND`
+
+### `POST /memberships/{membershipId}/refund` — `OWNER`, `MANAGER` — 신규 (2026-10-14, 뒤늦게 문서화 2026-10-31)
+
+회원권 환불. 예약 환불(`POST /bookings/{id}/refund`, 6장)과 같은 `ProcessRefundRequest` 바디를
+재사용 — 환불 금액/방법은 항상 **직원이 직접 입력**(상점마다 환불 정책이 달라서 시스템이 자동
+계산/강제하지 않음), `creditRefundAmount`는 이 도메인엔 의미가 없어 무시됨.
+```json
+{
+  "refunds": [{ "method": "CARD", "amount": 150000 }],
+  "note": "고객 요청으로 환불"
+}
+```
+`refunds` 합계가 `price_paid`(구매 당시 결제 금액)를 넘으면 `409 MEMBERSHIP_REFUND_EXCEEDS_PAID`.
+이미 환불된 회원권이면 `409 MEMBERSHIP_ALREADY_REFUNDED`, `price_paid`가 0 이하(무료 지급 등)면
+`409 MEMBERSHIP_NOT_REFUNDABLE`. 성공 시 **남은 금액/횟수는 즉시 0으로 소멸**(재사용 완전 차단) —
+`membership_transactions`에 `note: "환불로 잔여 소멸"`로 변화량 기록 남김. 환불 자체는
+`membership_refunds`에 줄 단위로 저장(`booking_refunds`와 동일 패턴). 응답은 `PATCH /memberships/{id}`
+와 같은 `CustomerMembershipOverviewResponse`.
+
+### `GET /memberships/{membershipId}/refunds` — all — 신규 (2026-10-14, 뒤늦게 문서화 2026-10-31)
+
+그 회원권의 환불 내역(시간순). `payments`/`refunds` 줄 조회들과 같은 모양.
+```json
+[
+  { "refund_id": "uuid", "method": "CARD", "amount": 150000, "refunded_by_name": "사장", "note": "고객 요청으로 환불", "refunded_at": "2026-10-14T12:00:00+09:00" }
+]
+```
+
+에러(둘 다): `CUSTOMER_MEMBERSHIP_NOT_FOUND`
+
+> **뒤늦게 문서화된 이유**: 두 엔드포인트 다 2026-10-14에 실제로 구현·배포까지 됐지만(회원권/구독
+> 환불 기능 작업 때), 이 §12 목록·`docs/sequence.md`·`docs/test-scenarios.md` 어디에도 ID가
+> 안 붙어있던 걸 2026-10-31 Customer/Staff/Booking 등 전 도메인 시퀀스 다이어그램 재검증 작업
+> 중에 발견해서 뒤늦게 문서화함. 테스트는 아직 없음(`docs/test-scenarios.md`의 "아직 테스트가
+> 없는 엔드포인트" 목록 참고) — 환불처럼 돈이 나가는 민감한 로직인 만큼 다음에 꼭 추가할 것.
 
 ### 나중에 할 일
 - ~~결제 모달에서 "회원권 차감" 연동~~ → **2026-10-02 해결**: `POST /bookings/{id}/payments`에
@@ -2061,6 +2096,8 @@ PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스
 DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-04`
 GET    /memberships                          all             [구현됨] [테스트 작성됨] `MBR-05`
 PATCH  /memberships/{id}                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-06`
+POST   /memberships/{id}/refund              OWNER, MANAGER  [구현됨] `MBR-07`
+GET    /memberships/{id}/refunds             all             [구현됨] `MBR-08`
 
 POST   /subscription-plans                   OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-01`
 GET    /subscription-plans                   all             [구현됨] [테스트 작성됨] `SUB-02`
@@ -2537,3 +2574,11 @@ AWS IAM 비유로 짚어서, 패치 대신 구조를 바꿈:
 `ApiResponse` 에러 바디로 응답하도록 수정(`@PreAuthorize` 권한 부족 시의 기존 `403
 ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개수 변화 없음(횡단 보안 인프라
 수정).
+
+2026-10-31: **`POST`/`GET /memberships/{id}/refund(s)` 뒤늦게 문서화.** 2026-10-14에 이미
+구현·배포됐던 회원권 환불 엔드포인트 2개가 이 §12 목록·`docs/sequence.md`·
+`docs/test-scenarios.md` 전부에서 ID를 안 받고 빠져있던 걸, 전 도메인 시퀀스 다이어그램
+재검증 작업(Customer→Staff→Booking→Consultation→Dashboard→Membership 순으로 진행) 중
+`CustomerMembershipController`를 직접 읽다가 발견. 코드 변경 없이 문서만 새로 작성(9장
+참고) — `MBR-07`(환불)/`MBR-08`(환불 내역 조회) 신규 ID 부여. 테스트는 아직 없음. 신규
+엔드포인트 +2 — **구현 84 / 미구현 0, 총 84개, 테스트 작성됨 68 / 84**(12장 참고).
