@@ -178,51 +178,51 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /customers` — all `CUST-01`
 
 **서비스**: `CustomerServiceTest.ListCustomers`
-- [ ] `CUST-01-S01` 활성 고객만 반환한다
+- [x] `CUST-01-S01` 활성 고객만 반환한다
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-01-C01` 고객 목록조회는 모든 role이 허용된다
+- [x] `CUST-01-C01` 고객 목록조회는 모든 role이 허용된다
 
 ### `POST /customers` — all `CUST-02`
 
 **서비스**: `CustomerServiceTest.CreateCustomer`
-- [ ] `CUST-02-S01` 고객을 생성한다
-- [ ] `CUST-02-S02` 전화번호가 중복되면 예외
+- [x] `CUST-02-S01` 고객을 생성한다
+- [x] `CUST-02-S02` 전화번호가 중복되면 예외
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-02-C01` 고객 생성은 모든 role이 허용된다
-- [ ] `CUST-02-C02` 고객 생성시 이름이 없으면 400
+- [x] `CUST-02-C01` 고객 생성은 모든 role이 허용된다
+- [x] `CUST-02-C02` 고객 생성시 이름이 없으면 400
 
 ### `PATCH /customers/{id}` — all `CUST-03`
 
 **서비스**: `CustomerServiceTest.UpdateCustomer`
-- [ ] `CUST-03-S01` 고객 정보를 수정한다
-- [ ] `CUST-03-S02` 전화번호 변경시 중복이면 예외
-- [ ] `CUST-03-S03` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CUST-03-S01` 고객 정보를 수정한다
+- [x] `CUST-03-S02` 전화번호 변경시 중복이면 예외
+- [x] `CUST-03-S03` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-03-C01` 고객 수정은 모든 role이 허용된다
+- [x] `CUST-03-C01` 고객 수정은 모든 role이 허용된다
 
 ### `DELETE /customers/{id}` — OWNER, MANAGER `CUST-04`
 
 **서비스**: `CustomerServiceTest.DeleteCustomer`
-- [ ] `CUST-04-S01` 고객을 비활성화한다
-- [ ] `CUST-04-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CUST-04-S01` 고객을 비활성화한다
+- [x] `CUST-04-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-04-C01` 고객 삭제는 STAFF를 거부한다
-- [ ] `CUST-04-C02` 고객 삭제는 OWNER/MANAGER를 허용한다
+- [x] `CUST-04-C01` 고객 삭제는 STAFF를 거부한다
+- [x] `CUST-04-C02` 고객 삭제는 OWNER/MANAGER를 허용한다
 
 ### `PATCH /customers/{id}/blacklist` — OWNER, MANAGER `CUST-05`
 
 **서비스**: `CustomerServiceTest.UpdateBlacklist`
-- [ ] `CUST-05-S01` 블랙리스트로 등록한다
-- [ ] `CUST-05-S02` 블랙리스트를 해제한다
-- [ ] `CUST-05-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `CUST-05-S01` 블랙리스트로 등록한다
+- [x] `CUST-05-S02` 블랙리스트를 해제한다
+- [x] `CUST-05-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-05-C01` 블랙리스트 등록은 STAFF를 거부한다
-- [ ] `CUST-05-C02` 블랙리스트 등록은 OWNER/MANAGER를 허용한다
+- [x] `CUST-05-C01` 블랙리스트 등록은 STAFF를 거부한다
+- [x] `CUST-05-C02` 블랙리스트 등록은 OWNER/MANAGER를 허용한다
 
 ### `GET /customers/{id}/credit-transactions` — all `CUST-06`
 

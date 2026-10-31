@@ -625,7 +625,7 @@ sequenceDiagram
 
 ## 4. Customer
 
-### `GET /customers` / `POST /customers` `CUST-01` `CUST-02`
+### `GET /customers` / `POST /customers` `CUST-01` ✅ `CUST-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -659,7 +659,7 @@ sequenceDiagram
     Ctrl-->>C: 200/201
 ```
 
-### `PATCH /customers/{id}` / `DELETE /customers/{id}` (DELETE는 OWNER, MANAGER) `CUST-03` `CUST-04`
+### `PATCH /customers/{id}` / `DELETE /customers/{id}` (DELETE는 OWNER, MANAGER) `CUST-03` ✅ `CUST-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -697,7 +697,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /customers/{id}/blacklist` (OWNER, MANAGER) `CUST-05`
+### `PATCH /customers/{id}/blacklist` (OWNER, MANAGER) `CUST-05` ✅
 
 ```mermaid
 sequenceDiagram
@@ -723,7 +723,7 @@ sequenceDiagram
     end
 ```
 
-### `GET /customers/{id}/credit-transactions` / `POST /customers/{id}/credit` / `GET /customers/credit-topups` (마지막은 OWNER, MANAGER) `CUST-06` `CUST-07` `CUST-08`
+### `GET /customers/{id}/credit-transactions` / `POST /customers/{id}/credit` / `GET /customers/credit-topups` (마지막은 OWNER, MANAGER) `CUST-06` ✅ `CUST-07` ✅ `CUST-08` ✅
 
 ```mermaid
 sequenceDiagram
@@ -736,16 +736,26 @@ sequenceDiagram
     alt GET .../credit-transactions
         C->>Ctrl: GET
         Ctrl->>S: listCreditTransactions(shopId, customerId)
-        S->>Repo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>CTRepo: findByCustomerIdOrderByCreatedAtDesc(customerId)
-        CTRepo-->>S: List<CreditTransaction>
+        S->>Repo: findById(customerId)
+        Repo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>CTRepo: findByCustomerIdOrderByCreatedAtDesc(customerId)
+            CTRepo-->>S: List<CreditTransaction>
+        end
     else POST .../credit (선결제 충전)
-        C->>Ctrl: {payments: [{method, amount}, ...]}
+        C->>Ctrl: {payments: [{method, amount}, ...], checkoutId?}
         Ctrl->>S: addCredit(shopId, customerId, request)
-        S->>Repo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>S: totalAmount = sum(payments)<br/>method = 결제수단이 섞이면 null
-        S->>S: customer.adjustCredit(+totalAmount)
-        S->>CTRepo: save(note="선결제 충전")
+        S->>Repo: findById(customerId)
+        Repo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>S: totalAmount = sum(payments)<br/>method = 결제수단이 섞이면 null
+            S->>S: customer.adjustCredit(totalAmount)
+            S->>CTRepo: save(balanceAfter, method, checkoutId, note="선결제 충전")
+        end
     else GET /customers/credit-topups (매장 전체, "선결제 충전" 수동 충전만)
         C->>Ctrl: GET
         Ctrl->>S: listCreditTopUpsForShop(shopId)
@@ -757,7 +767,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /customers/{id}/bookings` / `GET /customers/{id}/payment-history` `CUST-09` `CUST-10`
+### `GET /customers/{id}/bookings` / `GET /customers/{id}/payment-history` `CUST-09` ✅ `CUST-10` ✅
 
 ```mermaid
 sequenceDiagram
@@ -771,26 +781,36 @@ sequenceDiagram
     alt GET .../bookings (예약 이력 전체, 취소/노쇼 포함)
         C->>Ctrl: GET
         Ctrl->>S: listBookingsByCustomer(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>Repo: findByCustomerIdOrderByStartsAtDesc(customerId)
-        Repo-->>S: List<Booking>
-        Note over S: BookingItem 배치 로딩 +<br/>그룹(방문) 단위로 저장된 사진을 전/후로 나눠서 묶음
-        loop 사진마다
-            S->>S3Url: presignGetUrl(s3Key)
+        S->>CustRepo: findById(customerId)
+        CustRepo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>Repo: findByCustomerIdOrderByStartsAtDesc(customerId)
+            Repo-->>S: List<Booking>
+            Note over S: BookingItem 배치 로딩 +<br/>그룹(방문) 단위로 저장된 사진을 전/후로 나눠서 묶음
+            loop 사진마다
+                S->>S3Url: presignGetUrl(s3Key)
+            end
         end
     else GET .../payment-history (고객별 수납 이력)
         C->>Ctrl: GET
         Ctrl->>S: listPaymentHistoryForCustomer(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>Repo: findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc
-        Repo-->>S: List<Booking>
-        Note over S: 매장 전체 수납 이력(GET /bookings/payment-history)과<br/>완전히 같은 그룹 병합 로직 재사용 — 6장 참고
+        S->>CustRepo: findById(customerId)
+        CustRepo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>Repo: findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc
+            Repo-->>S: List<Booking>
+            Note over S: 매장 전체 수납 이력(GET /bookings/payment-history)과<br/>완전히 같은 그룹 병합 로직 재사용 — 6장 참고
+        end
     end
     S-->>Ctrl: List<BookingResponse>
     Ctrl-->>C: 200
 ```
 
-### `POST /customers/{id}/memberships` / `GET /customers/{id}/memberships` `CUST-11` `CUST-12`
+### `POST /customers/{id}/memberships` / `GET /customers/{id}/memberships` `CUST-11` ✅ `CUST-12` ✅
 
 ```mermaid
 sequenceDiagram
@@ -803,38 +823,48 @@ sequenceDiagram
     participant TxRepo as MembershipTransactionRepository
 
     alt POST (구매)
-        C->>Ctrl: {planId, payments: [...]}
+        C->>Ctrl: {planId, payments: [...], checkoutId?}
         Ctrl->>S: purchase(shopId, customerId, request)
-        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>PlanRepo: findById(planId)
-        PlanRepo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
-        alt 상품 없음 OR 삭제됨 OR 다른 매장
-            S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
+        S->>CustRepo: findById(customerId)
+        CustRepo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
         else
-            alt plan.isActive == false
-                S-->>C: MEMBERSHIP_PLAN_INACTIVE (409)
+            S->>PlanRepo: findById(planId)
+            PlanRepo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
+            alt 상품 없음 OR 삭제됨 OR 다른 매장
+                S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
             else
-                alt 결제 합계 != plan.price
-                    S-->>C: INVALID_INPUT (400)
+                alt plan.isActive == false
+                    S-->>C: MEMBERSHIP_PLAN_INACTIVE (409)
                 else
-                    S->>S: expiresAt = validDays 있으면 now+validDays, 없으면 null(무기한)
-                    S->>Repo: save(CustomerMembership.builder()...<br/>plan 스냅샷 복사)
-                    S->>TxRepo: save(note="회원권 구매")
+                    alt 결제 합계 != plan.price
+                        S-->>C: INVALID_INPUT (400)
+                    else
+                        S->>S: expiresAt = validDays 있으면 now+validDays, 없으면 null(무기한)
+                        S->>Repo: save(CustomerMembership.builder()...<br/>plan 스냅샷 복사 + checkoutId)
+                        S->>TxRepo: save(note="회원권 구매")
+                    end
                 end
             end
         end
     else GET (고객의 회원권 목록)
         C->>Ctrl: GET
         Ctrl->>S: listMemberships(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
-        Repo-->>S: List<CustomerMembership>
+        S->>CustRepo: findById(customerId)
+        CustRepo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
+            Repo-->>S: List<CustomerMembership>
+        end
     end
     S-->>Ctrl: CustomerMembershipResponse(List)
     Ctrl-->>C: 200/201
 ```
 
-### `GET /customers/{id}/memberships/{id}/transactions` `CUST-13`
+### `GET /customers/{id}/memberships/{id}/transactions` `CUST-13` ✅
 
 ```mermaid
 sequenceDiagram
@@ -858,7 +888,7 @@ sequenceDiagram
     end
 ```
 
-### `POST /customers/{id}/subscriptions` / `GET /customers/{id}/subscriptions` `CUST-14` `CUST-15`
+### `POST /customers/{id}/subscriptions` / `GET /customers/{id}/subscriptions` `CUST-14` ✅ `CUST-15` ✅
 
 ```mermaid
 sequenceDiagram
@@ -873,26 +903,31 @@ sequenceDiagram
     participant TxRepo as SubscriptionTransactionRepository
 
     alt POST (구매)
-        C->>Ctrl: {planId, payments: [...]}
+        C->>Ctrl: {planId, payments: [...], checkoutId?}
         Ctrl->>S: purchase(shopId, customerId, request)
-        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>PlanRepo: findById(planId)
-        PlanRepo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
-        alt 상품 없음/삭제됨/다른 매장
-            S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
+        S->>CustRepo: findById(customerId)
+        CustRepo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
         else
-            alt plan.isActive == false
-                S-->>C: SUBSCRIPTION_PLAN_INACTIVE (409)
+            S->>PlanRepo: findById(planId)
+            PlanRepo-->>S: plan (없으면/삭제됨/다른매장 SUBSCRIPTION_PLAN_NOT_FOUND)
+            alt 상품 없음/삭제됨/다른 매장
+                S-->>C: SUBSCRIPTION_PLAN_NOT_FOUND (404)
             else
-                alt 결제 합계 != plan.price
-                    S-->>C: INVALID_INPUT (400)
+                alt plan.isActive == false
+                    S-->>C: SUBSCRIPTION_PLAN_INACTIVE (409)
                 else
-                    S->>Repo: save(CustomerSubscription(expiresAt=now+durationMonths))
-                    S->>PlanItemRepo: findBySubscriptionPlanId(plan.id)
-                    PlanItemRepo-->>S: List<SubscriptionPlanItem>
-                    loop 상품의 항목(서비스)마다
-                        S->>ItemRepo: save(CustomerSubscriptionItem 스냅샷 복사<br/>+ 첫 주기분 바로 지급)
-                        S->>TxRepo: save(note="구독 구매")
+                    alt 결제 합계 != plan.price
+                        S-->>C: INVALID_INPUT (400)
+                    else
+                        S->>Repo: save(CustomerSubscription(expiresAt=now+durationMonths, checkoutId))
+                        S->>PlanItemRepo: findBySubscriptionPlanId(plan.id)
+                        PlanItemRepo-->>S: List<SubscriptionPlanItem>
+                        loop 상품의 항목(서비스)마다
+                            S->>ItemRepo: save(CustomerSubscriptionItem 스냅샷 복사<br/>+ 첫 주기분 바로 지급)
+                            S->>TxRepo: save(note="구독 구매")
+                        end
                     end
                 end
             end
@@ -900,18 +935,23 @@ sequenceDiagram
     else GET (고객의 구독 목록)
         C->>Ctrl: GET
         Ctrl->>S: listSubscriptions(shopId, customerId)
-        S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
-        S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
-        Repo-->>S: List<CustomerSubscription>
-        S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
-        ItemRepo-->>S: List<CustomerSubscriptionItem>
-        loop 항목마다
-            S->>S: item.refillIfDue(now, subscription.expiresAt)
-            opt 리필됨
-                S->>TxRepo: save(note="정기 리필")
+        S->>CustRepo: findById(customerId)
+        CustRepo-->>S: customer (없으면/다른매장 CUSTOMER_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_NOT_FOUND (404)
+        else
+            S->>Repo: findByCustomerIdOrderByPurchasedAtDesc(customerId)
+            Repo-->>S: List<CustomerSubscription>
+            S->>ItemRepo: findByCustomerSubscriptionIdIn(구독id들)
+            ItemRepo-->>S: List<CustomerSubscriptionItem>
+            loop 항목마다
+                S->>S: item.refillIfDue(now, subscription.expiresAt)
+                opt 리필됨 AND 실제로 값이 바뀜
+                    S->>TxRepo: save(note="정기 리필")
+                end
             end
+            Note over S: 별도 스케줄러 없이 "조회할 때마다" 지난 주기를 지연 계산으로 채움 —<br/>이 메서드는 @Transactional(readOnly=true)가 아님(리필 변경사항이 flush돼야 하므로)
         end
-        Note over S: 별도 스케줄러 없이 "조회할 때마다" 지난 주기를 지연 계산으로 채움 —<br/>이 메서드는 @Transactional(readOnly=true)가 아님(리필 변경사항이 flush돼야 하므로)
     end
     S-->>Ctrl: CustomerSubscriptionResponse(List)
     Ctrl-->>C: 200/201
@@ -924,7 +964,7 @@ sequenceDiagram
 `@Transactional(readOnly = true)`를 못 씀 — 읽기 전용 트랜잭션이면 Hibernate가 변경 감지(dirty
 checking) 결과를 flush 안 해서 리필이 저장 안 됨.
 
-### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions` `CUST-16`
+### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions` `CUST-16` ✅
 
 ```mermaid
 sequenceDiagram
