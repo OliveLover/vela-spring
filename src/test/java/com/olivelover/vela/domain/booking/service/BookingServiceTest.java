@@ -703,15 +703,17 @@ class BookingServiceTest {
             Booking newer = bookingOf(UUID.randomUUID(), customer, null);
             ReflectionTestUtils.setField(newer, "paymentConfirmedAt", OffsetDateTime.now());
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
+            // 레포지토리가 일부러 틀린 순서(older, newer)로 줘도 서비스가 paidAt 기준으로 다시
+            // 정렬해서 최근 결제가 먼저 오는지 증명 — 이미 정답 순서로 스텁하면 서비스의
+            // responses.sort(...).reversed()가 삭제돼도 우연히 통과해버려서 의미가 없음
             when(bookingRepository.findByCustomerIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(customerId))
-                    .thenReturn(List.of(newer, older));
+                    .thenReturn(List.of(older, newer));
             when(bookingItemRepository.findByBookingIdIn(any())).thenReturn(List.of(itemOf(older), itemOf(newer)));
             when(bookingPaymentRepository.findByBookingIdInOrderByCreatedAtAsc(any())).thenReturn(List.of());
 
             List<BookingResponse> result = service.listPaymentHistoryForCustomer(shopId, customerId);
 
             assertThat(result).hasSize(2);
-            // 서비스가 paidAt 기준으로 다시 정렬하므로, 레포지토리가 어떤 순서로 주든 최근 결제가 먼저 와야 함
             assertThat(result.get(0).bookingId()).isEqualTo(newer.getId());
             assertThat(result.get(1).bookingId()).isEqualTo(older.getId());
         }

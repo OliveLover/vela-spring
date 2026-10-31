@@ -268,7 +268,7 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /customers/{id}/payment-history` — all `CUST-10`
 
 **서비스**: `BookingServiceTest.ListPaymentHistoryForCustomer`
-- [ ] `CUST-10-S01` 결제확인된 예약들을 최근순으로 반환한다
+- [x] `CUST-10-S01` 결제확인된 예약들을 최근순으로 반환한다
 - [x] `CUST-10-S02` 결제확인된 예약이 없으면 빈 목록을 반환한다
 - [x] `CUST-10-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
 - [x] `CUST-10-S04` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
