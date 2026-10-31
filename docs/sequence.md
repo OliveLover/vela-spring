@@ -2012,7 +2012,7 @@ sequenceDiagram
 
 ## 8. Dashboard
 
-### `GET /dashboard` (OWNER, MANAGER) `DASH-01`
+### `GET /dashboard` (OWNER, MANAGER) `DASH-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2069,7 +2069,7 @@ sequenceDiagram
 하나로 합친 모델을 써서 COMPLETED를 UI 어디서도 실제로 설정할 수 없기 때문. 직원 "오늘 휴무"
 카드는 코드베이스에 휴무/연차 개념 자체가 없어서 범위 밖으로 빠짐.
 
-### `GET /dashboard/staff` (STAFF) `DASH-02`
+### `GET /dashboard/staff` (STAFF) `DASH-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2092,7 +2092,7 @@ sequenceDiagram
         S->>BookingRepo: findByShopIdAndStartsAtBetween(오늘) → 본인이 담당자인 것만 필터
         BookingRepo-->>S: List<Booking>
         S->>ItemRepo: findByBookingIdIn(배치 로딩)
-        ItemRepo-->>S: Map<bookingId, List<BookingItem>>
+        ItemRepo-->>S: Map<bookingId, BookingItem>
         S->>ConsultRepo: findByShopIdAndStartsAtBetween(오늘) → 본인이 담당자인 것만 필터
         ConsultRepo-->>S: List<Consultation>
         S-->>Ctrl: StaffDashboardResponse(오늘 예약/상담만, 매출·미수금 없음)
