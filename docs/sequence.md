@@ -2109,7 +2109,7 @@ sequenceDiagram
 
 ## 9. Membership (회원권)
 
-### `POST /membership-plans` (OWNER, MANAGER) `MBR-01`
+### `POST /membership-plans` (OWNER, MANAGER) `MBR-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2118,12 +2118,15 @@ sequenceDiagram
     participant S as MembershipPlanService
     participant ShopRepo as ShopRepository
     participant SvcRepo as ServiceRepository
+    participant ShopUserRepo as ShopUserRepository
     participant Repo as MembershipPlanRepository
 
     C->>Ctrl: POST /membership-plans {name, type, serviceId?, price, grantedAmount?, grantedCount?, validDays?}
-    Ctrl->>S: createPlan(shopId, request, actorUserId)
+    Ctrl->>S: createPlan(shopId, request, actorShopUserId)
     S->>ShopRepo: findById(shopId)
     ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     alt type == COUNT (횟수형)
         alt serviceId == null
             S-->>C: INVALID_INPUT (400) "서비스를 선택해주세요"
@@ -2162,7 +2165,7 @@ sequenceDiagram
 섞인 반쪽짜리 상태가 생기지 않게 함. `SubscriptionPlanItem`의 항목별 검증도 같은 철학(이월
 여부까지 한 축 더 있음).
 
-### `GET /membership-plans` (all) `MBR-02`
+### `GET /membership-plans` (all) `MBR-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2178,7 +2181,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER) `MBR-03` `MBR-04`
+### `PATCH /membership-plans/{id}` / `DELETE /membership-plans/{id}` (OWNER, MANAGER) `MBR-03` ✅ `MBR-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2186,17 +2189,22 @@ sequenceDiagram
     participant Ctrl as MembershipPlanController
     participant S as MembershipPlanService
     participant Repo as MembershipPlanRepository
+    participant ShopUserRepo as ShopUserRepository
 
     alt PATCH (수정)
         C->>Ctrl: {name, serviceId?, price, grantedAmount?, grantedCount?, validDays, isActive}
-        Ctrl->>S: updatePlan(shopId, planId, request, actorUserId)
+        Ctrl->>S: updatePlan(shopId, planId, request, actorShopUserId)
         S->>Repo: findById(planId)
         Repo-->>S: plan (없으면/삭제됨/다른매장 MEMBERSHIP_PLAN_NOT_FOUND)
         alt 없음 OR 삭제됨 OR 다른 매장
             S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
         else
             Note over S: 생성 때와 같은 타입별 검증(resolveService + validateGrantedValues) 재적용
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
             S->>S: plan.update(name, service, price, grantedAmount, grantedCount, validDays, isActive, actor)
+            S-->>Ctrl: MembershipPlanResponse
+            Ctrl-->>C: 200
         end
     else DELETE (소프트 삭제)
         C->>Ctrl: DELETE
@@ -2210,14 +2218,14 @@ sequenceDiagram
                 S-->>C: MEMBERSHIP_PLAN_STILL_ACTIVE (409)
             else
                 S->>S: plan.delete()
+                S-->>Ctrl: void
+                Ctrl-->>C: 204
             end
         end
     end
-    S-->>Ctrl: MembershipPlanResponse / void
-    Ctrl-->>C: 200
 ```
 
-### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER) `MBR-05` `MBR-06`
+### `GET /memberships` (all) / `PATCH /memberships/{id}` (OWNER, MANAGER) `MBR-05` ✅ `MBR-06` ✅
 
 ```mermaid
 sequenceDiagram
@@ -2226,6 +2234,7 @@ sequenceDiagram
     participant S as CustomerMembershipService
     participant Repo as CustomerMembershipRepository
     participant TxRepo as MembershipTransactionRepository
+    participant ShopUserRepo as ShopUserRepository
 
     alt GET /memberships (매장 전체 현황)
         C->>Ctrl: GET
@@ -2234,13 +2243,15 @@ sequenceDiagram
         Repo-->>S: List<CustomerMembership>
     else PATCH /memberships/{id} (유효기간 + 잔여량 조정)
         C->>Ctrl: {expiresAt, remainingValue?}
-        Ctrl->>S: adjust(shopId, membershipId, request, actorUserId)
+        Ctrl->>S: adjust(shopId, membershipId, request, actorShopUserId)
         S->>Repo: findById(membershipId)
         Repo-->>S: membership (없으면/다른매장 CUSTOMER_MEMBERSHIP_NOT_FOUND)
         alt 없음 OR 다른 매장 소속
             S-->>C: CUSTOMER_MEMBERSHIP_NOT_FOUND (404)
         else
-            S->>S: membership.updateExpiresAt(expiresAt)
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
+            S->>S: membership.updateExpiresAt(expiresAt)<br/>membership.markUpdatedBy(actor)
             opt remainingValue가 옴
                 S->>S: before = membership.remainingValue<br/>membership.setRemainingValue(new)<br/>delta = new - before
                 alt delta != 0
