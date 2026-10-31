@@ -611,7 +611,7 @@ sequenceDiagram
         else 비활성 상태
             S->>S: service.delete() (소프트 삭제)
             S-->>Ctrl: void
-            Ctrl-->>C: 200
+            Ctrl-->>C: 204
         end
     end
 ```
@@ -1003,7 +1003,7 @@ sequenceDiagram
 > 재사용" 분기가 통째로 삭제됨. 아래 다이어그램 전부 새로 그림, ✅ 표시도 전부 리셋. `/staff/me`
 > 3개(`STAFF-07~09`)는 이번에 신설.
 
-### `GET /staff/check-email` (OWNER, MANAGER) `STAFF-06`
+### `GET /staff/check-email` (OWNER, MANAGER) `STAFF-06` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1025,7 +1025,7 @@ existsByShopIdAndEmail` 하나로 단순해짐. 직원이 더 이상 `User`를 �
 이미 이 이메일이 있는가"만 보면 끝 — 예전처럼 `AUTH-02`와 기준을 맞출 필요도 없어짐(둘 다 이제
 각자의 테이블에서 단순 존재 확인).
 
-### `POST /staff` (OWNER, MANAGER) `STAFF-01`
+### `POST /staff` (OWNER, MANAGER) `STAFF-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1065,7 +1065,7 @@ sequenceDiagram
 완전히 독립된 매장별 계정이 됨 — 같은 사람이 여러 매장에서 일해도 매장마다 비밀번호가 다를 수
 있고, 한쪽을 고쳐도 다른 쪽엔 영향 없음.
 
-### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` `STAFF-03`
+### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` ✅ `STAFF-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1092,7 +1092,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `PATCH /staff/{id}` (OWNER, MANAGER) `STAFF-04`
+### `PATCH /staff/{id}` (OWNER, MANAGER) `STAFF-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1107,11 +1107,14 @@ sequenceDiagram
         S-->>C: INVALID_INPUT (400)
     else
         S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
-        alt 없음 OR 다른 매장 소속
+        Repo-->>S: shopUser (없으면/이미 삭제됨/다른매장 STAFF_NOT_FOUND)
+        alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
             S-->>C: STAFF_NOT_FOUND (404)
         else
-            S->>S: shopUser.changeRole(role)<br/>shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
+            S->>Repo: findById(actorShopUserId)
+            Repo-->>S: actor 또는 null
+            Note over S,Repo: updatedBy 감사 기록용(실패해도 null로 진행)
+            S->>S: shopUser.changeRole(role)<br/>shopUser.changeName(name)<br/>shopUser.updatePhone(phone)<br/>shopUser.markUpdatedBy(actor)
             Note over S: 2026-10-25 — 이제 ShopUser 자신의 필드만 바꾸면 됨.<br/>예전엔 shopUser.user.changeName()처럼 공유 User를 고쳐서<br/>같은 사람이 소속된 다른 매장 이름까지 같이 바뀌는 숨은<br/>버그가 있었는데, 공유되는 User가 없어져서 구조적으로 사라짐
             alt isActive 바뀜
                 S->>S: shopUser.activate() 또는 deactivate()
@@ -1122,7 +1125,7 @@ sequenceDiagram
     end
 ```
 
-### `DELETE /staff/{id}` (OWNER, MANAGER) `STAFF-05`
+### `DELETE /staff/{id}` (OWNER, MANAGER) `STAFF-05` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1134,20 +1137,21 @@ sequenceDiagram
     C->>Ctrl: DELETE /staff/{id}
     Ctrl->>S: deleteStaff(shopId, shopUserId)
     S->>Repo: findById(shopUserId)
-    Repo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
-    alt 없음 OR 다른 매장 소속
+    Repo-->>S: shopUser (없으면/이미 삭제됨/다른매장 STAFF_NOT_FOUND)
+    alt 없음 OR 이미 삭제됨 OR 다른 매장 소속
         S-->>C: STAFF_NOT_FOUND (404)
     else 찾음
         alt shopUser.isActive == true
             S-->>C: STAFF_STILL_ACTIVE (409)
         else 비활성 상태
             S->>S: shopUser.delete() (소프트 삭제)
-            Ctrl-->>C: 200
+            S-->>Ctrl: void
+            Ctrl-->>C: 204
         end
     end
 ```
 
-### `GET`/`PATCH /staff/me`, `PATCH /staff/me/password` (MANAGER, STAFF) `STAFF-07` `STAFF-08` `STAFF-09`
+### `GET`/`PATCH /staff/me`, `PATCH /staff/me/password` (MANAGER, STAFF) `STAFF-07` ✅ `STAFF-08` ✅ `STAFF-09` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1161,26 +1165,27 @@ sequenceDiagram
         C->>Ctrl: GET /staff/me
         Ctrl->>S: getMe(principal.shopUserId)
         S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser
+        Repo-->>S: shopUser (없으면 STAFF_NOT_FOUND)
         S-->>Ctrl: StaffMeResponse
     else PATCH /staff/me
         C->>Ctrl: PATCH /staff/me {name, phone}
         Ctrl->>S: updateMe(principal.shopUserId, request)
         S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser
+        Repo-->>S: shopUser (없으면 STAFF_NOT_FOUND)
         S->>S: shopUser.changeName(name)<br/>shopUser.updatePhone(phone)
         S-->>Ctrl: StaffMeResponse
     else PATCH /staff/me/password
         C->>Ctrl: PATCH /staff/me/password {currentPassword, newPassword}
         Ctrl->>S: changeMyPassword(principal.shopUserId, request)
         S->>Repo: findById(shopUserId)
-        Repo-->>S: shopUser
+        Repo-->>S: shopUser (없으면 STAFF_NOT_FOUND)
         S->>Enc: matches(currentPassword, shopUser.password)
         alt 불일치
             S-->>C: INVALID_CURRENT_PASSWORD (400)
         else
             S->>Enc: encode(newPassword)
             S->>S: shopUser.changePassword(encoded)
+            S-->>Ctrl: void
         end
     end
     Ctrl-->>C: 200
