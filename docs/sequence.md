@@ -2515,3 +2515,68 @@ sequenceDiagram
     S-->>Ctrl: Response
     Ctrl-->>C: 200
 ```
+
+### `POST /subscriptions/{id}/refund` / `GET /subscriptions/{id}/refunds` (환불 POST는 OWNER, MANAGER) `SUB-08` ✅ `SUB-09` ✅
+
+> 2026-10-14 구현, 2026-10-31 뒤늦게 문서화(§10 "뒤늦게 문서화된 이유" 참고). 회원권 환불
+> (`MBR-07`/`MBR-08`)과 거의 같은 패턴인데, 구독 하나에 항목이 여러 개일 수 있어서 "항목
+> 전체를 순회하며 전부 0으로 소멸"이 핵심 차이.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as CustomerSubscriptionController
+    participant S as CustomerSubscriptionService
+    participant Repo as CustomerSubscriptionRepository
+    participant ItemRepo as CustomerSubscriptionItemRepository
+    participant TxRepo as SubscriptionTransactionRepository
+    participant RefundRepo as SubscriptionRefundRepository
+    participant ShopUserRepo as ShopUserRepository
+
+    alt POST .../refund
+        C->>Ctrl: {refunds: [{method, amount}], note?}
+        Ctrl->>S: refund(shopId, subscriptionId, request, actorShopUserId)
+        S->>Repo: findById(subscriptionId)
+        Repo-->>S: subscription (없으면/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
+        alt 없음 OR 다른 매장 소속
+            S-->>C: CUSTOMER_SUBSCRIPTION_NOT_FOUND (404)
+        else
+            alt subscription.isRefunded == true
+                S-->>C: SUBSCRIPTION_ALREADY_REFUNDED (409)
+            else pricePaid <= 0
+                S-->>C: SUBSCRIPTION_NOT_REFUNDABLE (409)
+            else 환불 요청 합계 > pricePaid
+                S-->>C: SUBSCRIPTION_REFUND_EXCEEDS_PAID (409)
+            else
+                S->>ShopUserRepo: findById(actorShopUserId)
+                ShopUserRepo-->>S: actor 또는 null
+                loop 환불 요청 줄마다
+                    S->>RefundRepo: save(SubscriptionRefund)
+                end
+                S->>ItemRepo: findByCustomerSubscriptionId(subscriptionId)
+                ItemRepo-->>S: List<CustomerSubscriptionItem>
+                loop 구독의 항목마다
+                    S->>S: before = item.remainingValue<br/>item.setRemainingValue(0)<br/>delta = 0 - before
+                    opt delta != 0
+                        S->>TxRepo: save(note="환불로 잔여 소멸")
+                    end
+                end
+                S->>S: subscription.markRefunded(actor) — 재사용 완전 차단(터미널)
+            end
+        end
+    else GET .../refunds
+        C->>Ctrl: GET
+        Ctrl->>S: listRefunds(shopId, subscriptionId)
+        S->>Repo: findById(subscriptionId)
+        Repo-->>S: subscription (없으면/다른매장 CUSTOMER_SUBSCRIPTION_NOT_FOUND)
+        S->>RefundRepo: findByCustomerSubscriptionIdOrderByCreatedAtAsc(subscriptionId)
+    end
+    S-->>Ctrl: Response(List — POST는 항목별 CustomerSubscriptionOverviewResponse,<br/>GET은 SubscriptionRefundLineItemResponse)
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: `POST` 응답이 단건이 아니라 **배열**인 게 `MBR-07`과의 핵심 차이 — 구독 하나에
+항목이 여러 개일 수 있어서(`CustomerSubscriptionOverviewResponse`를 항목마다 하나씩, `GET
+/subscriptions`와 같은 평탄화 모양으로) 반환함. 환불 금액 자체는 구독 레벨(`subscription.
+pricePaid`/`markRefunded`)에서 한 번만 검증·기록되고, 잔여 소멸만 그 구독에 속한 **모든
+항목에 걸쳐 반복**됨 — AMOUNT 이월 항목이든 COUNT 항목이든 구분 없이 전부 0으로.
