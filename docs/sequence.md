@@ -1876,7 +1876,7 @@ sequenceDiagram
 
 ## 7. Consultation (상담)
 
-### `POST /consultations` (all) `CONSULT-01`
+### `POST /consultations` (all) `CONSULT-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1890,9 +1890,12 @@ sequenceDiagram
     participant BookingRepo as BookingRepository
 
     C->>Ctrl: POST /consultations {customerId, shopUserId?, date, startTime, endTime, note?}
-    Ctrl->>S: createConsultation(shopId, request, actorUserId)
+    Ctrl->>S: createConsultation(shopId, request, actorShopUserId)
     S->>ShopRepo: findById(shopId)
     ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
+    Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
     S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
     opt shopUserId 있음
         S->>ShopUserRepo: findById + 매장 소속 확인 (STAFF_NOT_FOUND)
@@ -1933,7 +1936,7 @@ sequenceDiagram
 사용자가 명시적으로 선택함(`BookingService.createBooking`도 반대 방향으로 Consultation 테이블을
 교차검사함 — 양방향으로 서로를 막아줌).
 
-### `GET /consultations` (all) `CONSULT-02`
+### `GET /consultations` (all) `CONSULT-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1945,11 +1948,12 @@ sequenceDiagram
     C->>Ctrl: GET /consultations?from=&to=
     Ctrl->>S: listConsultations(shopId, from, to)
     S->>Repo: findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc
+    Repo-->>S: List<Consultation>
     S-->>Ctrl: List<ConsultationResponse>
     Ctrl-->>C: 200
 ```
 
-### `PATCH /consultations/{id}` (all) `CONSULT-03`
+### `PATCH /consultations/{id}` (all) `CONSULT-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1957,10 +1961,16 @@ sequenceDiagram
     participant Ctrl as ConsultationController
     participant S as ConsultationService
     participant Repo as ConsultationRepository
+    participant ShopUserRepo as ShopUserRepository
 
     C->>Ctrl: PATCH /consultations/{id} {shopUserId?, date, startTime, endTime, status, note}
-    Ctrl->>S: updateConsultation(shopId, consultationId, request, actorUserId)
+    Ctrl->>S: updateConsultation(shopId, consultationId, request, actorShopUserId)
     S->>Repo: findById + 매장 소속 확인 (CONSULTATION_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
+    opt shopUserId 있음
+        S->>ShopUserRepo: findById + 매장 소속 확인 (STAFF_NOT_FOUND)
+    end
     alt endTime <= startTime
         S-->>C: INVALID_INPUT (400)
     else
@@ -1971,7 +1981,7 @@ sequenceDiagram
     end
 ```
 
-### `DELETE /consultations/{id}` (all) `CONSULT-04`
+### `DELETE /consultations/{id}` (all) `CONSULT-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1989,6 +1999,7 @@ sequenceDiagram
         S-->>C: CONSULTATION_HAS_BOOKINGS (409)
     else
         S->>Repo: delete(consultation)
+        S-->>Ctrl: void
         Ctrl-->>C: 200
     end
 ```
