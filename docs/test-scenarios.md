@@ -227,130 +227,130 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /customers/{id}/credit-transactions` — all `CUST-06`
 
 **서비스**: `CustomerServiceTest.ListCreditTransactions`
-- [ ] `CUST-06-S01` 고객의 크레딧 거래내역을 반환한다
-- [ ] `CUST-06-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CUST-06-S01` 고객의 크레딧 거래내역을 반환한다
+- [x] `CUST-06-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-06-C01` 크레딧 거래내역 조회는 모든 role이 허용된다
+- [x] `CUST-06-C01` 크레딧 거래내역 조회는 모든 role이 허용된다
 
 ### `POST /customers/{id}/credit` — all `CUST-07`
 
 **서비스**: `CustomerServiceTest.AddCredit`
-- [ ] `CUST-07-S01` 선결제를 충전한다
-- [ ] `CUST-07-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CUST-07-S01` 선결제를 충전한다
+- [x] `CUST-07-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-07-C01` 선결제 충전은 모든 role이 허용된다
-- [ ] `CUST-07-C02` 선결제 충전시 결제내역이 비어있으면 400
+- [x] `CUST-07-C01` 선결제 충전은 모든 role이 허용된다
+- [x] `CUST-07-C02` 선결제 충전시 결제내역이 비어있으면 400
 
 ### `GET /customers/credit-topups` — OWNER, MANAGER `CUST-08`
 
 **서비스**: `CustomerServiceTest.ListCreditTopUpsForShop`
-- [ ] `CUST-08-S01` 매장의 선결제 충전내역을 반환한다 *(note="선결제 충전" 문자열 매칭으로 수동
+- [x] `CUST-08-S01` 매장의 선결제 충전내역을 반환한다 *(note="선결제 충전" 문자열 매칭으로 수동
   충전만 가려냄 — 예약 결제 초과분이 자동 적립되는 크레딧은 안 섞임)*
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-08-C01` 매장 선결제 충전내역 조회는 STAFF를 거부한다
-- [ ] `CUST-08-C02` 매장 선결제 충전내역 조회는 OWNER/MANAGER를 허용한다
+- [x] `CUST-08-C01` 매장 선결제 충전내역 조회는 STAFF를 거부한다
+- [x] `CUST-08-C02` 매장 선결제 충전내역 조회는 OWNER/MANAGER를 허용한다
 
 ### `GET /customers/{id}/bookings` — all `CUST-09`
 
 **서비스**: `BookingServiceTest.ListBookingsByCustomer` (`domain/booking/service/BookingServiceTest.java`)
-- [ ] `CUST-09-S01` 예약이 없으면 빈 목록을 반환한다
-- [ ] `CUST-09-S02` 그룹 없는 예약은 사진 없이 반환한다
-- [ ] `CUST-09-S03` 그룹에 속한 예약은 전후 사진을 타입별로 나눠 반환한다
-- [ ] `CUST-09-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `CUST-09-S05` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
+- [x] `CUST-09-S01` 예약이 없으면 빈 목록을 반환한다
+- [x] `CUST-09-S02` 그룹 없는 예약은 사진 없이 반환한다
+- [x] `CUST-09-S03` 그룹에 속한 예약은 전후 사진을 타입별로 나눠 반환한다
+- [x] `CUST-09-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `CUST-09-S05` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-09-C01` 예약 목록조회는 모든 role이 허용된다
+- [x] `CUST-09-C01` 예약 목록조회는 모든 role이 허용된다
 
 ### `GET /customers/{id}/payment-history` — all `CUST-10`
 
 **서비스**: `BookingServiceTest.ListPaymentHistoryForCustomer`
 - [ ] `CUST-10-S01` 결제확인된 예약들을 최근순으로 반환한다
-- [ ] `CUST-10-S02` 결제확인된 예약이 없으면 빈 목록을 반환한다
-- [ ] `CUST-10-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `CUST-10-S04` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
+- [x] `CUST-10-S02` 결제확인된 예약이 없으면 빈 목록을 반환한다
+- [x] `CUST-10-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `CUST-10-S04` 다른 매장 소속이면 CUSTOMER_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-10-C01` 결제이력 조회는 모든 role이 허용된다
+- [x] `CUST-10-C01` 결제이력 조회는 모든 role이 허용된다
 
 ### `POST /customers/{id}/memberships` — all `CUST-11`
 
 **서비스**: `CustomerMembershipServiceTest.Purchase` (`domain/membership/service/CustomerMembershipServiceTest.java`)
-- [ ] `CUST-11-S01` 상품을 구매한다
-- [ ] `CUST-11-S02` 결제 합계가 상품가격과 다르면 INVALID_INPUT
-- [ ] `CUST-11-S03` 상품이 비활성이면 MEMBERSHIP_PLAN_INACTIVE
-- [ ] `CUST-11-S04` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
-- [ ] `CUST-11-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CUST-11-S01` 상품을 구매한다
+- [x] `CUST-11-S02` 결제 합계가 상품가격과 다르면 INVALID_INPUT
+- [x] `CUST-11-S03` 상품이 비활성이면 MEMBERSHIP_PLAN_INACTIVE
+- [x] `CUST-11-S04` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
+- [x] `CUST-11-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-11-C01` 회원권 구매는 모든 role이 허용된다
-- [ ] `CUST-11-C02` 회원권 구매시 상품을 안 고르면 400
+- [x] `CUST-11-C01` 회원권 구매는 모든 role이 허용된다
+- [x] `CUST-11-C02` 회원권 구매시 상품을 안 고르면 400
 
 ### `GET /customers/{id}/memberships` — all `CUST-12`
 
 **서비스**: `CustomerMembershipServiceTest.ListMemberships`
-- [ ] `CUST-12-S01` 고객의 회원권목록을 구매일 최신순으로 반환한다
-- [ ] `CUST-12-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CUST-12-S01` 고객의 회원권목록을 구매일 최신순으로 반환한다
+- [x] `CUST-12-S02` 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-12-C01` 회원권 목록조회는 모든 role이 허용된다
+- [x] `CUST-12-C01` 회원권 목록조회는 모든 role이 허용된다
 
 ### `GET /customers/{id}/memberships/{id}/transactions` — all `CUST-13`
 
 **서비스**: `CustomerMembershipServiceTest.ListTransactions`
-- [ ] `CUST-13-S01` 거래내역을 반환한다
-- [ ] `CUST-13-S02` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
-- [ ] `CUST-13-S03` 다른 고객 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
-- [ ] `CUST-13-S04` 다른 매장 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [x] `CUST-13-S01` 거래내역을 반환한다
+- [x] `CUST-13-S02` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
+- [x] `CUST-13-S03` 다른 고객 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [x] `CUST-13-S04` 다른 매장 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-13-C01` 회원권 거래내역 조회는 모든 role이 허용된다
+- [x] `CUST-13-C01` 회원권 거래내역 조회는 모든 role이 허용된다
 
 ### `POST /customers/{id}/subscriptions` — all `CUST-14`
 
 **서비스**: `CustomerSubscriptionServiceTest.Purchase` (`domain/subscription/service/CustomerSubscriptionServiceTest.java`)
-- [ ] `CUST-14-S01` 정상 구매하면 구독과 상품의 항목들을 그대로 생성한다
-- [ ] `CUST-14-S02` 결제수단이 섞이면 null로 저장된다
-- [ ] `CUST-14-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `CUST-14-S04` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
-- [ ] `CUST-14-S05` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
-- [ ] `CUST-14-S06` 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
-- [ ] `CUST-14-S07` 다른 매장 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
-- [ ] `CUST-14-S08` 판매중단된 상품이면 SUBSCRIPTION_PLAN_INACTIVE
-- [ ] `CUST-14-S09` 결제 합계가 상품가격과 다르면 INVALID_INPUT
+- [x] `CUST-14-S01` 정상 구매하면 구독과 상품의 항목들을 그대로 생성한다
+- [x] `CUST-14-S02` 결제수단이 섞이면 null로 저장된다
+- [x] `CUST-14-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `CUST-14-S04` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
+- [x] `CUST-14-S05` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [x] `CUST-14-S06` 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [x] `CUST-14-S07` 다른 매장 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
+- [x] `CUST-14-S08` 판매중단된 상품이면 SUBSCRIPTION_PLAN_INACTIVE
+- [x] `CUST-14-S09` 결제 합계가 상품가격과 다르면 INVALID_INPUT
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-14-C01` 구독 구매는 모든 role이 허용된다
-- [ ] `CUST-14-C02` 결제내역이 비어있으면 role과 무관하게 400
+- [x] `CUST-14-C01` 구독 구매는 모든 role이 허용된다
+- [x] `CUST-14-C02` 결제내역이 비어있으면 role과 무관하게 400
 
 ### `GET /customers/{id}/subscriptions` — all `CUST-15`
 
 **서비스**: `CustomerSubscriptionServiceTest.ListSubscriptions`
-- [ ] `CUST-15-S01` 고객의 구독 목록을 최근 구매순으로 반환한다
-- [ ] `CUST-15-S02` 리필 시점이 지난 항목은 채워지고 정기 리필 거래가 남는다 *(스케줄러 없이 조회
+- [x] `CUST-15-S01` 고객의 구독 목록을 최근 구매순으로 반환한다
+- [x] `CUST-15-S02` 리필 시점이 지난 항목은 채워지고 정기 리필 거래가 남는다 *(스케줄러 없이 조회
   시점에 지연 계산하는 핵심 로직)*
-- [ ] `CUST-15-S03` 리필 시점이 안 지났으면 그대로 두고 거래를 안 남긴다
-- [ ] `CUST-15-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `CUST-15-S05` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
+- [x] `CUST-15-S03` 리필 시점이 안 지났으면 그대로 두고 거래를 안 남긴다
+- [x] `CUST-15-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `CUST-15-S05` 다른 매장 고객이면 CUSTOMER_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-15-C01` 구독 목록조회는 모든 role이 허용된다
+- [x] `CUST-15-C01` 구독 목록조회는 모든 role이 허용된다
 
 ### `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions` — all `CUST-16`
 
 **서비스**: `CustomerSubscriptionServiceTest.ListItemTransactions`
-- [ ] `CUST-16-S01` 항목의 거래 내역을 최근순으로 반환한다
-- [ ] `CUST-16-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
-- [ ] `CUST-16-S03` 다른 고객 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
-- [ ] `CUST-16-S04` 다른 매장 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
-- [ ] `CUST-16-S05` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
-- [ ] `CUST-16-S06` 항목이 다른 구독 소속이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
+- [x] `CUST-16-S01` 항목의 거래 내역을 최근순으로 반환한다
+- [x] `CUST-16-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
+- [x] `CUST-16-S03` 다른 고객 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [x] `CUST-16-S04` 다른 매장 소속 구독이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [x] `CUST-16-S05` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
+- [x] `CUST-16-S06` 항목이 다른 구독 소속이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
 
 **컨트롤러**: `CustomerControllerTest`
-- [ ] `CUST-16-C01` 항목별 거래내역 조회는 모든 role이 허용된다
+- [x] `CUST-16-C01` 항목별 거래내역 조회는 모든 role이 허용된다
 
 ---
 
