@@ -1200,7 +1200,7 @@ sequenceDiagram
 
 ## 6. Booking
 
-### `POST /bookings` (all) `BKG-04`
+### `POST /bookings` (all) `BKG-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1217,9 +1217,12 @@ sequenceDiagram
     participant ItemRepo as BookingItemRepository
 
     C->>Ctrl: POST /bookings {customerId, shopUserId?, serviceId, date, startTime, note?, consultationId?}
-    Ctrl->>S: createBooking(shopId, request, actorUserId)
+    Ctrl->>S: createBooking(shopId, request, actorShopUserId)
     S->>ShopRepo: findById(shopId)
     ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
+    Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행) — BookingGroup/Booking 양쪽에 씀
     S->>CustRepo: findById(customerId) + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
     opt consultationId 있음 (상담에서 "예약 잡기"로 생성)
         S->>ConsultRepo: findById + 매장 소속 확인 (CONSULTATION_NOT_FOUND)
@@ -1264,7 +1267,7 @@ sequenceDiagram
 전환이 핵심 — 그룹을 "DB에 반드시 남는 행"이 아니라 "결제/메모를 묶는 꼬리표"로 재정의해서,
 단건과 그룹을 코드 레벨에서 분기 없이 같은 생성 경로(`createSingleBooking`)로 통일함.
 
-### `GET /bookings` (기간 조회) `BKG-01`
+### `GET /bookings` (기간 조회) `BKG-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1284,7 +1287,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /bookings/history` (OWNER, MANAGER — 매장 전체, 기간 제한 없음) `BKG-02`
+### `GET /bookings/history` (OWNER, MANAGER — 매장 전체, 기간 제한 없음) `BKG-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1304,7 +1307,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /bookings/payment-history` (all) `BKG-03`
+### `GET /bookings/payment-history` (all) `BKG-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1342,7 +1345,7 @@ sequenceDiagram
 (`processPayment`)를 탔기 때문에 `booking_group_payments`가 비어있어서, 그대로 그룹 취급하면
 결제수단이 하나도 안 보이는 버그가 생김. 그래서 그룹 크기로 다시 한번 나눠서 판단함.
 
-### `PATCH /bookings/{id}` (all) `BKG-05`
+### `PATCH /bookings/{id}` (all) `BKG-05` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1350,11 +1353,13 @@ sequenceDiagram
     participant Ctrl as BookingController
     participant S as BookingService
     participant Repo as BookingRepository
-    participant SvcRepo as ServiceRepository
+    participant ItemRepo as BookingItemRepository
     participant ShopUserRepo as ShopUserRepository
+    participant SvcRepo as ServiceRepository
+    participant ConsultRepo as ConsultationRepository
 
     C->>Ctrl: PATCH /bookings/{id} {shopUserId?, serviceId, date, startTime, status, note, totalAmount, paidAmount}
-    Ctrl->>S: updateBooking(shopId, bookingId, request, actorUserId)
+    Ctrl->>S: updateBooking(shopId, bookingId, request, actorShopUserId)
     S->>Repo: findById(bookingId) + 매장 소속 확인 (BOOKING_NOT_FOUND)
     alt 없음 OR 다른 매장
         S-->>C: BOOKING_NOT_FOUND (404)
@@ -1362,24 +1367,43 @@ sequenceDiagram
         alt paymentStatus == REFUNDED
             S-->>C: BOOKING_ALREADY_REFUNDED (409)
         else
-            S->>SvcRepo: findById(serviceId) (SERVICE_NOT_FOUND 가능)
+            S->>ItemRepo: findByBookingId(bookingId)
+            ItemRepo-->>S: item (없으면 BOOKING_NOT_FOUND)
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
+            S->>SvcRepo: findById(serviceId)
+            SvcRepo-->>S: service (없으면/다른매장 SERVICE_NOT_FOUND)
             opt shopUserId 있음
-                S->>ShopUserRepo: findById + STAFF_NOT_FOUND 가능
-                S->>Repo: 담당자 겹침 체크(자기 자신 제외)
+                S->>ShopUserRepo: findById(shopUserId)
+                ShopUserRepo-->>S: shopUser (없으면/다른매장 STAFF_NOT_FOUND)
+                S->>Repo: 담당자 겹침 체크(AndIdNot, 자기 자신 제외)
                 Repo-->>S: 겹침 있음/없음
+                alt 담당자 시간 겹침
+                    S-->>C: BOOKING_TIME_CONFLICT (409)
+                end
             end
-            S->>Repo: 고객 겹침 체크(자기 자신 제외) + 상담 교차검사
+            S->>Repo: 고객 겹침 체크(AndIdNot, 자기 자신 제외)
             Repo-->>S: 겹침 있음/없음
-            Note over S: 셋 다 BOOKING_TIME_CONFLICT (POST와 동일 3종 겹침 검사,<br/>AndIdNot으로 자기 자신만 제외)
-            S->>S: booking.update(...) — 일정/담당자/메모/상태만 변경<br/>(회원권·구독·크레딧 차감은 안 건드림)
-            Note over S: 미수금 재계산 시 이미 적용된 차감분(creditDelta 등)까지<br/>합쳐서 판단 — 안 그러면 회원권만으로 완납된 예약이<br/>메모만 고쳐도 미수금으로 잘못 떨어짐
+            alt 고객 시간 겹침
+                S-->>C: BOOKING_TIME_CONFLICT (409)
+            end
+            S->>ConsultRepo: 상담 테이블에도 담당자/고객 겹침 교차 검사
+            alt 상담과 시간 겹침
+                S-->>C: BOOKING_TIME_CONFLICT (409)
+            end
+            S->>S: effectiveCovered = paidAmount + max(creditDelta,0)<br/>+ max(membershipDelta,0) + max(subscriptionDelta,0)
+            Note over S: 미수금 재계산 시 실결제(paidAmount)뿐 아니라 이미 적용된 차감분까지<br/>합쳐서 판단 — 안 그러면 회원권/구독/크레딧만으로 완납된 예약이<br/>메모만 고쳐도 미수금으로 잘못 떨어짐(processPayment()의 effectiveCovered와 동일 규칙)
+            S->>S: booking.update(...) — 일정/담당자/메모/상태/금액만 변경<br/>(회원권·구독·크레딧 차감은 안 건드림)
+            S->>S: item.update(service, ...)
+            S->>S: adjustCustomerStatusCounters(취소/노쇼 집계 보정)
+            S->>S: recalculateUnpaidStats(customer)
         end
     end
     S-->>Ctrl: BookingResponse
     Ctrl-->>C: 200
 ```
 
-### `DELETE /bookings/{id}` (all) `BKG-06`
+### `DELETE /bookings/{id}` (all) `BKG-06` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1398,17 +1422,20 @@ sequenceDiagram
         Note over S,C: 결제·수납번호·회원권/구독 차감 기록이 통째로 사라지는 사고 방지 —<br/>지우려면 수납 정보에서 "결제 삭제"로 먼저 미확정 상태로 되돌려야 함
     else 결제 확인 전
         S->>S: 고객 취소/노쇼/방문 집계 되돌림
+        S->>S: customer.adjustCredit(+creditDelta) (선결제 반영분 되돌리기)
+        Note over S: 결제 확인 전 삭제만 가능해서(위 가드) creditDelta가 보통 0이라<br/>실제로는 거의 발동 안 하지만, 다른 되돌리기 지점과 동일한 안전장치
         S->>ItemRepo: deleteByBookingId
         S->>Repo: delete(booking)
         opt 이 예약이 그룹의 마지막 예약이었음
             S->>GroupRepo: delete(group) (고아 방지)
         end
+        S->>S: recalculateUnpaidStats(customer)
         S-->>Ctrl: void
         Ctrl-->>C: 200
     end
 ```
 
-### `POST /bookings/{id}/payments` (all) `BKG-07`
+### `POST /bookings/{id}/payments` (all) `BKG-07` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1416,49 +1443,63 @@ sequenceDiagram
     participant Ctrl as BookingController
     participant S as BookingService
     participant Repo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+    participant ShopUserRepo as ShopUserRepository
     participant PayRepo as BookingPaymentRepository
     participant MemRepo as CustomerMembershipRepository
     participant SubRepo as CustomerSubscriptionItemRepository
     participant CounterRepo as ReceiptNumberCounterRepository
 
-    C->>Ctrl: POST .../payments {totalAmount, discountAmount, payments[], updatedPayments[]?, deletedPaymentIds[]?, applyCreditAmount?, useMembershipId?, useSubscriptionItemId?, resetConfirmation?}
-    Ctrl->>S: processPayment(shopId, bookingId, request, actorUserId)
+    C->>Ctrl: POST .../payments {totalAmount, discountAmount, payments[], updatedPayments[]?, deletedPaymentIds[]?, applyCreditAmount?, useMembershipId?, useSubscriptionItemId?, resetConfirmation?, checkoutId?}
+    Ctrl->>S: processPayment(shopId, bookingId, request, actorShopUserId)
     S->>Repo: findById(bookingId) + 매장 소속 확인 (BOOKING_NOT_FOUND)
-    alt paymentStatus == REFUNDED
-        S-->>C: BOOKING_ALREADY_REFUNDED (409)
+    alt 없음 OR 다른 매장
+        S-->>C: BOOKING_NOT_FOUND (404)
     else
-        S->>PayRepo: 저장된 결제줄 중 deletedPaymentIds 삭제, updatedPayments 수정
-        S->>PayRepo: 새 payments 라인 저장
-        S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → realPaidAmount 합계
-        PayRepo-->>S: realPaidAmount
-        Note over S: 크레딧/회원권/구독을 전부 "되돌린 뒤 재적용"(idempotent reverse-then-reapply)<br/>— 같은 예약을 여러 번 고쳐도 잔액이 안 어긋나게 함
-        S->>S: customer.adjustCredit(+이전 creditDelta) (되돌리기)
-        S->>MemRepo: 이전에 쓰던 회원권 있으면 잔여 복구
-        S->>SubRepo: 이전에 쓰던 구독 항목 있으면 잔여 복구
-        alt resetConfirmation == true (결제 삭제)
-            S->>S: booking.resetPaymentConfirmation(...) — 미확정 상태로 완전 복귀
-        else 일반 결제
-            S->>S: remainingDue = billedAmount - realPaidAmount
-            opt useMembershipId 있음
-                S->>MemRepo: findById + 소유권/서비스일치/만료/잔액 검증
-                MemRepo-->>S: membership
-                S->>S: 금액형=min(잔액,remainingDue) 차감, 횟수형=1회로 remainingDue 전액 커버
+        alt paymentStatus == REFUNDED
+            S-->>C: BOOKING_ALREADY_REFUNDED (409)
+        else
+            S->>ItemRepo: findByBookingId(bookingId)
+            ItemRepo-->>S: item (없으면 BOOKING_NOT_FOUND)
+            S->>ShopUserRepo: findById(actorShopUserId)
+            ShopUserRepo-->>S: actor 또는 null
+            S->>PayRepo: deletedPaymentIds 각 줄 findByIdAndBookingId + delete<br/>(없으면 PAYMENT_NOT_FOUND)
+            S->>PayRepo: updatedPayments 각 줄 findByIdAndBookingId + update<br/>(없으면 PAYMENT_NOT_FOUND, deletedPaymentIds에 겹치면 스킵)
+            S->>PayRepo: 새 payments 라인 저장
+            S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → realPaidAmount 합계
+            PayRepo-->>S: payments, realPaidAmount
+            Note over S: 크레딧/회원권/구독을 전부 "되돌린 뒤 재적용"(idempotent reverse-then-reapply)<br/>— 같은 예약을 여러 번 고쳐도 잔액이 안 어긋나게 함
+            S->>S: customer.adjustCredit(+이전 creditDelta) (되돌리기)
+            S->>MemRepo: 이전에 쓰던 회원권 있으면 잔여 복구
+            S->>SubRepo: 이전에 쓰던 구독 항목 있으면 잔여 복구
+            alt resetConfirmation == true (결제 삭제)
+                S->>S: booking.resetPaymentConfirmation(...) — 미확정 상태로 완전 복귀
+            else 일반 결제
+                S->>S: remainingDue = billedAmount - realPaidAmount
+                opt useMembershipId 있음
+                    S->>MemRepo: findById + 소유권/서비스일치/만료/잔액 검증
+                    MemRepo-->>S: membership
+                    S->>S: 금액형=min(잔액,remainingDue) 차감, 횟수형=1회로 remainingDue 전액 커버
+                end
+                opt useSubscriptionItemId 있음 (남은 remainingDue에 대해)
+                    S->>SubRepo: findById + 소유권/서비스일치/만료 검증 + refillIfDue
+                    SubRepo-->>S: item
+                    S->>S: 금액형=min(잔액,남은금액) 차감, 횟수형=1회로 전액 커버
+                end
+                S->>S: excess = max(실결제-청구액, 0) → 초과분은 고객 크레딧으로 적립
+                opt applyCreditAmount 있음
+                    S->>S: min(요청액, 고객 크레딧 잔액, 남은 청구액)만큼 차감
+                end
+                S->>S: booking.processPayment(... creditDelta, membershipDelta, subscriptionDelta ...)
+                opt 결제 확인을 처음 누른 순간(재수정 아님)
+                    S->>CounterRepo: incrementAndGet → 수납번호 발급
+                end
+                opt checkoutId 있음 (수납 처리에서 회원권/구독/크레딧과 한 번에 묶어 결제)
+                    S->>S: booking.markCheckoutId(checkoutId)
+                end
             end
-            opt useSubscriptionItemId 있음 (남은 remainingDue에 대해)
-                S->>SubRepo: findById + 소유권/서비스일치/만료 검증 + refillIfDue
-                SubRepo-->>S: item
-                S->>S: 금액형=min(잔액,남은금액) 차감, 횟수형=1회로 전액 커버
-            end
-            S->>S: excess = max(실결제-청구액, 0) → 초과분은 고객 크레딧으로 적립
-            opt applyCreditAmount 있음
-                S->>S: min(요청액, 고객 크레딧 잔액, 남은 청구액)만큼 차감
-            end
-            S->>S: booking.processPayment(... creditDelta, membershipDelta, subscriptionDelta ...)
-            opt 결제 확인을 처음 누른 순간(재수정 아님)
-                S->>CounterRepo: incrementAndGet → 수납번호 발급
-            end
+            S->>S: 고객 방문 집계 갱신 + 미수금 재계산
         end
-        S->>S: 고객 방문 집계 갱신 + 미수금 재계산
     end
     S-->>Ctrl: BookingResponse
     Ctrl-->>C: 200
@@ -1470,7 +1511,7 @@ sequenceDiagram
 0이라 수치가 어긋나지 않음. 실결제가 청구액을 넘으면(초과결제) 그 차액은 자동으로 고객 선결제
 크레딧에 적립됨(직원이 따로 조작 안 해도 됨).
 
-### `GET /bookings/{id}/payments` (all) `BKG-08`
+### `GET /bookings/{id}/payments` (all) `BKG-08` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1482,13 +1523,14 @@ sequenceDiagram
 
     C->>Ctrl: GET .../payments
     Ctrl->>S: listPayments(shopId, bookingId)
-    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>Repo: findById(bookingId)
+    Repo-->>S: booking (없으면/다른매장 BOOKING_NOT_FOUND)
     S->>PayRepo: findByBookingIdOrderByCreatedAtAsc(bookingId)
     S-->>Ctrl: List<PaymentLineItemResponse>
     Ctrl-->>C: 200
 ```
 
-### `POST /bookings/{id}/refund` (OWNER, MANAGER) `BKG-09`
+### `POST /bookings/{id}/refund` (OWNER, MANAGER) `BKG-09` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1496,12 +1538,18 @@ sequenceDiagram
     participant Ctrl as BookingController
     participant S as BookingService
     participant Repo as BookingRepository
+    participant ItemRepo as BookingItemRepository
+    participant ShopUserRepo as ShopUserRepository
     participant PayRepo as BookingPaymentRepository
     participant RefundRepo as BookingRefundRepository
 
     C->>Ctrl: POST .../refund {refunds: [{method, amount}], creditRefundAmount?, note}
-    Ctrl->>S: refundBooking(shopId, bookingId, request, actorUserId)
+    Ctrl->>S: refundBooking(shopId, bookingId, request, actorShopUserId)
     S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>ItemRepo: findByBookingId(bookingId)
+    ItemRepo-->>S: item (없으면 BOOKING_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     alt 그룹에 예약이 2개 이상 묶여있음
         S-->>C: BOOKING_GROUP_REFUND_NOT_SUPPORTED (409)
         Note over S,C: 그룹 전체 환불은 POST /booking-groups/{id}/refund로 가야 함
@@ -1511,8 +1559,10 @@ sequenceDiagram
         S-->>C: BOOKING_NOT_REFUNDABLE (409)
     else
         S->>PayRepo: findByBookingIdOrderByCreatedAtAsc → totalPaid 합계
-        PayRepo-->>S: totalPaid
-        alt 환불 요청 합계 > totalPaid
+        PayRepo-->>S: payments, totalPaid
+        alt payments 비어있음 AND 이 예약이 쓴 크레딧도 0
+            S-->>C: BOOKING_NOT_REFUNDABLE (409)
+        else 환불 요청 합계 > totalPaid
             S-->>C: BOOKING_REFUND_EXCEEDS_PAID (409)
         else
             loop 환불 요청 줄마다
@@ -1530,7 +1580,7 @@ sequenceDiagram
     Ctrl-->>C: 200
 ```
 
-### `GET /bookings/{id}/refunds` (all) `BKG-10`
+### `GET /bookings/{id}/refunds` (all) `BKG-10` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1542,7 +1592,8 @@ sequenceDiagram
 
     C->>Ctrl: GET .../refunds
     Ctrl->>S: listRefunds(shopId, bookingId)
-    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>Repo: findById(bookingId)
+    Repo-->>S: booking (없으면/다른매장 BOOKING_NOT_FOUND)
     S->>RefundRepo: findByBookingIdOrderByCreatedAtAsc(bookingId)
     S-->>Ctrl: List<RefundLineItemResponse>
     Ctrl-->>C: 200
@@ -1552,7 +1603,7 @@ sequenceDiagram
 
 ## 6-1. Booking Group (그룹 예약)
 
-### `POST /booking-groups` (all) `BKGRP-01`
+### `POST /booking-groups` (all) `BKGRP-01` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1560,24 +1611,28 @@ sequenceDiagram
     participant Ctrl as BookingGroupController
     participant S as BookingService
     participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
     participant CustRepo as CustomerRepository
     participant GroupRepo as BookingGroupRepository
 
     C->>Ctrl: POST /booking-groups {customerId, visits: [{serviceId, shopUserId?, date, startTime, note?}, ...]}
-    Ctrl->>S: createBookingGroup(shopId, request, actorUserId)
+    Ctrl->>S: createBookingGroup(shopId, request, actorShopUserId)
     S->>ShopRepo: findById(shopId)
     ShopRepo-->>S: shop (없으면 SHOP_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     S->>CustRepo: findById + 매장 소속 확인 (CUSTOMER_NOT_FOUND)
     S->>GroupRepo: save(BookingGroup) + 그룹 예약번호 1개 발급
     loop visits 배열의 서비스마다
         Note over S: POST /bookings의 createSingleBooking을 그대로 재사용<br/>(서비스/담당자 조회, 3종 겹침 검사 전부 동일)
         S->>S: createSingleBooking(... group=이 그룹)
     end
-    S-->>Ctrl: BookingGroupResponse(groupId, bookings[])
+    S->>S: recalculateUnpaidStats(customer)
+    S-->>Ctrl: BookingGroupResponse(groupId, bookings[], payments=[])
     Ctrl-->>C: 201
 ```
 
-### `POST /booking-groups/{id}/payments` (all) `BKGRP-02`
+### `POST /booking-groups/{id}/payments` (all) `BKGRP-02` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1585,22 +1640,31 @@ sequenceDiagram
     participant Ctrl as BookingGroupController
     participant S as BookingService
     participant GroupRepo as BookingGroupRepository
+    participant ShopUserRepo as ShopUserRepository
     participant Repo as BookingRepository
+    participant ItemRepo as BookingItemRepository
     participant GroupPayRepo as BookingGroupPaymentRepository
     participant MemRepo as CustomerMembershipRepository
     participant SubRepo as CustomerSubscriptionItemRepository
 
-    C->>Ctrl: POST .../payments {perBooking: [{bookingId, discountAmount?, useMembershipId?, useSubscriptionItemId?}, ...], payments[], applyCreditAmount?, resetConfirmation?}
-    Ctrl->>S: processGroupPayment(shopId, groupId, request, actorUserId)
+    C->>Ctrl: POST .../payments {perBooking: [{bookingId, discountAmount?, useMembershipId?, useSubscriptionItemId?}, ...], payments[], updatedPayments[]?, deletedPaymentIds[]?, applyCreditAmount?, resetConfirmation?}
+    Ctrl->>S: processGroupPayment(shopId, groupId, request, actorShopUserId)
     S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     loop perBooking 각 항목
         S->>Repo: findById(bookingId) + 이 그룹 소속 확인 (BOOKING_NOT_FOUND)
+        S->>ItemRepo: findByBookingId(booking.id)
+        ItemRepo-->>S: item (없으면 BOOKING_NOT_FOUND)
     end
     S->>S: 그룹/각 예약이 전에 쓰던 회원권·구독·크레딧 전부 되돌림(reverse)
     alt resetConfirmation == true
         S->>S: 각 예약 resetPaymentConfirmation + 그룹 영수증번호 clear
         S->>GroupPayRepo: deleteByBookingGroupId(groupId)
+        S->>S: group.updateCreditDelta(0)
     else 일반 결제
+        S->>GroupPayRepo: deletedPaymentIds 각 줄 findByIdAndBookingGroupId + delete<br/>(없으면 PAYMENT_NOT_FOUND)
+        S->>GroupPayRepo: updatedPayments 각 줄 findByIdAndBookingGroupId + update<br/>(없으면 PAYMENT_NOT_FOUND, deletedPaymentIds에 겹치면 스킵)
         rect rgb(245,245,245)
             Note over S: 1단계 — 예약별 할인 적용한 청구액(billedAmount[i])부터 구함
             loop 예약마다
@@ -1650,7 +1714,7 @@ sequenceDiagram
 그룹에 그대로 저장됨("카드 70,001원 결제"가 서비스별로 안 쪼개져서 수납 이력에 한 줄로 보이는
 이유).
 
-### `GET /booking-groups/{id}/payments` (all) `BKGRP-03`
+### `GET /booking-groups/{id}/payments` (all) `BKGRP-03` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1662,13 +1726,14 @@ sequenceDiagram
 
     C->>Ctrl: GET .../payments
     Ctrl->>S: listGroupPayments(shopId, groupId)
-    S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>GroupRepo: findById(groupId)
+    GroupRepo-->>S: group (없으면/다른매장 BOOKING_NOT_FOUND)
     S->>PayRepo: findByBookingGroupIdOrderByCreatedAtAsc(groupId)
     S-->>Ctrl: List<PaymentLineItemResponse>
     Ctrl-->>C: 200
 ```
 
-### `PATCH /booking-groups/{id}` (all, 메모 전용) `BKGRP-04`
+### `PATCH /booking-groups/{id}` (all, 메모 전용) `BKGRP-04` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1679,14 +1744,15 @@ sequenceDiagram
 
     C->>Ctrl: PATCH /booking-groups/{id} {note}
     Ctrl->>S: updateGroupNote(shopId, groupId, note)
-    S->>Repo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>Repo: findById(groupId)
+    Repo-->>S: group (없으면/다른매장 BOOKING_NOT_FOUND)
     S->>S: group.updateNote(note)
     Note over S: 결제/금액 로직과 완전히 분리된 단순 업데이트 —<br/>서비스별 Booking.note와 별개로, 그룹에 속한 모든 예약 응답에 같은 값이 실림
     S-->>Ctrl: BookingGroupNoteResponse
     Ctrl-->>C: 200
 ```
 
-### `POST /booking-groups/{id}/refund` (OWNER, MANAGER) `BKGRP-05`
+### `POST /booking-groups/{id}/refund` (OWNER, MANAGER) `BKGRP-05` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1695,22 +1761,27 @@ sequenceDiagram
     participant S as BookingService
     participant GroupRepo as BookingGroupRepository
     participant Repo as BookingRepository
+    participant ShopUserRepo as ShopUserRepository
     participant PayRepo as BookingGroupPaymentRepository
     participant RefundRepo as BookingGroupRefundRepository
 
     C->>Ctrl: POST .../refund {refunds: [...], creditRefundAmount?, note}
-    Ctrl->>S: refundBookingGroup(shopId, groupId, request, actorUserId)
+    Ctrl->>S: refundBookingGroup(shopId, groupId, request, actorShopUserId)
     S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
     S->>Repo: findByBookingGroupIdOrderByStartsAtAsc(groupId)
-    Repo-->>S: List<Booking>
+    Repo-->>S: List<Booking> (비어있으면 BOOKING_NOT_FOUND)
+    S->>ShopUserRepo: findById(actorShopUserId)
+    ShopUserRepo-->>S: actor 또는 null
     alt 예약 중 하나라도 이미 REFUNDED
         S-->>C: BOOKING_ALREADY_REFUNDED (409)
     else 예약 중 하나라도 결제 확인 전
         S-->>C: BOOKING_NOT_REFUNDABLE (409)
     else
         S->>PayRepo: findByBookingGroupIdOrderByCreatedAtAsc → totalPaid 합계
-        PayRepo-->>S: totalPaid
-        alt 환불 요청 합계 > totalPaid
+        PayRepo-->>S: payments, totalPaid
+        alt payments 비어있음 AND 그룹 전체가 쓴 크레딧도 0
+            S-->>C: BOOKING_NOT_REFUNDABLE (409)
+        else 환불 요청 합계 > totalPaid
             S-->>C: BOOKING_REFUND_EXCEEDS_PAID (409)
         else
             loop 환불 요청 줄마다
@@ -1734,7 +1805,7 @@ sequenceDiagram
 원자적으로 REFUNDED로** 바꾸는 동작만 지원함 — 그룹 결제 확인이 항상 그룹 전체를 한 번에
 처리하는 것과 대칭되는 설계.
 
-### `GET /booking-groups/{id}/refunds` (all) `BKGRP-06`
+### `GET /booking-groups/{id}/refunds` (all) `BKGRP-06` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1746,13 +1817,14 @@ sequenceDiagram
 
     C->>Ctrl: GET .../refunds
     Ctrl->>S: listGroupRefunds(shopId, groupId)
-    S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+    S->>GroupRepo: findById(groupId)
+    GroupRepo-->>S: group (없으면/다른매장 BOOKING_NOT_FOUND)
     S->>Repo: findByBookingGroupIdOrderByCreatedAtAsc(groupId)
     S-->>Ctrl: List<RefundLineItemResponse>
     Ctrl-->>C: 200
 ```
 
-### `POST /booking-groups/{id}/photos` (all, multipart) / `DELETE /booking-groups/{id}/photos/{id}` (all) `BKGRP-07` `BKGRP-08`
+### `POST /booking-groups/{id}/photos` (all, multipart) / `DELETE /booking-groups/{id}/photos/{id}` (all) `BKGRP-07` ✅ `BKGRP-08` ✅
 
 ```mermaid
 sequenceDiagram
@@ -1760,14 +1832,17 @@ sequenceDiagram
     participant Ctrl as BookingGroupController
     participant S as BookingPhotoService
     participant GroupRepo as BookingGroupRepository
+    participant ShopUserRepo as ShopUserRepository
     participant PhotoRepo as BookingPhotoRepository
     participant S3 as S3Client
     participant S3Url as S3PhotoUrlService
 
     alt POST (업로드)
         C->>Ctrl: file + type(before/after)
-        Ctrl->>S: uploadPhoto(shopId, groupId, type, file, actorUserId)
+        Ctrl->>S: uploadPhoto(shopId, groupId, type, file, actorShopUserId)
         S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
+        S->>ShopUserRepo: findById(actorShopUserId)
+        ShopUserRepo-->>S: actor 또는 null
         alt type이 before/after가 아님 OR contentType이 jpg/png/webp가 아님
             S-->>C: INVALID_INPUT (400)
         else
