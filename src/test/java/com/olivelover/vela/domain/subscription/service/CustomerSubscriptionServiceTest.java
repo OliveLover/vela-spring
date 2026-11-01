@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.subscription.service;
 
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
@@ -10,6 +11,7 @@ import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemRespo
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionOverviewResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionResponse;
 import com.olivelover.vela.domain.subscription.dto.PurchaseSubscriptionRequest;
+import com.olivelover.vela.domain.subscription.dto.SubscriptionRefundLineItemResponse;
 import com.olivelover.vela.domain.subscription.dto.SubscriptionTransactionResponse;
 import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionItemRequest;
 import com.olivelover.vela.domain.subscription.dto.UpdateCustomerSubscriptionRequest;
@@ -19,6 +21,7 @@ import com.olivelover.vela.domain.subscription.entity.CycleUnit;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlan;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlanItem;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionRefund;
 import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionItemRepository;
 import com.olivelover.vela.domain.subscription.repository.CustomerSubscriptionRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanItemRepository;
@@ -632,6 +635,199 @@ class CustomerSubscriptionServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    class Refund {
+
+        // SUB-08-S01
+        @Test
+        void 환불하면_모든_항목의_잔여값이_0으로_소멸하고_장부에_남는다() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(subscription, "updatedAt", OffsetDateTime.now());
+            CustomerSubscriptionItem item1 = itemOf(UUID.randomUUID(), subscription, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(item1, "updatedAt", OffsetDateTime.now());
+            CustomerSubscriptionItem item2 = itemOf(UUID.randomUUID(), subscription, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(item2, "updatedAt", OffsetDateTime.now());
+            item2.setRemainingValue(4000);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 10000)), null, "고객 요청으로 환불");
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+            when(customerSubscriptionItemRepository.findByCustomerSubscriptionId(subscriptionId)).thenReturn(List.of(item1, item2));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            List<CustomerSubscriptionOverviewResponse> response = service.refund(shopId, subscriptionId, request, actorUserId);
+
+            assertThat(response).hasSize(2);
+            assertThat(item1.getRemainingValue()).isEqualTo(0);
+            assertThat(item2.getRemainingValue()).isEqualTo(0);
+            assertThat(subscription.isRefunded()).isTrue();
+            verify(subscriptionRefundRepository).save(argThat(r -> r.getAmount() == 10000 && "CARD".equals(r.getMethod().name())));
+            // item1: 10000(구매 시 기본값) -> 0, delta=-10000 / item2: 4000 -> 0, delta=-4000
+            verify(subscriptionTransactionRepository).save(argThat(tx ->
+                    tx.getCustomerSubscriptionItem() == item1 && tx.getAmount() == -10000 && "환불로 잔여 소멸".equals(tx.getNote())));
+            verify(subscriptionTransactionRepository).save(argThat(tx ->
+                    tx.getCustomerSubscriptionItem() == item2 && tx.getAmount() == -4000 && "환불로 잔여 소멸".equals(tx.getNote())));
+        }
+
+        // SUB-08-S02
+        @Test
+        void 환불_요청_합계가_pricePaid를_넘으면_SUBSCRIPTION_REFUND_EXCEEDS_PAID() {
+            // subscriptionOf()의 pricePaid는 10000으로 고정 — 그걸 넘는 15000을 요청
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 15000)), null, null);
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+
+            assertThatThrownBy(() -> service.refund(shopId, subscriptionId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SUBSCRIPTION_REFUND_EXCEEDS_PAID);
+            verify(subscriptionRefundRepository, never()).save(any());
+        }
+
+        // SUB-08-S03
+        @Test
+        void 이미_환불된_구독이면_SUBSCRIPTION_ALREADY_REFUNDED() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            subscription.markRefunded(null);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 1000)), null, null);
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+
+            assertThatThrownBy(() -> service.refund(shopId, subscriptionId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SUBSCRIPTION_ALREADY_REFUNDED);
+        }
+
+        // SUB-08-S04
+        @Test
+        void pricePaid가_0이하면_SUBSCRIPTION_NOT_REFUNDABLE() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(subscription, "pricePaid", 0);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 0)), null, null);
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+
+            assertThatThrownBy(() -> service.refund(shopId, subscriptionId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SUBSCRIPTION_NOT_REFUNDABLE);
+        }
+
+        // SUB-08-S05
+        @Test
+        void 구독이_없으면_CUSTOMER_SUBSCRIPTION_NOT_FOUND() {
+            UUID subscriptionId = UUID.randomUUID();
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 1000)), null, null);
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.refund(shopId, subscriptionId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
+        }
+
+        // SUB-08-S06
+        @Test
+        void 다른_매장_소속이면_CUSTOMER_SUBSCRIPTION_NOT_FOUND로_가린다() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 1000)), null, null);
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+
+            assertThatThrownBy(() -> service.refund(otherShopId, subscriptionId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
+        }
+
+        // SUB-08-S07
+        @Test
+        void 항목의_잔여값이_이미_0이면_그_항목은_장부에_안_남긴다() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(subscription, "updatedAt", OffsetDateTime.now());
+            CustomerSubscriptionItem alreadyEmpty = itemOf(UUID.randomUUID(), subscription, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(alreadyEmpty, "updatedAt", OffsetDateTime.now());
+            alreadyEmpty.setRemainingValue(0);
+            CustomerSubscriptionItem hasValue = itemOf(UUID.randomUUID(), subscription, OffsetDateTime.now().plusMonths(1));
+            ReflectionTestUtils.setField(hasValue, "updatedAt", OffsetDateTime.now());
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 5000)), null, null);
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+            when(customerSubscriptionItemRepository.findByCustomerSubscriptionId(subscriptionId))
+                    .thenReturn(List.of(alreadyEmpty, hasValue));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            service.refund(shopId, subscriptionId, request, actorUserId);
+
+            verify(subscriptionTransactionRepository, never()).save(argThat(tx -> tx.getCustomerSubscriptionItem() == alreadyEmpty));
+            verify(subscriptionTransactionRepository).save(argThat(tx -> tx.getCustomerSubscriptionItem() == hasValue));
+        }
+    }
+
+    @Nested
+    class ListRefunds {
+
+        // SUB-09-S01
+        @Test
+        void 환불_내역을_반환한다() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            SubscriptionRefund refund = SubscriptionRefund.builder()
+                    .customerSubscription(subscription).method(PaymentMethod.CARD).amount(10000)
+                    .refundedBy(null).note("고객 요청으로 환불").build();
+            ReflectionTestUtils.setField(refund, "createdAt", OffsetDateTime.now());
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+            when(subscriptionRefundRepository.findByCustomerSubscriptionIdOrderByCreatedAtAsc(subscriptionId))
+                    .thenReturn(List.of(refund));
+
+            List<SubscriptionRefundLineItemResponse> result = service.listRefunds(shopId, subscriptionId);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).amount()).isEqualTo(10000);
+        }
+
+        // SUB-09-S02
+        @Test
+        void 구독이_없으면_CUSTOMER_SUBSCRIPTION_NOT_FOUND() {
+            UUID subscriptionId = UUID.randomUUID();
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.listRefunds(shopId, subscriptionId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
+        }
+
+        // SUB-09-S03
+        @Test
+        void 다른_매장_소속이면_CUSTOMER_SUBSCRIPTION_NOT_FOUND로_가린다() {
+            UUID subscriptionId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerSubscription subscription = subscriptionOf(subscriptionId, customer, OffsetDateTime.now().plusMonths(1));
+            when(customerSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+
+            assertThatThrownBy(() -> service.listRefunds(otherShopId, subscriptionId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_SUBSCRIPTION_NOT_FOUND);
         }
     }
 }

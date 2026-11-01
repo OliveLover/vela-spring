@@ -1,16 +1,19 @@
 package com.olivelover.vela.domain.membership.service;
 
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
 import com.olivelover.vela.domain.membership.dto.CustomerMembershipOverviewResponse;
 import com.olivelover.vela.domain.membership.dto.CustomerMembershipResponse;
+import com.olivelover.vela.domain.membership.dto.MembershipRefundLineItemResponse;
 import com.olivelover.vela.domain.membership.dto.MembershipTransactionResponse;
 import com.olivelover.vela.domain.membership.dto.PurchaseMembershipRequest;
 import com.olivelover.vela.domain.membership.dto.UpdateCustomerMembershipRequest;
 import com.olivelover.vela.domain.membership.entity.CustomerMembership;
 import com.olivelover.vela.domain.membership.entity.MembershipPlan;
+import com.olivelover.vela.domain.membership.entity.MembershipRefund;
 import com.olivelover.vela.domain.membership.entity.MembershipTransaction;
 import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
@@ -396,6 +399,179 @@ class CustomerMembershipServiceTest {
             when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
 
             assertThatThrownBy(() -> service.listTransactions(otherShopId, customerId, membershipId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    class Refund {
+
+        // MBR-07-S01
+        @Test
+        void 환불하면_잔여값이_0으로_소멸하고_장부에_남는다() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 30000);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 60000)), null, "고객 요청으로 환불");
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            CustomerMembershipOverviewResponse response = service.refund(shopId, membershipId, request, actorUserId);
+
+            assertThat(response.remainingAmount()).isEqualTo(0);
+            assertThat(membership.isRefunded()).isTrue();
+            verify(membershipRefundRepository).save(argThat(r -> r.getAmount() == 60000 && "CARD".equals(r.getMethod().name())));
+            // before=30000 -> after=0, delta=-30000
+            verify(membershipTransactionRepository).save(argThat(tx -> tx.getAmount() == -30000 && "환불로 잔여 소멸".equals(tx.getNote())));
+        }
+
+        // MBR-07-S02
+        @Test
+        void 환불_요청_합계가_pricePaid를_넘으면_MEMBERSHIP_REFUND_EXCEEDS_PAID() {
+            // membershipOf()의 pricePaid는 100000으로 고정 — 그걸 넘는 150000을 요청
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 30000);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 150000)), null, null);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            assertThatThrownBy(() -> service.refund(shopId, membershipId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBERSHIP_REFUND_EXCEEDS_PAID);
+            verify(membershipRefundRepository, never()).save(any());
+        }
+
+        // MBR-07-S03
+        @Test
+        void 이미_환불된_회원권이면_MEMBERSHIP_ALREADY_REFUNDED() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 0);
+            membership.markRefunded(null);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 10000)), null, null);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            assertThatThrownBy(() -> service.refund(shopId, membershipId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBERSHIP_ALREADY_REFUNDED);
+        }
+
+        // MBR-07-S04
+        @Test
+        void pricePaid가_0이하면_MEMBERSHIP_NOT_REFUNDABLE() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 30000);
+            ReflectionTestUtils.setField(membership, "pricePaid", 0);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 0)), null, null);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            assertThatThrownBy(() -> service.refund(shopId, membershipId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBERSHIP_NOT_REFUNDABLE);
+        }
+
+        // MBR-07-S05
+        @Test
+        void 회원권이_없으면_CUSTOMER_MEMBERSHIP_NOT_FOUND() {
+            UUID membershipId = UUID.randomUUID();
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 10000)), null, null);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.refund(shopId, membershipId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+
+        // MBR-07-S06
+        @Test
+        void 다른_매장_소속이면_CUSTOMER_MEMBERSHIP_NOT_FOUND로_가린다() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 30000);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 10000)), null, null);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            assertThatThrownBy(() -> service.refund(otherShopId, membershipId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+
+        // MBR-07-S07
+        @Test
+        void 잔여값이_이미_0이면_델타가_0이라_장부에_안_남긴다() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 0);
+            ProcessRefundRequest request = new ProcessRefundRequest(
+                    List.of(new PaymentLineItemRequest("CARD", 50000)), null, null);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            service.refund(shopId, membershipId, request, actorUserId);
+
+            verify(membershipTransactionRepository, never()).save(any());
+            assertThat(membership.isRefunded()).isTrue();
+        }
+    }
+
+    @Nested
+    class ListRefunds {
+
+        // MBR-08-S01
+        @Test
+        void 환불_내역을_반환한다() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 0);
+            MembershipRefund refund = MembershipRefund.builder()
+                    .customerMembership(membership).method(PaymentMethod.CARD).amount(60000)
+                    .refundedBy(null).note("고객 요청으로 환불").build();
+            ReflectionTestUtils.setField(refund, "createdAt", OffsetDateTime.now());
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+            when(membershipRefundRepository.findByCustomerMembershipIdOrderByCreatedAtAsc(membershipId))
+                    .thenReturn(List.of(refund));
+
+            List<MembershipRefundLineItemResponse> result = service.listRefunds(shopId, membershipId);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).amount()).isEqualTo(60000);
+        }
+
+        // MBR-08-S02
+        @Test
+        void 회원권이_없으면_CUSTOMER_MEMBERSHIP_NOT_FOUND() {
+            UUID membershipId = UUID.randomUUID();
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.listRefunds(shopId, membershipId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);
+        }
+
+        // MBR-08-S03
+        @Test
+        void 다른_매장_소속이면_CUSTOMER_MEMBERSHIP_NOT_FOUND로_가린다() {
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            CustomerMembership membership = membershipOf(membershipId, customer, 0);
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            assertThatThrownBy(() -> service.listRefunds(otherShopId, membershipId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.CUSTOMER_MEMBERSHIP_NOT_FOUND);

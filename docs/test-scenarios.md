@@ -826,6 +826,34 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `MBR-06-C01` 조정은 STAFF를 거부한다
 - [x] `MBR-06-C02` 조정은 OWNER/MANAGER를 허용한다
 
+### `POST /memberships/{id}/refund` — OWNER, MANAGER `MBR-07`
+
+**서비스**: `CustomerMembershipServiceTest.Refund` (`domain/membership/service/CustomerMembershipServiceTest.java`)
+- [x] `MBR-07-S01` 환불하면 잔여값이 0으로 소멸하고 장부에 남는다
+- [x] `MBR-07-S02` 환불 요청 합계가 pricePaid를 넘으면 MEMBERSHIP_REFUND_EXCEEDS_PAID
+- [x] `MBR-07-S03` 이미 환불된 회원권이면 MEMBERSHIP_ALREADY_REFUNDED
+- [x] `MBR-07-S04` pricePaid가 0 이하면 MEMBERSHIP_NOT_REFUNDABLE
+- [x] `MBR-07-S05` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
+- [x] `MBR-07-S06` 다른 매장 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [x] `MBR-07-S07` 잔여값이 이미 0이면 델타가 0이라 장부에 안 남긴다
+
+**컨트롤러**: `CustomerMembershipControllerTest`
+- [x] `MBR-07-C01` 환불은 STAFF를 거부한다
+- [x] `MBR-07-C02` 환불은 OWNER/MANAGER를 허용한다
+
+### `GET /memberships/{id}/refunds` — all `MBR-08`
+
+**서비스**: `CustomerMembershipServiceTest.ListRefunds`
+- [x] `MBR-08-S01` 환불 내역을 반환한다
+- [x] `MBR-08-S02` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
+- [x] `MBR-08-S03` 다른 매장 소속이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+
+**컨트롤러**: `CustomerMembershipControllerTest`
+- [x] `MBR-08-C01` 환불내역 조회는 모든 role이 허용된다
+
+> 2026-11-01 추가 — `MBR-07`/`MBR-08`은 2026-10-14에 이미 구현돼 있었지만 2026-10-31까지 테스트가
+> 아예 없었던 엔드포인트(위 "아직 테스트가 없는 엔드포인트" 참고).
+
 ---
 
 ## 10. Subscription
@@ -918,9 +946,39 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `SUB-07-C01` 항목 조정은 STAFF를 거부한다
 - [x] `SUB-07-C02` 항목 조정은 OWNER/MANAGER를 허용한다
 
+### `POST /subscriptions/{id}/refund` — OWNER, MANAGER `SUB-08`
+
+**서비스**: `CustomerSubscriptionServiceTest.Refund` (`domain/subscription/service/CustomerSubscriptionServiceTest.java`)
+- [x] `SUB-08-S01` 환불하면 모든 항목의 잔여값이 0으로 소멸하고 장부에 남는다 *(항목 2개로 "전체
+  순회" 동작까지 확인 — red-green 검증 완료)*
+- [x] `SUB-08-S02` 환불 요청 합계가 pricePaid를 넘으면 SUBSCRIPTION_REFUND_EXCEEDS_PAID
+- [x] `SUB-08-S03` 이미 환불된 구독이면 SUBSCRIPTION_ALREADY_REFUNDED
+- [x] `SUB-08-S04` pricePaid가 0 이하면 SUBSCRIPTION_NOT_REFUNDABLE
+- [x] `SUB-08-S05` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
+- [x] `SUB-08-S06` 다른 매장 소속이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [x] `SUB-08-S07` 항목의 잔여값이 이미 0이면 그 항목은 장부에 안 남긴다
+
+**컨트롤러**: `CustomerSubscriptionControllerTest`
+- [x] `SUB-08-C01` 환불은 STAFF를 거부한다
+- [x] `SUB-08-C02` 환불은 OWNER/MANAGER를 허용한다
+
+### `GET /subscriptions/{id}/refunds` — all `SUB-09`
+
+**서비스**: `CustomerSubscriptionServiceTest.ListRefunds`
+- [x] `SUB-09-S01` 환불 내역을 반환한다
+- [x] `SUB-09-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
+- [x] `SUB-09-S03` 다른 매장 소속이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+
+**컨트롤러**: `CustomerSubscriptionControllerTest`
+- [x] `SUB-09-C01` 환불내역 조회는 모든 role이 허용된다
+
+> 2026-11-01 추가 — `SUB-08`/`SUB-09`도 `MBR-07`/`MBR-08`과 같은 날(2026-10-14) 구현됐지만
+> 테스트가 없던 엔드포인트. `SUB-08-S01`(여러 항목 전체 순회)은 red-green 검증 완료(실제 코드의
+> 항목 순회 로직을 잠깐 1개로 제한해서 이 테스트가 정확히 실패하는 것 확인 후 원복).
+
 ---
 
-## 아직 테스트가 없는 엔드포인트 (18개)
+## 아직 테스트가 없는 엔드포인트 (14개)
 
 `auth/logout`(`AUTH-05`), `users/me` 전체(`USER-01`~`USER-06`, 2026-10-25부터 OWNER 전용 —
 직원용 대응 엔드포인트는 `staff/me`로 분리됐고 그쪽은 테스트가 있음, 위 5장 `STAFF-07`~`STAFF-09`
@@ -933,8 +991,5 @@ CRUD/조회 위주라 상대적으로
 참고) — "단순해 보인다"는 판단도 항상 맞는 건 아니라는 교훈. ID는 api-spec.md와 sequence.md에
 이미 부여돼 있어서, 나중에 테스트를 추가하면 바로 이어서 쓰면 됩니다.
 
-**`memberships/{id}/refund(s)`(`MBR-07`, `MBR-08`), `subscriptions/{id}/refund(s)`(`SUB-08`,
-`SUB-09`)** — 전부 2026-10-14에 구현됐지만 2026-10-31에야 뒤늦게 문서화됨(위 9장/10장,
-`docs/api-spec.md` 9장/10장 참고). 위 항목들과 달리 **"단순해서 범위 밖"이 아니라 "문서화
-누락으로 아예 안 보여서 범위 밖이었던" 경우** — 돈이 나가는 환불 로직이라 리스크가 낮지
-않음. 다음에 테스트 작성할 때 우선순위 높게 볼 것.
+~~`memberships/{id}/refund(s)`(`MBR-07`, `MBR-08`), `subscriptions/{id}/refund(s)`(`SUB-08`,
+`SUB-09`)~~ → **2026-11-01 해결**: 테스트 작성 완료(위 9장/10장 참고).

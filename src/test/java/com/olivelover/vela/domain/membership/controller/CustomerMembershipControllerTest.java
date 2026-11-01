@@ -1,6 +1,9 @@
 package com.olivelover.vela.domain.membership.controller;
 
+import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
+import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.membership.dto.CustomerMembershipOverviewResponse;
+import com.olivelover.vela.domain.membership.dto.MembershipRefundLineItemResponse;
 import com.olivelover.vela.domain.membership.dto.UpdateCustomerMembershipRequest;
 import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.service.CustomerMembershipService;
@@ -32,9 +35,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 핵심 로직 테스트 8호 — 이번 요청 범위인 GET /memberships(listAll, 전 role)와
-// PATCH /memberships/{id}(adjust, OWNER/MANAGER만)만 고정. POST .../refund,
-// GET .../refunds는 이 요청에 없어서 범위 밖(필요하면 다음에 추가).
+// 핵심 로직 테스트 8호 — GET /memberships(listAll, 전 role), PATCH /memberships/{id}
+// (adjust, OWNER/MANAGER만), POST .../refund(OWNER/MANAGER만), GET .../refunds(전 role) 고정.
 @WebMvcTest(CustomerMembershipController.class)
 @Import(SecurityConfig.class)
 class CustomerMembershipControllerTest {
@@ -101,5 +103,44 @@ class CustomerMembershipControllerTest {
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk());
+    }
+
+    // MBR-07-C01
+    @Test
+    void 환불은_STAFF를_거부한다() throws Exception {
+        ProcessRefundRequest request = new ProcessRefundRequest(List.of(new PaymentLineItemRequest("CARD", 10000)), null, null);
+
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/memberships/" + UUID.randomUUID() + "/refund")
+                        .with(as(Role.STAFF))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    // MBR-07-C02
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER"})
+    void 환불은_OWNER_MANAGER를_허용한다(Role role) throws Exception {
+        when(customerMembershipService.refund(eq(shopId), any(), any(), eq(shopUserId))).thenReturn(sampleResponse());
+        ProcessRefundRequest request = new ProcessRefundRequest(List.of(new PaymentLineItemRequest("CARD", 10000)), null, null);
+
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/memberships/" + UUID.randomUUID() + "/refund")
+                        .with(as(role))
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+    }
+
+    // MBR-08-C01
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void 환불내역_조회는_모든_role이_허용된다(Role role) throws Exception {
+        MembershipRefundLineItemResponse refundLine = new MembershipRefundLineItemResponse(
+                UUID.randomUUID(), "CARD", 10000, "사장", null, OffsetDateTime.now());
+        when(customerMembershipService.listRefunds(eq(shopId), any())).thenReturn(List.of(refundLine));
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/memberships/" + UUID.randomUUID() + "/refunds").with(as(role)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
     }
 }

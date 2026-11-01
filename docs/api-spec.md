@@ -1786,8 +1786,8 @@ Response `201`
 > **뒤늦게 문서화된 이유**: 두 엔드포인트 다 2026-10-14에 실제로 구현·배포까지 됐지만(회원권/구독
 > 환불 기능 작업 때), 이 §12 목록·`docs/sequence.md`·`docs/test-scenarios.md` 어디에도 ID가
 > 안 붙어있던 걸 2026-10-31 Customer/Staff/Booking 등 전 도메인 시퀀스 다이어그램 재검증 작업
-> 중에 발견해서 뒤늦게 문서화함. 테스트는 아직 없음(`docs/test-scenarios.md`의 "아직 테스트가
-> 없는 엔드포인트" 목록 참고) — 환불처럼 돈이 나가는 민감한 로직인 만큼 다음에 꼭 추가할 것.
+> 중에 발견해서 뒤늦게 문서화함. 2026-11-01 테스트도 작성 완료(`docs/test-scenarios.md` 참고) —
+> 잔여값이 모든 경우에 정확히 소멸하는지 red-green 검증까지 거침.
 
 ### 나중에 할 일
 - ~~결제 모달에서 "회원권 차감" 연동~~ → **2026-10-02 해결**: `POST /bookings/{id}/payments`에
@@ -2014,8 +2014,8 @@ SUBSCRIPTION_NOT_REFUNDABLE`. 성공 시 **그 구독에 속한 모든 항목의
 > **뒤늦게 문서화된 이유**: 회원권 환불(9장 `MBR-07`/`MBR-08`)과 같은 이유 — 2026-10-14에
 > 회원권/구독 환불이 같이 구현·배포됐지만 문서화가 안 됐던 걸, 2026-10-31 전 도메인 시퀀스
 > 다이어그램 재검증 작업 중 회원권 쪽을 먼저 찾고 나서 "구독도 똑같이 빠져있을 것"이라고
-> 예상하고 확인해서 발견함. 테스트는 아직 없음(`docs/test-scenarios.md` 참고) — 돈이 나가는
-> 민감한 로직인 만큼 다음에 꼭 추가할 것.
+> 예상하고 확인해서 발견함. 2026-11-01 테스트도 작성 완료(`docs/test-scenarios.md` 참고) —
+> 구독 하나에 항목이 여러 개여도 전부 소멸하는지(`SUB-08-S01`)는 red-green 검증까지 거침.
 
 ### 나중에 할 일
 - ~~고객 상세에 "구독" 탭~~ → **2026-10-05 해결**: 고객 상세 모달(`CustomerFormModal`)에
@@ -2128,8 +2128,8 @@ PATCH  /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스
 DELETE /membership-plans/{id}                OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-04`
 GET    /memberships                          all             [구현됨] [테스트 작성됨] `MBR-05`
 PATCH  /memberships/{id}                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-06`
-POST   /memberships/{id}/refund              OWNER, MANAGER  [구현됨] `MBR-07`
-GET    /memberships/{id}/refunds             all             [구현됨] `MBR-08`
+POST   /memberships/{id}/refund              OWNER, MANAGER  [구현됨] [테스트 작성됨] `MBR-07`
+GET    /memberships/{id}/refunds             all             [구현됨] [테스트 작성됨] `MBR-08`
 
 POST   /subscription-plans                   OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-01`
 GET    /subscription-plans                   all             [구현됨] [테스트 작성됨] `SUB-02`
@@ -2138,8 +2138,8 @@ DELETE /subscription-plans/{id}              OWNER, MANAGER  [구현됨] [테스
 GET    /subscriptions                        all             [구현됨] [테스트 작성됨] `SUB-05`
 PATCH  /subscriptions/{id}                   OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-06`
 PATCH  /subscriptions/items/{id}             OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-07`
-POST   /subscriptions/{id}/refund            OWNER, MANAGER  [구현됨] `SUB-08`
-GET    /subscriptions/{id}/refunds           all             [구현됨] `SUB-09`
+POST   /subscriptions/{id}/refund            OWNER, MANAGER  [구현됨] [테스트 작성됨] `SUB-08`
+GET    /subscriptions/{id}/refunds           all             [구현됨] [테스트 작성됨] `SUB-09`
 
 POST   /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-01`
 GET    /staff                                OWNER, MANAGER  [구현됨] [테스트 작성됨] `STAFF-02`
@@ -2625,3 +2625,11 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 단순화돼 있었음). 코드 변경 없이 문서만 새로 작성(10장 참고) — `SUB-08`(환불)/`SUB-09`(환불
 내역 조회) 신규 ID 부여. 테스트는 아직 없음. 신규 엔드포인트 +2 — **구현 86 / 미구현 0,
 총 86개, 테스트 작성됨 68 / 86**(12장 참고).
+
+2026-11-01: **`MBR-07`/`MBR-08`/`SUB-08`/`SUB-09`(회원권·구독 환불) 테스트 작성.** 위 두
+항목에서 "테스트는 아직 없음"으로 남겨뒀던 걸 해소 — 돈이 나가는 민감한 로직이라 우선순위
+높게 작성함. 성공/초과환불/중복환불/환불불가/소유권 가드 전부 커버, 구독은 "구독 하나에
+여러 항목이 있으면 전부 소멸"하는 핵심 동작(`SUB-08-S01`)을 실제 코드의 항목 순회 로직을
+잠깐 깨뜨려 이 테스트만 정확히 실패하는 것까지 확인한 뒤(red) 원복(green)해서 검증.
+엔드포인트 개수 변화 없음(테스트만 추가) — **구현 86 / 미구현 0, 총 86개, 테스트 작성됨
+72 / 86**(12장 참고).
