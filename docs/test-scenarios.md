@@ -755,76 +755,76 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /membership-plans` — OWNER, MANAGER `MBR-01`
 
 **서비스**: `MembershipPlanServiceTest.CreatePlan` (`domain/membership/service/MembershipPlanServiceTest.java`)
-- [ ] `MBR-01-S01` 금액형 회원권을 정상 생성한다
-- [ ] `MBR-01-S02` 횟수형 회원권을 정상 생성한다
-- [ ] `MBR-01-S03` 매장이 없으면 SHOP_NOT_FOUND
-- [ ] `MBR-01-S04` 횟수형인데 서비스를 안 고르면 INVALID_INPUT
-- [ ] `MBR-01-S05` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
-- [ ] `MBR-01-S06` 금액형인데 서비스를 같이 고르면 INVALID_INPUT
-- [ ] `MBR-01-S07` 금액형인데 충전금액이 없으면 INVALID_INPUT
-- [ ] `MBR-01-S08` 금액형인데 충전횟수를 같이 입력하면 INVALID_INPUT
-- [ ] `MBR-01-S09` 횟수형인데 충전횟수가 없으면 INVALID_INPUT
-- [ ] `MBR-01-S10` 횟수형인데 충전금액을 같이 입력하면 INVALID_INPUT
+- [x] `MBR-01-S01` 금액형 회원권을 정상 생성한다
+- [x] `MBR-01-S02` 횟수형 회원권을 정상 생성한다
+- [x] `MBR-01-S03` 매장이 없으면 SHOP_NOT_FOUND
+- [x] `MBR-01-S04` 횟수형인데 서비스를 안 고르면 INVALID_INPUT
+- [x] `MBR-01-S05` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
+- [x] `MBR-01-S06` 금액형인데 서비스를 같이 고르면 INVALID_INPUT
+- [x] `MBR-01-S07` 금액형인데 충전금액이 없으면 INVALID_INPUT
+- [x] `MBR-01-S08` 금액형인데 충전횟수를 같이 입력하면 INVALID_INPUT
+- [x] `MBR-01-S09` 횟수형인데 충전횟수가 없으면 INVALID_INPUT
+- [x] `MBR-01-S10` 횟수형인데 충전금액을 같이 입력하면 INVALID_INPUT
 
   *(위 4개(S07~S10)는 금액형/횟수형 2갈래 입력 검증의 모든 교차 조합)*
 
 **컨트롤러**: `MembershipPlanControllerTest` (`domain/membership/controller/MembershipPlanControllerTest.java`)
-- [ ] `MBR-01-C01` 생성은 OWNER/MANAGER만 허용한다
-- [ ] `MBR-01-C02` 생성은 STAFF를 거부한다
-- [ ] `MBR-01-C03` 생성시 이름이 비어있으면 400
+- [x] `MBR-01-C01` 생성은 OWNER/MANAGER만 허용한다
+- [x] `MBR-01-C02` 생성은 STAFF를 거부한다
+- [x] `MBR-01-C03` 생성시 이름이 비어있으면 400
 
 ### `GET /membership-plans` — all `MBR-02`
 
 **서비스**: `MembershipPlanServiceTest.ListPlans`
-- [ ] `MBR-02-S01` 삭제되지 않은 매장 상품 목록을 반환한다
+- [x] `MBR-02-S01` 삭제되지 않은 매장 상품 목록을 반환한다
 
 **컨트롤러**: `MembershipPlanControllerTest`
-- [ ] `MBR-02-C01` 목록조회는 모든 role이 허용된다
+- [x] `MBR-02-C01` 목록조회는 모든 role이 허용된다
 
 ### `PATCH /membership-plans/{id}` — OWNER, MANAGER `MBR-03`
 
 **서비스**: `MembershipPlanServiceTest.UpdatePlan`
-- [ ] `MBR-03-S01` 정상 수정하면 변경된 값으로 응답한다
-- [ ] `MBR-03-S02` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
-- [ ] `MBR-03-S03` 다른 매장 소속 상품이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
-- [ ] `MBR-03-S04` 이미 삭제된 상품이면 MEMBERSHIP_PLAN_NOT_FOUND
+- [x] `MBR-03-S01` 정상 수정하면 변경된 값으로 응답한다
+- [x] `MBR-03-S02` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
+- [x] `MBR-03-S03` 다른 매장 소속 상품이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
+- [x] `MBR-03-S04` 이미 삭제된 상품이면 MEMBERSHIP_PLAN_NOT_FOUND
 
 **컨트롤러**: `MembershipPlanControllerTest`
-- [ ] `MBR-03-C01` 수정은 STAFF를 거부한다
-- [ ] `MBR-03-C02` 수정은 OWNER/MANAGER를 허용한다
+- [x] `MBR-03-C01` 수정은 STAFF를 거부한다
+- [x] `MBR-03-C02` 수정은 OWNER/MANAGER를 허용한다
 
 ### `DELETE /membership-plans/{id}` — OWNER, MANAGER `MBR-04`
 
 **서비스**: `MembershipPlanServiceTest.DeletePlan`
-- [ ] `MBR-04-S01` 활성 상태면 삭제를 거부한다
-- [ ] `MBR-04-S02` 비활성 상태면 소프트 삭제된다
-- [ ] `MBR-04-S03` 다른 매장 소속이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
+- [x] `MBR-04-S01` 활성 상태면 삭제를 거부한다
+- [x] `MBR-04-S02` 비활성 상태면 소프트 삭제된다
+- [x] `MBR-04-S03` 다른 매장 소속이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
 
 **컨트롤러**: `MembershipPlanControllerTest`
-- [ ] `MBR-04-C01` 삭제는 STAFF를 거부한다
-- [ ] `MBR-04-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [x] `MBR-04-C01` 삭제는 STAFF를 거부한다
+- [x] `MBR-04-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ### `GET /memberships` — all `MBR-05`
 
 **서비스**: `CustomerMembershipServiceTest.ListAllForShop` (`domain/membership/service/CustomerMembershipServiceTest.java`)
-- [ ] `MBR-05-S01` 매장 전체 회원권을 구매일 최신순으로 반환한다
+- [x] `MBR-05-S01` 매장 전체 회원권을 구매일 최신순으로 반환한다
 
 **컨트롤러**: `CustomerMembershipControllerTest` (`domain/membership/controller/CustomerMembershipControllerTest.java`)
-- [ ] `MBR-05-C01` 매장 전체 조회는 모든 role이 허용된다
+- [x] `MBR-05-C01` 매장 전체 조회는 모든 role이 허용된다
 
 ### `PATCH /memberships/{id}` — OWNER, MANAGER `MBR-06`
 
 **서비스**: `CustomerMembershipServiceTest.Adjust`
-- [ ] `MBR-06-S01` 유효기간과 잔여값을 같이 조정하면 장부에 남는다
-- [ ] `MBR-06-S02` remainingValue가 null이면 잔여값은 그대로 두고 장부에 안 남긴다
-- [ ] `MBR-06-S03` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다 *("잔여값이 실제로 바뀔 때만
+- [x] `MBR-06-S01` 유효기간과 잔여값을 같이 조정하면 장부에 남는다
+- [x] `MBR-06-S02` remainingValue가 null이면 잔여값은 그대로 두고 장부에 안 남긴다
+- [x] `MBR-06-S03` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다 *("잔여값이 실제로 바뀔 때만
   장부에 남긴다"는 조건 분기가 핵심)*
-- [ ] `MBR-06-S04` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
-- [ ] `MBR-06-S05` 다른 매장 소속 회원권이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
+- [x] `MBR-06-S04` 회원권이 없으면 CUSTOMER_MEMBERSHIP_NOT_FOUND
+- [x] `MBR-06-S05` 다른 매장 소속 회원권이면 CUSTOMER_MEMBERSHIP_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerMembershipControllerTest`
-- [ ] `MBR-06-C01` 조정은 STAFF를 거부한다
-- [ ] `MBR-06-C02` 조정은 OWNER/MANAGER를 허용한다
+- [x] `MBR-06-C01` 조정은 STAFF를 거부한다
+- [x] `MBR-06-C02` 조정은 OWNER/MANAGER를 허용한다
 
 ---
 
@@ -833,90 +833,90 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /subscription-plans` — OWNER, MANAGER `SUB-01`
 
 **서비스**: `SubscriptionPlanServiceTest.CreatePlan` (`domain/subscription/service/SubscriptionPlanServiceTest.java`)
-- [ ] `SUB-01-S01` 금액형 항목을 포함해 정상 생성한다
-- [ ] `SUB-01-S02` 횟수형 항목을 포함해 정상 생성한다
-- [ ] `SUB-01-S03` 금액형 항목에 서비스를 지정하면 INVALID_INPUT
-- [ ] `SUB-01-S04` 금액형 항목에 이름이 없으면 INVALID_INPUT
-- [ ] `SUB-01-S05` 금액형 항목에 주기당 금액이 없으면 INVALID_INPUT
-- [ ] `SUB-01-S06` 금액형 항목에 주기당 횟수를 넣으면 INVALID_INPUT
-- [ ] `SUB-01-S07` 이월 허용인데 한도가 없으면 INVALID_INPUT
-- [ ] `SUB-01-S08` 이월 비허용인데 한도를 넣으면 INVALID_INPUT
-- [ ] `SUB-01-S09` 횟수형 항목에 서비스가 없으면 INVALID_INPUT
-- [ ] `SUB-01-S10` 횟수형 항목에 이름을 넣으면 INVALID_INPUT
-- [ ] `SUB-01-S11` 횟수형 항목에 주기당 금액을 넣으면 INVALID_INPUT
-- [ ] `SUB-01-S12` 횟수형 항목에 이월을 설정하면 INVALID_INPUT
-- [ ] `SUB-01-S13` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
-- [ ] `SUB-01-S14` 매장이 없으면 SHOP_NOT_FOUND
+- [x] `SUB-01-S01` 금액형 항목을 포함해 정상 생성한다
+- [x] `SUB-01-S02` 횟수형 항목을 포함해 정상 생성한다
+- [x] `SUB-01-S03` 금액형 항목에 서비스를 지정하면 INVALID_INPUT
+- [x] `SUB-01-S04` 금액형 항목에 이름이 없으면 INVALID_INPUT
+- [x] `SUB-01-S05` 금액형 항목에 주기당 금액이 없으면 INVALID_INPUT
+- [x] `SUB-01-S06` 금액형 항목에 주기당 횟수를 넣으면 INVALID_INPUT
+- [x] `SUB-01-S07` 이월 허용인데 한도가 없으면 INVALID_INPUT
+- [x] `SUB-01-S08` 이월 비허용인데 한도를 넣으면 INVALID_INPUT
+- [x] `SUB-01-S09` 횟수형 항목에 서비스가 없으면 INVALID_INPUT
+- [x] `SUB-01-S10` 횟수형 항목에 이름을 넣으면 INVALID_INPUT
+- [x] `SUB-01-S11` 횟수형 항목에 주기당 금액을 넣으면 INVALID_INPUT
+- [x] `SUB-01-S12` 횟수형 항목에 이월을 설정하면 INVALID_INPUT
+- [x] `SUB-01-S13` 횟수형 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
+- [x] `SUB-01-S14` 매장이 없으면 SHOP_NOT_FOUND
 
   *(S03~S12는 회원권보다 한 축(이월) 더 복잡한 입력 검증의 모든 교차 조합)*
 
 **컨트롤러**: `SubscriptionPlanControllerTest` (`domain/subscription/controller/SubscriptionPlanControllerTest.java`)
-- [ ] `SUB-01-C01` 생성은 OWNER/MANAGER만 허용한다
-- [ ] `SUB-01-C02` 생성은 STAFF를 거부한다
-- [ ] `SUB-01-C03` 생성시 항목이 비어있으면 400
+- [x] `SUB-01-C01` 생성은 OWNER/MANAGER만 허용한다
+- [x] `SUB-01-C02` 생성은 STAFF를 거부한다
+- [x] `SUB-01-C03` 생성시 항목이 비어있으면 400
 
 ### `GET /subscription-plans` — all `SUB-02`
 
 **서비스**: `SubscriptionPlanServiceTest.ListPlans`
-- [ ] `SUB-02-S01` 삭제되지 않은 매장 상품을 항목과 함께 반환한다
+- [x] `SUB-02-S01` 삭제되지 않은 매장 상품을 항목과 함께 반환한다
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
-- [ ] `SUB-02-C01` 목록조회는 모든 role이 허용된다
+- [x] `SUB-02-C01` 목록조회는 모든 role이 허용된다
 
 ### `PATCH /subscription-plans/{id}` — OWNER, MANAGER `SUB-03`
 
 **서비스**: `SubscriptionPlanServiceTest.UpdatePlan`
-- [ ] `SUB-03-S01` 정상 수정하면 기존 항목을 지우고 새로 만든다
-- [ ] `SUB-03-S02` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
-- [ ] `SUB-03-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
-- [ ] `SUB-03-S04` 이미 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [x] `SUB-03-S01` 정상 수정하면 기존 항목을 지우고 새로 만든다
+- [x] `SUB-03-S02` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [x] `SUB-03-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
+- [x] `SUB-03-S04` 이미 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
-- [ ] `SUB-03-C01` 수정은 STAFF를 거부한다
-- [ ] `SUB-03-C02` 수정은 OWNER/MANAGER를 허용한다
+- [x] `SUB-03-C01` 수정은 STAFF를 거부한다
+- [x] `SUB-03-C02` 수정은 OWNER/MANAGER를 허용한다
 
 ### `DELETE /subscription-plans/{id}` — OWNER, MANAGER `SUB-04`
 
 **서비스**: `SubscriptionPlanServiceTest.DeletePlan`
-- [ ] `SUB-04-S01` 활성 상태면 삭제를 거부한다
-- [ ] `SUB-04-S02` 비활성 상태면 소프트 삭제된다
-- [ ] `SUB-04-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
+- [x] `SUB-04-S01` 활성 상태면 삭제를 거부한다
+- [x] `SUB-04-S02` 비활성 상태면 소프트 삭제된다
+- [x] `SUB-04-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
-- [ ] `SUB-04-C01` 삭제는 STAFF를 거부한다
-- [ ] `SUB-04-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [x] `SUB-04-C01` 삭제는 STAFF를 거부한다
+- [x] `SUB-04-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ### `GET /subscriptions` — all `SUB-05`
 
 **서비스**: `CustomerSubscriptionServiceTest.ListAllForShop` (`domain/subscription/service/CustomerSubscriptionServiceTest.java`)
-- [ ] `SUB-05-S01` 매장 전체 구독을 항목 단위로 평탄화해서 반환한다
+- [x] `SUB-05-S01` 매장 전체 구독을 항목 단위로 평탄화해서 반환한다
 
 **컨트롤러**: `CustomerSubscriptionControllerTest` (`domain/subscription/controller/CustomerSubscriptionControllerTest.java`)
-- [ ] `SUB-05-C01` 매장 전체 조회는 모든 role이 허용된다
+- [x] `SUB-05-C01` 매장 전체 조회는 모든 role이 허용된다
 
 ### `PATCH /subscriptions/{id}` — OWNER, MANAGER `SUB-06`
 
 **서비스**: `CustomerSubscriptionServiceTest.UpdateExpiry`
-- [ ] `SUB-06-S01` 유효기간을 정상 조정한다
-- [ ] `SUB-06-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
-- [ ] `SUB-06-S03` 다른 매장 소속이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
+- [x] `SUB-06-S01` 유효기간을 정상 조정한다
+- [x] `SUB-06-S02` 구독이 없으면 CUSTOMER_SUBSCRIPTION_NOT_FOUND
+- [x] `SUB-06-S03` 다른 매장 소속이면 CUSTOMER_SUBSCRIPTION_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerSubscriptionControllerTest`
-- [ ] `SUB-06-C01` 유효기간 조정은 STAFF를 거부한다
-- [ ] `SUB-06-C02` 유효기간 조정은 OWNER/MANAGER를 허용한다
-- [ ] `SUB-06-C03` 유효기간이 비어있으면 400
+- [x] `SUB-06-C01` 유효기간 조정은 STAFF를 거부한다
+- [x] `SUB-06-C02` 유효기간 조정은 OWNER/MANAGER를 허용한다
+- [x] `SUB-06-C03` 유효기간이 비어있으면 400
 
 ### `PATCH /subscriptions/items/{id}` — OWNER, MANAGER `SUB-07`
 
 **서비스**: `CustomerSubscriptionServiceTest.AdjustItemRemaining`
-- [ ] `SUB-07-S01` 남은 값을 직접 조정하면 장부에 남는다
-- [ ] `SUB-07-S02` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다
-- [ ] `SUB-07-S03` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
-- [ ] `SUB-07-S04` 다른 매장 소속 항목이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND로 가린다
+- [x] `SUB-07-S01` 남은 값을 직접 조정하면 장부에 남는다
+- [x] `SUB-07-S02` 조정값이 기존과 같으면 델타가 0이라 장부에 안 남긴다
+- [x] `SUB-07-S03` 항목이 없으면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND
+- [x] `SUB-07-S04` 다른 매장 소속 항목이면 CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND로 가린다
 
 **컨트롤러**: `CustomerSubscriptionControllerTest`
-- [ ] `SUB-07-C01` 항목 조정은 STAFF를 거부한다
-- [ ] `SUB-07-C02` 항목 조정은 OWNER/MANAGER를 허용한다
+- [x] `SUB-07-C01` 항목 조정은 STAFF를 거부한다
+- [x] `SUB-07-C02` 항목 조정은 OWNER/MANAGER를 허용한다
 
 ---
 
