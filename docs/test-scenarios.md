@@ -700,53 +700,53 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /consultations` — all `CONSULT-01`
 
 **서비스**: `ConsultationServiceTest.CreateConsultation` (`domain/consultation/service/ConsultationServiceTest.java`)
-- [ ] `CONSULT-01-S01` 상담을 생성한다
-- [ ] `CONSULT-01-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
-- [ ] `CONSULT-01-S03` 매장이 없으면 SHOP_NOT_FOUND
-- [ ] `CONSULT-01-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `CONSULT-01-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
-- [ ] `CONSULT-01-S06` 상담자가 다른 매장 소속이면 STAFF_NOT_FOUND
-- [ ] `CONSULT-01-S07` 담당자가 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
-- [ ] `CONSULT-01-S08` 담당자가 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT
+- [x] `CONSULT-01-S01` 상담을 생성한다
+- [x] `CONSULT-01-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
+- [x] `CONSULT-01-S03` 매장이 없으면 SHOP_NOT_FOUND
+- [x] `CONSULT-01-S04` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `CONSULT-01-S05` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `CONSULT-01-S06` 상담자가 다른 매장 소속이면 STAFF_NOT_FOUND
+- [x] `CONSULT-01-S07` 담당자가 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
+- [x] `CONSULT-01-S08` 담당자가 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT
   *(상담↔예약 교차 겹침검사 4분기 중 담당자·상담 축)*
-- [ ] `CONSULT-01-S09` 고객이 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
-- [ ] `CONSULT-01-S10` 고객이 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT *(교차검사
+- [x] `CONSULT-01-S09` 고객이 같은 시간에 다른 상담이 있으면 CONSULTATION_TIME_CONFLICT
+- [x] `CONSULT-01-S10` 고객이 같은 시간에 예약이 있으면 교차검사로 CONSULTATION_TIME_CONFLICT *(교차검사
   4분기 중 고객·예약 축)*
 
 **컨트롤러**: `ConsultationControllerTest` (`domain/consultation/controller/ConsultationControllerTest.java`)
-- [ ] `CONSULT-01-C01` 생성은 모든 role이 허용된다
-- [ ] `CONSULT-01-C02` 생성시 고객을 안 고르면 400
+- [x] `CONSULT-01-C01` 생성은 모든 role이 허용된다
+- [x] `CONSULT-01-C02` 생성시 고객을 안 고르면 400
 
 ### `GET /consultations` — all `CONSULT-02`
 
 **서비스**: `ConsultationServiceTest.ListConsultations`
-- [ ] `CONSULT-02-S01` 기간 내 상담 목록을 반환한다
+- [x] `CONSULT-02-S01` 기간 내 상담 목록을 반환한다
 
 **컨트롤러**: `ConsultationControllerTest`
-- [ ] `CONSULT-02-C01` 목록조회는 모든 role이 허용된다
+- [x] `CONSULT-02-C01` 목록조회는 모든 role이 허용된다
 
 ### `PATCH /consultations/{id}` — all `CONSULT-03`
 
 **서비스**: `ConsultationServiceTest.UpdateConsultation`
-- [ ] `CONSULT-03-S01` 상담을 수정한다
-- [ ] `CONSULT-03-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
-- [ ] `CONSULT-03-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
-- [ ] `CONSULT-03-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
+- [x] `CONSULT-03-S01` 상담을 수정한다
+- [x] `CONSULT-03-S02` 종료시간이 시작시간보다 빠르면 INVALID_INPUT
+- [x] `CONSULT-03-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
+- [x] `CONSULT-03-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
 
 **컨트롤러**: `ConsultationControllerTest`
-- [ ] `CONSULT-03-C01` 수정은 모든 role이 허용된다
-- [ ] `CONSULT-03-C02` 수정시 상태가 없으면 400
+- [x] `CONSULT-03-C01` 수정은 모든 role이 허용된다
+- [x] `CONSULT-03-C02` 수정시 상태가 없으면 400
 
 ### `DELETE /consultations/{id}` — all `CONSULT-04`
 
 **서비스**: `ConsultationServiceTest.DeleteConsultation`
-- [ ] `CONSULT-04-S01` 상담을 삭제한다
-- [ ] `CONSULT-04-S02` 상담에서 나온 예약이 있으면 CONSULTATION_HAS_BOOKINGS
-- [ ] `CONSULT-04-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
-- [ ] `CONSULT-04-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
+- [x] `CONSULT-04-S01` 상담을 삭제한다
+- [x] `CONSULT-04-S02` 상담에서 나온 예약이 있으면 CONSULTATION_HAS_BOOKINGS
+- [x] `CONSULT-04-S03` 상담이 없으면 CONSULTATION_NOT_FOUND
+- [x] `CONSULT-04-S04` 다른 매장 소속이면 CONSULTATION_NOT_FOUND로 가린다
 
 **컨트롤러**: `ConsultationControllerTest`
-- [ ] `CONSULT-04-C01` 삭제는 모든 role이 허용된다
+- [x] `CONSULT-04-C01` 삭제는 모든 role이 허용된다
 
 ---
 
