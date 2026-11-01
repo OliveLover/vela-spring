@@ -52,6 +52,11 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `AUTH-01-S03` 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다 *(`generateUniqueSlug()`의
   `do-while` 재시도 로직 — `existsBySlug`를 `true, false` 순서로 스텁해서 첫 번째 충돌 후 실제로
   재시도가 일어나는지 `verify(times(2))`로 직접 확인)*
+- [x] `AUTH-01-S04` 이미 다른 매장 직원 이메일이어도 가입 가능하다 *(2026-11-01 신설 — `AUTH-03-S06`
+  과 같은 취지의 회귀 테스트. 진짜 충돌하는 `ShopUser`를 다른 매장에 만들어서 lenient로 깔아두고,
+  `signup()`이 `shopUserRepository`로 중복 확인을 하는 코드 자체가 없다는 걸
+  `verify(never())`로 고정. red-green 검증 완료(프로덕션에 그 체크를 잠깐 추가해서 이 테스트만
+  정확히 실패하는 것 확인 후 원복))*
 
 > 컨트롤러 테스트는 없음(`@Valid` 검증만 있는 단순 바인딩이라 범위 밖).
 
@@ -62,6 +67,9 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `AUTH-02-S02` 이미 존재하는 이메일이면 exists true *(2026-10-25 — `signup()`과 마찬가지로
   단순 `existsByEmail`로 돌아옴. "다른 매장 직원으로만 있으면" 같은 교차 판단은 더 이상 필요
   없음 — `users`/`shop_users`가 완전히 분리된 네임스페이스라서)*
+- [x] `AUTH-02-S03` 직원 이메일이어도 User 기준으로만 판단한다 *(2026-11-01 신설 — `checkEmail()`
+  이 `shopUserRepository`를 아예 안 건드리는지 `verifyNoInteractions`로 확인. `shopId` 파라미터
+  자체가 없는 엔드포인트라 충돌 데이터를 따로 구성할 필요 없이 호출 횟수 0만 보면 충분)*
 
 > 컨트롤러 테스트는 없음(단순 바인딩이라 범위 밖).
 
@@ -362,8 +370,8 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `GET /staff/check-email` — OWNER, MANAGER `STAFF-06`
 
 **서비스**: `StaffServiceTest.CheckEmail` (`domain/staff/service/StaffServiceTest.java`)
-- [ ] `STAFF-06-S01` 이 매장에 없는 이메일이면 exists false
-- [ ] `STAFF-06-S02` 이미 이 매장에 있으면 exists true *(2026-10-25 — `shopUserRepository.
+- [x] `STAFF-06-S01` 이 매장에 없는 이메일이면 exists false
+- [x] `STAFF-06-S02` 이미 이 매장에 있으면 exists true *(2026-10-25 — `shopUserRepository.
   existsByShopIdAndEmail` 하나로 단순화됨. `UserRepository` 의존 자체가 없어짐)*
 
 > 컨트롤러 테스트는 없음(단순 바인딩이라 범위 밖).
@@ -371,63 +379,63 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /staff` — OWNER, MANAGER `STAFF-01`
 
 **서비스**: `StaffServiceTest.CreateStaff` (`domain/staff/service/StaffServiceTest.java`)
-- [ ] `STAFF-01-S01` 새 직원을 매장 범위 자체 계정으로 등록한다 *(2026-10-25 — User를 안 만들고
+- [x] `STAFF-01-S01` 새 직원을 매장 범위 자체 계정으로 등록한다 *(2026-10-25 — User를 안 만들고
   ShopUser 자신의 email/password(암호화)/name/phone으로 바로 생성되는지 ArgumentCaptor로 확인,
   `saved.getUser()`가 null인지까지 확인)*
-- [ ] `STAFF-01-S02` 이미 이 매장에 같은 이메일이 있으면 EMAIL_DUPLICATED *(예전엔 "기존 유저 재사용
+- [x] `STAFF-01-S02` 이미 이 매장에 같은 이메일이 있으면 EMAIL_DUPLICATED *(예전엔 "기존 유저 재사용
   vs 진짜 중복"을 가르는 분기였는데, 이제 재사용 자체가 없어져서 단순 중복 체크 하나로 통합됨)*
-- [ ] `STAFF-01-S03` OWNER role로 생성하면 INVALID_INPUT
-- [ ] `STAFF-01-S04` 매장이 없으면 SHOP_NOT_FOUND
+- [x] `STAFF-01-S03` OWNER role로 생성하면 INVALID_INPUT
+- [x] `STAFF-01-S04` 매장이 없으면 SHOP_NOT_FOUND
 
 **컨트롤러**: `StaffControllerTest` (`domain/staff/controller/StaffControllerTest.java`)
-- [ ] `STAFF-01-C01` 생성은 STAFF를 거부한다
-- [ ] `STAFF-01-C02` 생성은 OWNER/MANAGER를 허용한다
-- [ ] `STAFF-01-C03` 생성시 이메일 형식이 틀리면 400
+- [x] `STAFF-01-C01` 생성은 STAFF를 거부한다
+- [x] `STAFF-01-C02` 생성은 OWNER/MANAGER를 허용한다
+- [x] `STAFF-01-C03` 생성시 이메일 형식이 틀리면 400
 
 ### `GET /staff` — OWNER, MANAGER `STAFF-02`
 
 **서비스**: `StaffServiceTest.ListStaff`
-- [ ] `STAFF-02-S01` OWNER를 제외한 직원 목록을 반환한다
+- [x] `STAFF-02-S01` OWNER를 제외한 직원 목록을 반환한다
 
 **컨트롤러**: `StaffControllerTest`
-- [ ] `STAFF-02-C01` 목록조회는 STAFF를 거부한다
-- [ ] `STAFF-02-C02` 목록조회는 OWNER/MANAGER를 허용한다
+- [x] `STAFF-02-C01` 목록조회는 STAFF를 거부한다
+- [x] `STAFF-02-C02` 목록조회는 OWNER/MANAGER를 허용한다
 
 ### `GET /staff/bookable` — all `STAFF-03`
 
 **서비스**: `StaffServiceTest.ListBookableStaff`
-- [ ] `STAFF-03-S01` OWNER를 포함한 전체 목록을 반환한다
+- [x] `STAFF-03-S01` OWNER를 포함한 전체 목록을 반환한다
 
 **컨트롤러**: `StaffControllerTest`
-- [ ] `STAFF-03-C01` 예약담당자 목록조회는 모든 role이 허용된다 *(`/staff/bookable`만 STAFF도 허용되는
+- [x] `STAFF-03-C01` 예약담당자 목록조회는 모든 role이 허용된다 *(`/staff/bookable`만 STAFF도 허용되는
   권한 차이)*
 
 ### `PATCH /staff/{id}` — OWNER, MANAGER `STAFF-04`
 
 **서비스**: `StaffServiceTest.UpdateStaff`
-- [ ] `STAFF-04-S01` 직원 정보를 수정한다
-- [ ] `STAFF-04-S02` 비활성에서 활성으로 전환한다
-- [ ] `STAFF-04-S03` 활성에서 비활성으로 전환한다
-- [ ] `STAFF-04-S04` OWNER role로 변경하면 INVALID_INPUT
-- [ ] `STAFF-04-S05` 직원이 없으면 STAFF_NOT_FOUND
-- [ ] `STAFF-04-S06` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
+- [x] `STAFF-04-S01` 직원 정보를 수정한다
+- [x] `STAFF-04-S02` 비활성에서 활성으로 전환한다
+- [x] `STAFF-04-S03` 활성에서 비활성으로 전환한다
+- [x] `STAFF-04-S04` OWNER role로 변경하면 INVALID_INPUT
+- [x] `STAFF-04-S05` 직원이 없으면 STAFF_NOT_FOUND
+- [x] `STAFF-04-S06` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
 
 **컨트롤러**: `StaffControllerTest`
-- [ ] `STAFF-04-C01` 수정은 STAFF를 거부한다
-- [ ] `STAFF-04-C02` 수정은 OWNER/MANAGER를 허용한다
-- [ ] `STAFF-04-C03` 수정시 이름이 없으면 400
+- [x] `STAFF-04-C01` 수정은 STAFF를 거부한다
+- [x] `STAFF-04-C02` 수정은 OWNER/MANAGER를 허용한다
+- [x] `STAFF-04-C03` 수정시 이름이 없으면 400
 
 ### `DELETE /staff/{id}` — OWNER, MANAGER `STAFF-05`
 
 **서비스**: `StaffServiceTest.DeleteStaff`
-- [ ] `STAFF-05-S01` 비활성 직원을 삭제한다
-- [ ] `STAFF-05-S02` 활성 직원이면 STAFF_STILL_ACTIVE *(활성 상태면 삭제 못 하는 가드)*
-- [ ] `STAFF-05-S03` 직원이 없으면 STAFF_NOT_FOUND
-- [ ] `STAFF-05-S04` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
+- [x] `STAFF-05-S01` 비활성 직원을 삭제한다
+- [x] `STAFF-05-S02` 활성 직원이면 STAFF_STILL_ACTIVE *(활성 상태면 삭제 못 하는 가드)*
+- [x] `STAFF-05-S03` 직원이 없으면 STAFF_NOT_FOUND
+- [x] `STAFF-05-S04` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
 
 **컨트롤러**: `StaffControllerTest`
-- [ ] `STAFF-05-C01` 삭제는 STAFF를 거부한다
-- [ ] `STAFF-05-C02` 삭제는 OWNER/MANAGER를 허용한다
+- [x] `STAFF-05-C01` 삭제는 STAFF를 거부한다
+- [x] `STAFF-05-C02` 삭제는 OWNER/MANAGER를 허용한다
 
 ### `GET /staff/me` — MANAGER, STAFF `STAFF-07`
 
@@ -436,30 +444,30 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 `shopId` 교차 확인 자체가 필요 없음(토큰 주체가 곧 그 행).
 
 **서비스**: `StaffServiceTest.Me` (`domain/staff/service/StaffServiceTest.java`)
-- [ ] `STAFF-07-S01` 내 정보를 조회한다
+- [x] `STAFF-07-S01` 내 정보를 조회한다
 
 **컨트롤러**: `StaffControllerTest` (`domain/staff/controller/StaffControllerTest.java`)
-- [ ] `STAFF-07-C01` 내 정보 조회는 OWNER를 거부한다
-- [ ] `STAFF-07-C02` 내 정보 조회는 MANAGER/STAFF를 허용한다
+- [x] `STAFF-07-C01` 내 정보 조회는 OWNER를 거부한다
+- [x] `STAFF-07-C02` 내 정보 조회는 MANAGER/STAFF를 허용한다
 
 ### `PATCH /staff/me` — MANAGER, STAFF `STAFF-08`
 
 **서비스**: `StaffServiceTest.Me`
-- [ ] `STAFF-08-S01` 내 이름과 전화번호를 수정한다
+- [x] `STAFF-08-S01` 내 이름과 전화번호를 수정한다
 
 **컨트롤러**: `StaffControllerTest`
-- [ ] `STAFF-08-C01` 내 정보 수정은 OWNER를 거부한다
-- [ ] `STAFF-08-C02` 내 정보 수정은 MANAGER/STAFF를 허용한다
+- [x] `STAFF-08-C01` 내 정보 수정은 OWNER를 거부한다
+- [x] `STAFF-08-C02` 내 정보 수정은 MANAGER/STAFF를 허용한다
 
 ### `PATCH /staff/me/password` — MANAGER, STAFF `STAFF-09`
 
 **서비스**: `StaffServiceTest.Me`
-- [ ] `STAFF-09-S01` 현재 비밀번호가 맞으면 변경한다
-- [ ] `STAFF-09-S02` 현재 비밀번호가 틀리면 INVALID_CURRENT_PASSWORD
+- [x] `STAFF-09-S01` 현재 비밀번호가 맞으면 변경한다
+- [x] `STAFF-09-S02` 현재 비밀번호가 틀리면 INVALID_CURRENT_PASSWORD
 
 **컨트롤러**: `StaffControllerTest`
-- [ ] `STAFF-09-C01` 비밀번호 변경은 OWNER를 거부한다
-- [ ] `STAFF-09-C02` 비밀번호 변경은 MANAGER/STAFF를 허용한다
+- [x] `STAFF-09-C01` 비밀번호 변경은 OWNER를 거부한다
+- [x] `STAFF-09-C02` 비밀번호 변경은 MANAGER/STAFF를 허용한다
 
 ---
 

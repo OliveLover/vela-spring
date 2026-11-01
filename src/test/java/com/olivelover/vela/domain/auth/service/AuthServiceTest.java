@@ -42,6 +42,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 // 핵심 로직 테스트 21호 — auth 전체(가입/이메일중복확인/로그인/재발급). 2026-10-24
@@ -190,6 +191,37 @@ class AuthServiceTest {
             verify(shopRepository, times(2)).existsBySlug(any());
             verify(shopRepository).save(any());
         }
+
+        // AUTH-01-S04
+        @Test
+        void 이미_다른_매장_직원_이메일이어도_가입_가능하다() {
+            // users/shop_users가 완전히 분리된 네임스페이스라, 어느 매장의 직원(ShopUser)으로
+            // 이미 실존하는 이메일이어도 가입(새 User 생성)엔 전혀 영향이 없어야 함. 진짜
+            // 충돌하는 ShopUser를 만들어서 lenient로 깔아두고(=혹시라도 코드가 실수로 이 쪽을
+            // 조회했다면 이 데이터가 섞여 들어왔을 것), signup()은 shopUserRepository로 중복
+            //확인을 하는 코드 자체가 없다는 걸 verify(never())로 고정
+            UUID otherShopId = UUID.randomUUID();
+            User otherOwner = userOf(UUID.randomUUID(), "owner-x@vela.test", Role.OWNER);
+            Shop otherShop = Shop.builder().owner(otherOwner).name("다른샵").slug("other-shop").build();
+            ReflectionTestUtils.setField(otherShop, "id", otherShopId);
+            ShopUser staffElsewhere = staffShopUserOf(UUID.randomUUID(), otherShop, "new-owner@vela.test", Role.STAFF);
+            lenient().when(shopUserRepository.existsByShopIdAndEmail(any(), eq("new-owner@vela.test"))).thenReturn(true);
+            lenient().when(shopUserRepository.findByShopIdAndEmail(any(), eq("new-owner@vela.test"))).thenReturn(Optional.of(staffElsewhere));
+
+            SignupRequest request = new SignupRequest("new-owner@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+            when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
+            when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
+            when(shopRepository.existsBySlug(any())).thenReturn(false);
+            when(jwtProvider.createAccessToken(any(), any(), any(), any())).thenReturn("access-token");
+            when(jwtProvider.createRefreshToken(any())).thenReturn("refresh-token");
+
+            SignupResponse response = authService.signup(request);
+
+            assertThat(response.role()).isEqualTo(Role.OWNER);
+            verify(userRepository).save(any());
+            verify(shopUserRepository, never()).existsByShopIdAndEmail(any(), any());
+            verify(shopUserRepository, never()).findByShopIdAndEmail(any(), any());
+        }
     }
 
     @Nested
@@ -213,6 +245,21 @@ class AuthServiceTest {
             CheckEmailResponse response = authService.checkEmail("exists@vela.test");
 
             assertThat(response.exists()).isTrue();
+        }
+
+        // AUTH-02-S03
+        @Test
+        void 직원_이메일이어도_User_기준으로만_판단한다() {
+            // checkEmail()은 users만 보고 shop_users는 아예 안 거침 — 그 이메일이 어느 매장
+            // 직원으로 실존해도 결과에 전혀 영향 없어야 함(shopId 파라미터 자체가 없어서
+            // 충돌 데이터를 따로 구성할 필요도 없이, shopUserRepository 호출 자체가 0번인지만
+            // 확인하면 충분함)
+            when(userRepository.existsByEmail("staff-only@vela.test")).thenReturn(false);
+
+            CheckEmailResponse response = authService.checkEmail("staff-only@vela.test");
+
+            assertThat(response.exists()).isFalse();
+            verifyNoInteractions(shopUserRepository);
         }
     }
 
