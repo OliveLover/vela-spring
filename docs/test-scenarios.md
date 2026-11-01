@@ -479,219 +479,219 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `POST /bookings` — all `BKG-04`
 
 **서비스**: `BookingServiceTest.CreateBooking`
-- [ ] `BKG-04-S01` 예약을 생성한다
-- [ ] `BKG-04-S02` 매장이 없으면 SHOP_NOT_FOUND
-- [ ] `BKG-04-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `BKG-04-S04` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
-- [ ] `BKG-04-S05` 상담이 다른 매장 소속이면 CONSULTATION_NOT_FOUND
-- [ ] `BKG-04-S06` 서비스가 없으면 SERVICE_NOT_FOUND
-- [ ] `BKG-04-S07` 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
-- [ ] `BKG-04-S08` 담당자가 다른 매장 소속이면 STAFF_NOT_FOUND
-- [ ] `BKG-04-S09` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
-- [ ] `BKG-04-S10` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
-- [ ] `BKG-04-S11` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [x] `BKG-04-S01` 예약을 생성한다
+- [x] `BKG-04-S02` 매장이 없으면 SHOP_NOT_FOUND
+- [x] `BKG-04-S03` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `BKG-04-S04` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `BKG-04-S05` 상담이 다른 매장 소속이면 CONSULTATION_NOT_FOUND
+- [x] `BKG-04-S06` 서비스가 없으면 SERVICE_NOT_FOUND
+- [x] `BKG-04-S07` 서비스가 다른 매장 소속이면 SERVICE_NOT_FOUND
+- [x] `BKG-04-S08` 담당자가 다른 매장 소속이면 STAFF_NOT_FOUND
+- [x] `BKG-04-S09` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [x] `BKG-04-S10` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [x] `BKG-04-S11` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-04-C01` 생성은 모든 role이 허용된다
-- [ ] `BKG-04-C02` 생성시 고객을 안 고르면 400
+- [x] `BKG-04-C01` 생성은 모든 role이 허용된다
+- [x] `BKG-04-C02` 생성시 고객을 안 고르면 400
 
 ### `GET /bookings` — all `BKG-01`
 
 **서비스**: `BookingServiceTest.ListBookings`
-- [ ] `BKG-01-S01` 기간 내 예약 목록을 반환한다
-- [ ] `BKG-01-S02` 예약이 없으면 빈 목록을 반환한다
+- [x] `BKG-01-S01` 기간 내 예약 목록을 반환한다
+- [x] `BKG-01-S02` 예약이 없으면 빈 목록을 반환한다
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-01-C01` 목록조회는 모든 role이 허용된다
+- [x] `BKG-01-C01` 목록조회는 모든 role이 허용된다
 
 ### `GET /bookings/history` — OWNER, MANAGER `BKG-02`
 
 **서비스**: `BookingServiceTest.ListAllForShop`
-- [ ] `BKG-02-S01` 매장 전체 예약을 최근순으로 반환한다
-- [ ] `BKG-02-S02` 예약이 없으면 빈 목록을 반환한다
+- [x] `BKG-02-S01` 매장 전체 예약을 최근순으로 반환한다
+- [x] `BKG-02-S02` 예약이 없으면 빈 목록을 반환한다
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-02-C01` 예약이력조회는 STAFF를 거부한다
-- [ ] `BKG-02-C02` 예약이력조회는 OWNER/MANAGER를 허용한다
+- [x] `BKG-02-C01` 예약이력조회는 STAFF를 거부한다
+- [x] `BKG-02-C02` 예약이력조회는 OWNER/MANAGER를 허용한다
 
 ### `GET /bookings/payment-history` — OWNER, MANAGER, STAFF `BKG-03`
 
 **서비스**: `BookingServiceTest.ListPaymentHistoryForShop`
-- [ ] `BKG-03-S01` 그룹 없는 예약은 개별 행으로 반환한다
-- [ ] `BKG-03-S02` 그룹에 예약이 2개 이상이면 한 줄로 합쳐서 반환한다 *(핵심 로직)*
-- [ ] `BKG-03-S03` 그룹에 예약이 1개뿐이면 개별 행으로 반환한다 *(단건 결제 경로를 탄 1개짜리 그룹은
+- [x] `BKG-03-S01` 그룹 없는 예약은 개별 행으로 반환한다
+- [x] `BKG-03-S02` 그룹에 예약이 2개 이상이면 한 줄로 합쳐서 반환한다 *(핵심 로직)*
+- [x] `BKG-03-S03` 그룹에 예약이 1개뿐이면 개별 행으로 반환한다 *(단건 결제 경로를 탄 1개짜리 그룹은
   합치지 않는 분기 — 핵심 로직)*
-- [ ] `BKG-03-S04` 결제확인된 예약이 없으면 빈 목록을 반환한다
+- [x] `BKG-03-S04` 결제확인된 예약이 없으면 빈 목록을 반환한다
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-03-C01` 수납이력조회는 모든 role이 허용된다
+- [x] `BKG-03-C01` 수납이력조회는 모든 role이 허용된다
 
 ### `PATCH /bookings/{id}` — all `BKG-05`
 
 **서비스**: `BookingServiceTest.UpdateBooking`
-- [ ] `BKG-05-S01` 예약을 수정한다
-- [ ] `BKG-05-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
-- [ ] `BKG-05-S03` 예약이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKG-05-S04` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
-- [ ] `BKG-05-S05` 서비스가 없으면 SERVICE_NOT_FOUND
-- [ ] `BKG-05-S06` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
-- [ ] `BKG-05-S07` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
-- [ ] `BKG-05-S08` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [x] `BKG-05-S01` 예약을 수정한다
+- [x] `BKG-05-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
+- [x] `BKG-05-S03` 예약이 없으면 BOOKING_NOT_FOUND
+- [x] `BKG-05-S04` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [x] `BKG-05-S05` 서비스가 없으면 SERVICE_NOT_FOUND
+- [x] `BKG-05-S06` 담당자 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [x] `BKG-05-S07` 고객 시간이 겹치면 BOOKING_TIME_CONFLICT
+- [x] `BKG-05-S08` 상담과 시간이 겹치면 BOOKING_TIME_CONFLICT
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-05-C01` 수정은 모든 role이 허용된다
+- [x] `BKG-05-C01` 수정은 모든 role이 허용된다
 
 ### `DELETE /bookings/{id}` — all `BKG-06`
 
 **서비스**: `BookingServiceTest.DeleteBooking`
-- [ ] `BKG-06-S01` 예약을 삭제한다
-- [ ] `BKG-06-S02` 결제 확인된 예약이면 BOOKING_PAYMENT_CONFIRMED
-- [ ] `BKG-06-S03` 예약이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKG-06-S04` 그룹의 마지막 예약이면 그룹도 같이 삭제된다
-- [ ] `BKG-06-S05` 그룹에 다른 예약이 남아있으면 그룹은 유지된다
+- [x] `BKG-06-S01` 예약을 삭제한다
+- [x] `BKG-06-S02` 결제 확인된 예약이면 BOOKING_PAYMENT_CONFIRMED
+- [x] `BKG-06-S03` 예약이 없으면 BOOKING_NOT_FOUND
+- [x] `BKG-06-S04` 그룹의 마지막 예약이면 그룹도 같이 삭제된다
+- [x] `BKG-06-S05` 그룹에 다른 예약이 남아있으면 그룹은 유지된다
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-06-C01` 삭제는 모든 role이 허용된다
+- [x] `BKG-06-C01` 삭제는 모든 role이 허용된다
 
 ### `POST /bookings/{id}/payments` — all `BKG-07`
 
 **서비스**: `BookingServiceTest.ProcessPayment`
-- [ ] `BKG-07-S01` 결제를 등록하고 완납 처리한다
-- [ ] `BKG-07-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
-- [ ] `BKG-07-S03` 예약이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKG-07-S04` 저장된 결제 내역 수정이 반영된다
-- [ ] `BKG-07-S05` 저장된 결제 내역 삭제가 반영된다
-- [ ] `BKG-07-S06` 수정할 결제 내역이 없으면 PAYMENT_NOT_FOUND
-- [ ] `BKG-07-S07` 결제 삭제로 전체 리셋하면 미확정 상태로 돌아간다
-- [ ] `BKG-07-S08` 선결제 잔액 사용이 반영된다
-- [ ] `BKG-07-S09` 초과결제분이 선결제 잔액으로 적립된다
-- [ ] `BKG-07-S10` 회원권 차감이 반영된다
-- [ ] `BKG-07-S11` 회원권이 만료됐으면 MEMBERSHIP_EXPIRED
-- [ ] `BKG-07-S12` 구독 차감이 반영된다
+- [x] `BKG-07-S01` 결제를 등록하고 완납 처리한다
+- [x] `BKG-07-S02` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
+- [x] `BKG-07-S03` 예약이 없으면 BOOKING_NOT_FOUND
+- [x] `BKG-07-S04` 저장된 결제 내역 수정이 반영된다
+- [x] `BKG-07-S05` 저장된 결제 내역 삭제가 반영된다
+- [x] `BKG-07-S06` 수정할 결제 내역이 없으면 PAYMENT_NOT_FOUND
+- [x] `BKG-07-S07` 결제 삭제로 전체 리셋하면 미확정 상태로 돌아간다
+- [x] `BKG-07-S08` 선결제 잔액 사용이 반영된다
+- [x] `BKG-07-S09` 초과결제분이 선결제 잔액으로 적립된다
+- [x] `BKG-07-S10` 회원권 차감이 반영된다
+- [x] `BKG-07-S11` 회원권이 만료됐으면 MEMBERSHIP_EXPIRED
+- [x] `BKG-07-S12` 구독 차감이 반영된다
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-07-C01` 결제등록은 모든 role이 허용된다
+- [x] `BKG-07-C01` 결제등록은 모든 role이 허용된다
 
 ### `GET /bookings/{id}/payments` — all `BKG-08`
 
 **서비스**: `BookingServiceTest.ListPayments`
-- [ ] `BKG-08-S01` 결제 내역을 반환한다
-- [ ] `BKG-08-S02` 예약이 없으면 BOOKING_NOT_FOUND
+- [x] `BKG-08-S01` 결제 내역을 반환한다
+- [x] `BKG-08-S02` 예약이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-08-C01` 결제내역조회는 모든 role이 허용된다
+- [x] `BKG-08-C01` 결제내역조회는 모든 role이 허용된다
 
 ### `POST /bookings/{id}/refund` — OWNER, MANAGER `BKG-09`
 
 **서비스**: `BookingServiceTest.RefundBooking`
-- [ ] `BKG-09-S01` 환불을 처리한다
-- [ ] `BKG-09-S02` 그룹에 예약이 2개 이상이면 BOOKING_GROUP_REFUND_NOT_SUPPORTED *(그룹 전체 환불은
+- [x] `BKG-09-S01` 환불을 처리한다
+- [x] `BKG-09-S02` 그룹에 예약이 2개 이상이면 BOOKING_GROUP_REFUND_NOT_SUPPORTED *(그룹 전체 환불은
   `refundBookingGroup`으로 따로 가야 한다는 가드)*
-- [ ] `BKG-09-S03` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
-- [ ] `BKG-09-S04` 결제 확인 전이면 BOOKING_NOT_REFUNDABLE
-- [ ] `BKG-09-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
-- [ ] `BKG-09-S06` 선결제 환불이 크레딧에 반영된다
+- [x] `BKG-09-S03` 이미 환불된 예약이면 BOOKING_ALREADY_REFUNDED
+- [x] `BKG-09-S04` 결제 확인 전이면 BOOKING_NOT_REFUNDABLE
+- [x] `BKG-09-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
+- [x] `BKG-09-S06` 선결제 환불이 크레딧에 반영된다
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-09-C01` 환불은 STAFF를 거부한다
-- [ ] `BKG-09-C02` 환불은 OWNER/MANAGER를 허용한다
+- [x] `BKG-09-C01` 환불은 STAFF를 거부한다
+- [x] `BKG-09-C02` 환불은 OWNER/MANAGER를 허용한다
 
 ### `GET /bookings/{id}/refunds` — all `BKG-10`
 
 **서비스**: `BookingServiceTest.ListRefunds`
-- [ ] `BKG-10-S01` 환불 내역을 반환한다
-- [ ] `BKG-10-S02` 예약이 없으면 BOOKING_NOT_FOUND
+- [x] `BKG-10-S01` 환불 내역을 반환한다
+- [x] `BKG-10-S02` 예약이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingControllerTest`
-- [ ] `BKG-10-C01` 환불내역조회는 모든 role이 허용된다
+- [x] `BKG-10-C01` 환불내역조회는 모든 role이 허용된다
 
 ### `POST /booking-groups` — all `BKGRP-01`
 
 **서비스**: `BookingServiceTest.CreateBookingGroup`
-- [ ] `BKGRP-01-S01` 그룹 예약을 생성한다
-- [ ] `BKGRP-01-S02` 고객이 없으면 CUSTOMER_NOT_FOUND
-- [ ] `BKGRP-01-S03` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
+- [x] `BKGRP-01-S01` 그룹 예약을 생성한다
+- [x] `BKGRP-01-S02` 고객이 없으면 CUSTOMER_NOT_FOUND
+- [x] `BKGRP-01-S03` 고객이 다른 매장 소속이면 CUSTOMER_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-01-C01` 생성은 모든 role이 허용된다
-- [ ] `BKGRP-01-C02` 생성시 서비스가 비어있으면 400
+- [x] `BKGRP-01-C01` 생성은 모든 role이 허용된다
+- [x] `BKGRP-01-C02` 생성시 서비스가 비어있으면 400
 
 ### `POST /booking-groups/{id}/payments` — all `BKGRP-02`
 
 **서비스**: `BookingServiceTest.ProcessGroupPayment`
-- [ ] `BKGRP-02-S01` 그룹 결제를 카드 한 줄로 처리한다 *(예약별 할인/회원권/구독 적용 후 남은 청구액에
+- [x] `BKGRP-02-S01` 그룹 결제를 카드 한 줄로 처리한다 *(예약별 할인/회원권/구독 적용 후 남은 청구액에
   결제수단을 워터폴로 분배하는 핵심 로직)*
-- [ ] `BKGRP-02-S02` 그룹이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKGRP-02-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND
-- [ ] `BKGRP-02-S04` 그룹에 속하지 않은 예약이면 BOOKING_NOT_FOUND
-- [ ] `BKGRP-02-S05` 전체 삭제하면 미확정 상태로 돌아간다
+- [x] `BKGRP-02-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-02-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND
+- [x] `BKGRP-02-S04` 그룹에 속하지 않은 예약이면 BOOKING_NOT_FOUND
+- [x] `BKGRP-02-S05` 전체 삭제하면 미확정 상태로 돌아간다
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-02-C01` 그룹결제는 모든 role이 허용된다
-- [ ] `BKGRP-02-C02` 그룹결제시 예약을 안 고르면 400
+- [x] `BKGRP-02-C01` 그룹결제는 모든 role이 허용된다
+- [x] `BKGRP-02-C02` 그룹결제시 예약을 안 고르면 400
 
 ### `GET /booking-groups/{id}/payments` — all `BKGRP-03`
 
 **서비스**: `BookingServiceTest.ListGroupPayments`
-- [ ] `BKGRP-03-S01` 그룹 결제 내역을 반환한다
-- [ ] `BKGRP-03-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-03-S01` 그룹 결제 내역을 반환한다
+- [x] `BKGRP-03-S02` 그룹이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-03-C01` 그룹결제내역조회는 모든 role이 허용된다
+- [x] `BKGRP-03-C01` 그룹결제내역조회는 모든 role이 허용된다
 
 ### `PATCH /booking-groups/{id}` — all `BKGRP-04`
 
 **서비스**: `BookingServiceTest.UpdateGroupNote`
-- [ ] `BKGRP-04-S01` 메모를 수정한다
-- [ ] `BKGRP-04-S02` 그룹이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKGRP-04-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [x] `BKGRP-04-S01` 메모를 수정한다
+- [x] `BKGRP-04-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-04-S03` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-04-C01` 메모수정은 모든 role이 허용된다
+- [x] `BKGRP-04-C01` 메모수정은 모든 role이 허용된다
 
 ### `POST /booking-groups/{id}/refund` — OWNER, MANAGER `BKGRP-05`
 
 **서비스**: `BookingServiceTest.RefundBookingGroup`
-- [ ] `BKGRP-05-S01` 그룹 전체를 환불한다
-- [ ] `BKGRP-05-S02` 그룹이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKGRP-05-S03` 이미 환불된 예약이 있으면 BOOKING_ALREADY_REFUNDED
-- [ ] `BKGRP-05-S04` 결제 확인 전 예약이 있으면 BOOKING_NOT_REFUNDABLE
-- [ ] `BKGRP-05-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
+- [x] `BKGRP-05-S01` 그룹 전체를 환불한다
+- [x] `BKGRP-05-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-05-S03` 이미 환불된 예약이 있으면 BOOKING_ALREADY_REFUNDED
+- [x] `BKGRP-05-S04` 결제 확인 전 예약이 있으면 BOOKING_NOT_REFUNDABLE
+- [x] `BKGRP-05-S05` 환불 금액이 받은 금액을 넘으면 BOOKING_REFUND_EXCEEDS_PAID
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-05-C01` 그룹환불은 STAFF를 거부한다
-- [ ] `BKGRP-05-C02` 그룹환불은 OWNER/MANAGER를 허용한다
+- [x] `BKGRP-05-C01` 그룹환불은 STAFF를 거부한다
+- [x] `BKGRP-05-C02` 그룹환불은 OWNER/MANAGER를 허용한다
 
 ### `GET /booking-groups/{id}/refunds` — all `BKGRP-06`
 
 **서비스**: `BookingServiceTest.ListGroupRefunds`
-- [ ] `BKGRP-06-S01` 그룹 환불 내역을 반환한다
-- [ ] `BKGRP-06-S02` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-06-S01` 그룹 환불 내역을 반환한다
+- [x] `BKGRP-06-S02` 그룹이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-06-C01` 그룹환불내역조회는 모든 role이 허용된다
+- [x] `BKGRP-06-C01` 그룹환불내역조회는 모든 role이 허용된다
 
 ### `POST /booking-groups/{id}/photos` — all `BKGRP-07`
 
 **서비스**: `BookingPhotoServiceTest.UploadPhoto` (`domain/booking/service/BookingPhotoServiceTest.java`)
-- [ ] `BKGRP-07-S01` 사진을 업로드한다
-- [ ] `BKGRP-07-S02` 잘못된 파일 형식이면 INVALID_INPUT
-- [ ] `BKGRP-07-S03` 잘못된 type 값이면 INVALID_INPUT
-- [ ] `BKGRP-07-S04` 그룹이 없으면 BOOKING_NOT_FOUND
-- [ ] `BKGRP-07-S05` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [x] `BKGRP-07-S01` 사진을 업로드한다
+- [x] `BKGRP-07-S02` 잘못된 파일 형식이면 INVALID_INPUT
+- [x] `BKGRP-07-S03` 잘못된 type 값이면 INVALID_INPUT
+- [x] `BKGRP-07-S04` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-07-S05` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-07-C01` 사진업로드는 모든 role이 허용된다(멀티파트)
+- [x] `BKGRP-07-C01` 사진업로드는 모든 role이 허용된다(멀티파트)
 
 ### `DELETE /booking-groups/{id}/photos/{id}` — all `BKGRP-08`
 
 **서비스**: `BookingPhotoServiceTest.DeletePhoto`
-- [ ] `BKGRP-08-S01` 사진을 삭제한다
-- [ ] `BKGRP-08-S02` 사진이 없으면 PHOTO_NOT_FOUND
-- [ ] `BKGRP-08-S03` 그룹이 없으면 BOOKING_NOT_FOUND
+- [x] `BKGRP-08-S01` 사진을 삭제한다
+- [x] `BKGRP-08-S02` 사진이 없으면 PHOTO_NOT_FOUND
+- [x] `BKGRP-08-S03` 그룹이 없으면 BOOKING_NOT_FOUND
 
 **컨트롤러**: `BookingGroupControllerTest`
-- [ ] `BKGRP-08-C01` 사진삭제는 모든 role이 허용된다
+- [x] `BKGRP-08-C01` 사진삭제는 모든 role이 허용된다
 
 ---
 
