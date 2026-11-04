@@ -59,7 +59,7 @@ class MembershipPlanControllerTest {
     private MembershipPlanResponse sampleResponse() {
         return new MembershipPlanResponse(
                 UUID.randomUUID(), "토탈회원권", MembershipType.AMOUNT, null, null,
-                100000, 100000, null, null, true, OffsetDateTime.now(), "사장", "사장"
+                100000, 100000, null, null, true, false, OffsetDateTime.now(), "사장", "사장"
         );
     }
 

@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.staff.service;
 
+import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -32,6 +33,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,6 +47,7 @@ class StaffServiceTest {
 
     @Mock private ShopRepository shopRepository;
     @Mock private ShopUserRepository shopUserRepository;
+    @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
 
     private StaffService staffService;
@@ -56,7 +59,7 @@ class StaffServiceTest {
 
     @BeforeEach
     void setUp() {
-        staffService = new StaffService(shopRepository, shopUserRepository, passwordEncoder);
+        staffService = new StaffService(shopRepository, shopUserRepository, refreshTokenRepository, passwordEncoder);
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();
@@ -377,6 +380,8 @@ class StaffServiceTest {
             staffService.changeMyPassword(actorShopUserId, request);
 
             assertThat(shopUser.getPassword()).isEqualTo("encoded-new");
+            // 비밀번호 변경 시 탈취된 세션이 있었다면 같이 끊기도록 모든 refresh token 무효화
+            verify(refreshTokenRepository).revokeAllByShopUserId(eq(actorShopUserId), any());
         }
 
         // STAFF-09-S02
@@ -391,6 +396,7 @@ class StaffServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.INVALID_CURRENT_PASSWORD);
+            verify(refreshTokenRepository, never()).revokeAllByShopUserId(any(), any());
         }
     }
 }

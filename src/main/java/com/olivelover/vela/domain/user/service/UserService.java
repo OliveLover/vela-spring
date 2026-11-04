@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.user.service;
 
+import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
 import com.olivelover.vela.domain.user.dto.AvatarPresetResponse;
 import com.olivelover.vela.domain.user.dto.ChangePasswordRequest;
 import com.olivelover.vela.domain.user.dto.UpdateUserMeRequest;
@@ -23,6 +24,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 import java.io.IOException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +42,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final ShopUserRepository shopUserRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final S3Client s3Client;
     private final S3Properties s3Properties;
@@ -69,6 +72,11 @@ public class UserService {
             throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
         }
         user.changePassword(passwordEncoder.encode(request.newPassword()));
+        // 비밀번호를 바꾸는 이유 중 하나가 "내 계정에 누가 접근했을까봐"이므로, 지금 막 비밀번호를
+        // 입력해 인증한 이 세션을 포함해 모든 refresh token을 무효화 — 탈취된 세션이 있었다면
+        // 여기서 같이 끊김(본인은 재로그인 필요, 로그아웃 때와 동일한 패턴)
+        shopUserRepository.findByUserId(userId)
+                .ifPresent(shopUser -> refreshTokenRepository.revokeAllByShopUserId(shopUser.getId(), OffsetDateTime.now()));
     }
 
     // 미리 준비해둔 기본 제공 이미지 목록(profile-image/default/ 아래 전부) — 코드 수정 없이

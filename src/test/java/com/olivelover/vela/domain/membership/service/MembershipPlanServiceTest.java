@@ -72,6 +72,16 @@ class MembershipPlanServiceTest {
         return service;
     }
 
+    private MembershipPlan countPlanOf(UUID id, Shop owningShop, Service service, boolean isActive) {
+        MembershipPlan plan = MembershipPlan.builder()
+                .shop(owningShop).name("발관리 6회권").type(MembershipType.COUNT).service(service)
+                .price(270000).grantedCount(6)
+                .build();
+        ReflectionTestUtils.setField(plan, "id", id);
+        ReflectionTestUtils.setField(plan, "isActive", isActive);
+        return plan;
+    }
+
     private MembershipPlan planOf(UUID id, Shop owningShop, boolean isActive, boolean isDeleted) {
         MembershipPlan plan = MembershipPlan.builder()
                 .shop(owningShop).name("회원권").type(MembershipType.AMOUNT).price(100000).grantedAmount(100000)
@@ -239,6 +249,31 @@ class MembershipPlanServiceTest {
 
             assertThat(result).hasSize(1);
         }
+
+        // MBR-02-S02
+        @Test
+        void 연결된_서비스가_비활성화되어_있으면_serviceInactive가_true다() {
+            UUID serviceId = UUID.randomUUID();
+            Service inactiveService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(inactiveService, "isActive", false);
+            MembershipPlan plan = countPlanOf(UUID.randomUUID(), shop, inactiveService, false);
+            when(membershipPlanRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(plan));
+
+            List<MembershipPlanResponse> result = membershipPlanService.listPlans(shopId);
+
+            assertThat(result.get(0).serviceInactive()).isTrue();
+        }
+
+        // MBR-02-S03
+        @Test
+        void 금액형_회원권은_서비스가_없어_serviceInactive가_항상_false다() {
+            MembershipPlan plan = planOf(UUID.randomUUID(), shop, true, false);
+            when(membershipPlanRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(plan));
+
+            List<MembershipPlanResponse> result = membershipPlanService.listPlans(shopId);
+
+            assertThat(result.get(0).serviceInactive()).isFalse();
+        }
     }
 
     @Nested
@@ -301,6 +336,64 @@ class MembershipPlanServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_NOT_FOUND);
+        }
+
+        // MBR-03-S05
+        @Test
+        void 연결된_서비스가_비활성화된_상태에서_활성화하려면_MEMBERSHIP_PLAN_SERVICE_INACTIVE() {
+            UUID planId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Service inactiveService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(inactiveService, "isActive", false);
+            MembershipPlan existing = countPlanOf(planId, shop, inactiveService, false);
+            UpdateMembershipPlanRequest request = new UpdateMembershipPlanRequest("새이름", serviceId, 270000, null, 6, 180, true);
+            when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(existing));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(inactiveService));
+
+            assertThatThrownBy(() -> membershipPlanService.updatePlan(shopId, planId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_SERVICE_INACTIVE);
+
+            assertThat(existing.isActive()).isFalse();
+        }
+
+        // MBR-03-S06
+        @Test
+        void 연결된_서비스가_삭제된_상태에서_활성화하려면_MEMBERSHIP_PLAN_SERVICE_INACTIVE() {
+            UUID planId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Service deletedService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(deletedService, "isActive", false);
+            ReflectionTestUtils.setField(deletedService, "isDeleted", true);
+            MembershipPlan existing = countPlanOf(planId, shop, deletedService, false);
+            UpdateMembershipPlanRequest request = new UpdateMembershipPlanRequest("새이름", serviceId, 270000, null, 6, 180, true);
+            when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(existing));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(deletedService));
+
+            assertThatThrownBy(() -> membershipPlanService.updatePlan(shopId, planId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_SERVICE_INACTIVE);
+        }
+
+        // MBR-03-S07
+        @Test
+        void 연결된_서비스가_비활성이어도_비활성_상태를_유지하는_수정은_허용된다() {
+            UUID planId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Service inactiveService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(inactiveService, "isActive", false);
+            MembershipPlan existing = countPlanOf(planId, shop, inactiveService, false);
+            UpdateMembershipPlanRequest request = new UpdateMembershipPlanRequest("새이름", serviceId, 270000, null, 6, 180, false);
+            when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(existing));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(inactiveService));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            MembershipPlanResponse response = membershipPlanService.updatePlan(shopId, planId, request, actorUserId);
+
+            assertThat(response.name()).isEqualTo("새이름");
+            assertThat(response.isActive()).isFalse();
         }
     }
 

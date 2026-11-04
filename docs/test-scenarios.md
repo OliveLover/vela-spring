@@ -134,6 +134,38 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ---
 
+## 1-1. User (내 정보)
+
+> 2026-11-02 추가 — 비밀번호 변경 시 refresh token을 무효화하도록 고치면서(아래 `USER-03-S01`
+> 참고), 그동안 테스트가 전혀 없던 `UserService` 전체(`getMe`/`updateMe`/`changePassword`)에
+> 처음 테스트를 붙였습니다. `listAvatarPresets`/`selectAvatarPreset`/`uploadAvatar`(`USER-04`~
+> `USER-06`)는 S3 연동이라 이번 범위 밖 — 아래 "아직 테스트가 없는 엔드포인트" 참고.
+
+### `GET /users/me` — all `USER-01`
+
+**서비스**: `UserServiceTest` (`domain/user/service/UserServiceTest.java`)
+- [x] `USER-01-S01` 프로필 사진이 없으면 `pictureUrl` null로 반환
+- [x] `USER-01-S02` 존재하지 않으면 `USER_NOT_FOUND`
+
+### `PATCH /users/me` — all `USER-02`
+
+**서비스**: `UserServiceTest`
+- [x] `USER-02-S01` 이름/전화번호를 바꾸고, OWNER 본인 `ShopUser` 표시 사본도 같이 동기화
+  *(안 하면 직원목록·감사이력 표시가 옛날 이름으로 남음)*
+- [x] `USER-02-S02` 미러 `ShopUser`가 없어도 `User` 본인 정보는 정상 변경
+
+### `PATCH /users/me/password` — all `USER-03`
+
+**서비스**: `UserServiceTest`
+- [x] `USER-03-S01` 현재 비밀번호가 맞으면 변경하고 **모든 refresh token을 무효화한다**
+  *(2026-11-02 추가 — 비밀번호를 바꾸는 이유 중 하나가 "내 계정에 누가 접근했을까봐"인데, 그동안
+  세션을 전혀 안 끊어서 탈취된 세션이 있어도 자연 만료까지 계속 유효하던 갭. `logout()`과 같은
+  `revokeAllByShopUserId` 재사용)*
+- [x] `USER-03-S02` 현재 비밀번호가 틀리면 `INVALID_CURRENT_PASSWORD`이고 토큰은 건드리지 않는다
+- [x] `USER-03-S03` OWNER 본인 `ShopUser` 행이 없어도 비밀번호 변경 자체는 성공한다
+
+---
+
 ## 3. Service
 
 ### `GET /services` — all `SVC-01`
@@ -163,6 +195,9 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `SVC-03-S02` 존재하지 않는 서비스면 SERVICE_NOT_FOUND
 - [x] `SVC-03-S03` 다른 매장 소속 서비스면 SERVICE_NOT_FOUND로 가린다
 - [x] `SVC-03-S04` 이미 삭제된 서비스면 SERVICE_NOT_FOUND
+- [x] `SVC-03-S05` 활성에서 비활성으로 바뀌면 연결된 활성 회원권 상품을 연쇄적으로 비활성화한다
+- [x] `SVC-03-S06` 비활성 상태를 그대로 유지하면 회원권 상품 조회조차 하지 않는다
+- [x] `SVC-03-S07` 비활성에서 활성으로 바뀌는 경우에도 회원권 상품은 건드리지 않는다
 
 **컨트롤러**: `ServiceControllerTest`
 - [x] `SVC-03-C01` 수정은 STAFF를 거부한다
@@ -462,8 +497,9 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 ### `PATCH /staff/me/password` — MANAGER, STAFF `STAFF-09`
 
 **서비스**: `StaffServiceTest.Me`
-- [x] `STAFF-09-S01` 현재 비밀번호가 맞으면 변경한다
-- [x] `STAFF-09-S02` 현재 비밀번호가 틀리면 INVALID_CURRENT_PASSWORD
+- [x] `STAFF-09-S01` 현재 비밀번호가 맞으면 변경하고 **모든 refresh token을 무효화한다**
+  *(2026-11-02 추가 — `USER-03-S01`과 동일한 이유·동일한 `revokeAllByShopUserId` 재사용)*
+- [x] `STAFF-09-S02` 현재 비밀번호가 틀리면 INVALID_CURRENT_PASSWORD이고 토큰은 건드리지 않는다
 
 **컨트롤러**: `StaffControllerTest`
 - [x] `STAFF-09-C01` 비밀번호 변경은 OWNER를 거부한다
@@ -777,6 +813,8 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 **서비스**: `MembershipPlanServiceTest.ListPlans`
 - [x] `MBR-02-S01` 삭제되지 않은 매장 상품 목록을 반환한다
+- [x] `MBR-02-S02` 연결된 서비스가 비활성화되어 있으면 serviceInactive가 true다
+- [x] `MBR-02-S03` 금액형 회원권은 서비스가 없어 serviceInactive가 항상 false다
 
 **컨트롤러**: `MembershipPlanControllerTest`
 - [x] `MBR-02-C01` 목록조회는 모든 role이 허용된다
@@ -788,6 +826,9 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `MBR-03-S02` 상품이 없으면 MEMBERSHIP_PLAN_NOT_FOUND
 - [x] `MBR-03-S03` 다른 매장 소속 상품이면 MEMBERSHIP_PLAN_NOT_FOUND로 가린다
 - [x] `MBR-03-S04` 이미 삭제된 상품이면 MEMBERSHIP_PLAN_NOT_FOUND
+- [x] `MBR-03-S05` 연결된 서비스가 비활성화된 상태에서 활성화하려면 MEMBERSHIP_PLAN_SERVICE_INACTIVE
+- [x] `MBR-03-S06` 연결된 서비스가 삭제된 상태에서 활성화하려면 MEMBERSHIP_PLAN_SERVICE_INACTIVE
+- [x] `MBR-03-S07` 연결된 서비스가 비활성이어도 비활성 상태를 유지하는 수정은 허용된다
 
 **컨트롤러**: `MembershipPlanControllerTest`
 - [x] `MBR-03-C01` 수정은 STAFF를 거부한다
@@ -978,12 +1019,11 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ---
 
-## 아직 테스트가 없는 엔드포인트 (14개)
+## 아직 테스트가 없는 엔드포인트 (11개)
 
-`auth/logout`(`AUTH-05`), `users/me` 전체(`USER-01`~`USER-06`, 2026-10-25부터 OWNER 전용 —
-직원용 대응 엔드포인트는 `staff/me`로 분리됐고 그쪽은 테스트가 있음, 위 5장 `STAFF-07`~`STAFF-09`
-참고), `shop/settings` 전체(`SHOP-01`~`SHOP-05`), `dashboard`(`DASH-01`, `DASH-02`). 전부 단순
-CRUD/조회 위주라 상대적으로
+`auth/logout`(`AUTH-05`), `users/me`의 아바타 관련 3개(`USER-04`~`USER-06`, S3 연동 — `USER-01`~
+`USER-03`은 2026-11-02에 테스트 추가됨, 위 1-1장 참고), `shop/settings` 전체(`SHOP-01`~`SHOP-05`),
+`dashboard`(`DASH-01`, `DASH-02`). 전부 단순 CRUD/조회(또는 S3 업로드) 위주라 상대적으로
 리스크가 낮다고 판단해 범위 밖으로 남겨뒀습니다(2026-10-20 판단, `docs/api-spec.md` 12장 참고) —
 단, `auth/signup`(`AUTH-01`)과 `auth/check-email`(`AUTH-02`)은 겉보기엔 CRUD 같았지만 실제로는
 이메일 중복 체크·슬러그 재시도 루프(`AUTH-01`) / `signup()`과 기준이 어긋나면 프론트를 막아버리는

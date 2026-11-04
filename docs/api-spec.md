@@ -115,6 +115,19 @@
 
 ### 나중에 할 일 (2026-09-27 기준, 지금은 보류)
 
+- **이메일 기반 계정 인증 + 비밀번호 찾기** (2026-11-02 기록): 사장님 회원가입 시 이메일 소유
+  확인(인증 메일 링크/코드), 그리고 "비밀번호를 잊어버렸어요" 셀프서비스 플로우(재설정 링크
+  이메일 발송 → 클릭 → 새 비밀번호 입력) 둘 다 구조상 추가 가능(랜덤 토큰 발급 → 이메일 발송 →
+  토큰 검증 후 처리, 패턴은 동일). 코드 자체보다 **이메일 발송 인프라가 아예 없는 게 실질적인
+  걸림돌** — 이미 AWS S3를 쓰고 있어서 AWS SES가 제일 자연스러운 선택지지만, SES는 가입 직후
+  "샌드박스 모드"라 미리 등록한 주소로만 보낼 수 있고 실제 임의의 이메일로 보내려면 AWS에
+  프로덕션 액세스를 신청해서 승인받아야 함(보통 하루~며칠 소요) + 도메인 인증(SPF/DKIM) 권장.
+  Resend/SendGrid 등 서드파티도 비슷한 수준의 사전 셋업이 필요. 당장은 범위 밖, 나중에 착수.
+  - **OWNER 계정 비밀번호 분실** 문제도 같이 걸림: 직원(ShopUser)은 위에 사장님/매니저가 있어
+    "관리자가 직접 새 비번 설정"으로 풀 수 있지만, OWNER는 위에 아무도 없어서 이 방식이 안 통함.
+    플랫폼 관리자(`SUPER_ADMIN`/`ADMIN`) 콘솔에서 사장님 계정 비밀번호를 초기화해주는 안을
+    논의했으나 **이것도 아직 미구현** — 이메일 인증/비밀번호 찾기 작업 착수할 때 같이 재검토하기로
+    함(2026-11-02).
 - **목록 API 페이지네이션**: `GET /customers`/`/services`/`/staff`/`/staff/bookable`/`/bookings`
   전부 shop 전체 목록을 한 번에 반환하고, 검색/필터/페이지 나누기는 프론트에서 처리 중.
   지금 데이터 규모(1인/소규모 매장)에선 문제없지만, 데이터 많아지면(수백~수천 건) 매번
@@ -365,6 +378,11 @@ Request `{ "current_password": "...", "new_password": "..." }` (8자 이상) →
 
 에러: `400 INVALID_CURRENT_PASSWORD`
 
+> **변경(2026-11-02)**: 성공 시 이 계정의 모든 refresh token을 무효화합니다(`logout()`과 동일한
+> `revokeAllByShopUserId` 재사용) — 탈취된 세션이 있었다면 비밀번호 변경 순간 같이 끊김. 지금 요청을
+> 보낸 세션도 예외 없이 끊기므로, 프론트는 성공 응답을 받으면 바로 로그아웃 처리(`signOut()`)하고
+> 다시 로그인하라고 안내합니다 — `PATCH /staff/me/password`(5장 `STAFF-09`)도 동일.
+
 ### `GET /users/me/avatar-presets`
 
 기본 제공 프로필 사진 목록 — DB 테이블 없이 S3 `profile-image/default/` 폴더를 요청마다 그대로
@@ -480,6 +498,12 @@ Response `200`(`GET /users/me`와 동일 모양). `key`가 `profile-image/defaul
 ```json
 { "name": "커트", "price": 30000, "duration_minutes": 60, "is_active": false }
 ```
+
+> **변경(2026-11-04)**: `is_active`를 `true → false`로 바꾸면(활성→비활성 전환 시에만), 이
+> 서비스를 연결 서비스로 쓰는 **활성 상태의 횟수형(COUNT) 회원권 상품**을 전부 연쇄적으로
+> 비활성화합니다 — 서비스가 사라졌는데 그 회원권이 계속 팔리는 걸 막기 위함. 이미 이 회원권을
+> 구매한 고객의 잔여 횟수는 영향 없음(`CustomerMembership`이 구매 시점 서비스를 별도 FK로
+> 들고 있어 그대로 유효). 그 외의 전환(비활성 유지, 비활성→활성)은 회원권 상품을 건드리지 않음.
 
 ### `DELETE /services/{serviceId}` — `OWNER`, `MANAGER`
 
@@ -1667,22 +1691,36 @@ bookings.consultation_id   UUID FK → consultations.id (nullable, ON DELETE 절
     "granted_count": 6,
     "valid_days": 180,
     "is_active": true,
+    "service_inactive": false,
     "created_at": "2026-10-02T12:00:00+09:00"
   }
 ]
 ```
+> **추가(2026-11-04)**: `service_inactive`는 COUNT 타입이고 연결된 서비스가 비활성화됐거나
+> 삭제됐으면 `true`(AMOUNT는 서비스가 없어 항상 `false`). 프론트가 "서비스가 종료되어 못
+> 씁니다" 안내를 보여줄 때 씀.
 
 ### `PATCH /membership-plans/{planId}` — `OWNER`, `MANAGER`
 
 `type`은 수정 불가(이미 팔린 회원권과 섞이면 의미가 깨짐 — 바꾸고 싶으면 비활성화 후 새 상품
 생성). 나머지 필드(이름/서비스/가격/충전량/유효일수/활성상태)는 생성과 같은 검증 규칙으로 전체 수정.
 
+> **추가(2026-11-04)**: 연결된 서비스(COUNT 타입)가 비활성화/삭제된 상태에서 `is_active`를
+> `true`로 바꾸려고 하면 `409 MEMBERSHIP_PLAN_SERVICE_INACTIVE`로 거부됩니다 — 서비스가 없는
+> 채로 다시 팔리는 걸 막기 위함. 서비스를 먼저 살리거나(`PATCH /services/{id}`), 이 요청의
+> `service_id`를 다른 활성 서비스로 바꾸면 활성화할 수 있음. 서비스가 비활성인 채로 `is_active`를
+> `false`로 유지하는 수정(이름만 바꾸는 등)은 그대로 허용됨.
+>
+> 참고로 서비스 쪽을 비활성화하면(`PATCH /services/{id}`) 이 상품이 **연쇄적으로** 자동
+> 비활성화될 수 있습니다 — §3 `PATCH /services/{serviceId}` 참고.
+
 ### `DELETE /membership-plans/{planId}` — `OWNER`, `MANAGER`
 
 Service와 같은 패턴 — `is_deleted=true` 소프트 삭제, **활성 상태면 삭제 불가**(먼저 비활성화 필요).
 위반 시 `409 MEMBERSHIP_PLAN_STILL_ACTIVE`.
 
-에러: `MEMBERSHIP_PLAN_NOT_FOUND`, `SERVICE_NOT_FOUND`(COUNT인데 잘못된 service_id), `INVALID_INPUT`
+에러: `MEMBERSHIP_PLAN_NOT_FOUND`, `SERVICE_NOT_FOUND`(COUNT인데 잘못된 service_id), `INVALID_INPUT`,
+`MEMBERSHIP_PLAN_SERVICE_INACTIVE`(서비스가 비활성/삭제된 채로 활성화 시도)
 
 ### `POST /customers/{customerId}/memberships` — `OWNER`, `MANAGER`, `STAFF` — `payments` 배열로 변경 (2026-10-02)
 
@@ -2085,9 +2123,9 @@ POST   /auth/login                           public          [구현됨] [테스
 POST   /auth/reissue                         public          [구현됨] [테스트 작성됨] `AUTH-04`
 POST   /auth/logout                          all             [구현됨] `AUTH-05`
 
-GET    /users/me                             all             [구현됨] `USER-01`
-PATCH  /users/me                             all             [구현됨] `USER-02`
-PATCH  /users/me/password                    all             [구현됨] `USER-03`
+GET    /users/me                             all             [구현됨] [테스트 작성됨] `USER-01`
+PATCH  /users/me                             all             [구현됨] [테스트 작성됨] `USER-02`
+PATCH  /users/me/password                    all             [구현됨] [테스트 작성됨] `USER-03`
 GET    /users/me/avatar-presets              all             [구현됨] `USER-04`
 PATCH  /users/me/avatar                      all             [구현됨] `USER-05`
 POST   /users/me/avatar                      all             [구현됨] `USER-06`
@@ -2633,3 +2671,30 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 잠깐 깨뜨려 이 테스트만 정확히 실패하는 것까지 확인한 뒤(red) 원복(green)해서 검증.
 엔드포인트 개수 변화 없음(테스트만 추가) — **구현 86 / 미구현 0, 총 86개, 테스트 작성됨
 72 / 86**(12장 참고).
+
+2026-11-02: **비밀번호 변경 시 refresh token 전체 무효화 추가 + `USER-01`/`USER-02`/`USER-03`
+테스트 신규 작성.** 사용자가 직접 브라우저로 클릭 테스트하던 중 "비밀번호를 바꿔도 로그아웃이
+안 되는 게 맞냐"는 질문에서 발견 — 탈취된 세션이 있었다면 비밀번호를 바꿔도 그 세션은 자연
+만료까지 계속 유효하던 보안 갭이었음. `PATCH /users/me/password`/`PATCH /staff/me/password`
+둘 다 성공 시 `revokeAllByShopUserId`(기존 `logout()`/재사용 탐지와 동일 메서드)로 수정 —
+프론트도 성공 시 조용히 닫던 걸 "확인 누르면 로그아웃" 흐름으로 같이 변경. 그동안 테스트가
+전혀 없었던 `UserService`(`getMe`/`updateMe`/`changePassword`)에 처음 테스트를 붙임
+(`USER-04`~`USER-06`은 S3 연동이라 범위 밖). 엔드포인트 개수 변화 없음 — **구현 86 / 미구현 0,
+총 86개, 테스트 작성됨 75 / 86**(12장 참고).
+
+2026-11-04: **서비스 삭제/비활성화가 연결된 횟수형 회원권을 "조용히 고장"내던 갭을 메움.**
+서비스가 소프트 삭제(`is_deleted=true`)라 FK는 안 끊기지만, 비활성화되는 순간 예약 생성
+드롭다운에서 빠지면서 그 서비스에 묶인 COUNT 회원권을 가진 고객이 잔여 횟수를 영영 못 쓰게
+되는 문제를 사용자가 직접 질문해서 발견(`docs/sequence.md` 참고용 토론 없이 대화로 설계).
+(1) `PATCH /services/{id}`가 `is_active: true→false`로 전환될 때 연결된 활성 COUNT 회원권
+상품을 연쇄적으로 비활성화(신규 판매 차단, `MembershipPlan.deactivateDueToServiceChange`).
+(2) `MembershipPlanResponse`에 `service_inactive` 필드 추가, 프론트 상세 모달에 안내 배너.
+(3) `PATCH /membership-plans/{id}`가 서비스 비활성/삭제 상태에서 `is_active: true`로 되돌리는
+시도를 `409 MEMBERSHIP_PLAN_SERVICE_INACTIVE`로 거부. (4) **이미 이 회원권을 보유한 고객은
+계속 쓸 수 있어야 한다**는 요구사항에 맞춰, 프론트 예약 생성 화면(`BookingFormModal`)이
+"고객이 보유한 만료 전·잔여 횟수 있는 COUNT 회원권에 연결된 서비스"는 비활성이어도 서비스
+드롭다운에 예외로 끼워 넣도록 수정(백엔드는 애초에 예약 생성 시 서비스 `is_active`를 전혀
+검증하지 않아 변경 불필요 — `GET /services`도 `is_deleted`만 거르고 `is_active`는 안 걸러서
+프론트가 이미 전체 목록을 들고 있었음, 숨기던 건 프론트 필터뿐이었음). 엔드포인트 신규/삭제
+없음, 기존 `SVC-03`/`MBR-02`/`MBR-03`에 시나리오만 보강 — **구현 86 / 미구현 0, 총 86개,
+테스트 작성됨 75 / 86**(12장 참고, 카운트는 엔드포인트 단위라 변화 없음).

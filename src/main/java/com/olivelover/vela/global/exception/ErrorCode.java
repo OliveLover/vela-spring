@@ -57,6 +57,7 @@ public enum ErrorCode {
     STAFF_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 직원만 삭제할 수 있습니다."),
     MEMBERSHIP_PLAN_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 회원권 상품만 삭제할 수 있습니다."),
     MEMBERSHIP_PLAN_INACTIVE(HttpStatus.CONFLICT, "판매 중단된 회원권 상품입니다."),
+    MEMBERSHIP_PLAN_SERVICE_INACTIVE(HttpStatus.CONFLICT, "연결된 서비스가 비활성화되어 있어서 활성화할 수 없습니다. 서비스를 먼저 활성화해주세요."),
     MEMBERSHIP_EXPIRED(HttpStatus.CONFLICT, "만료된 회원권입니다."),
     MEMBERSHIP_NO_REMAINING(HttpStatus.CONFLICT, "남은 금액/횟수가 없는 회원권입니다."),
     MEMBERSHIP_SERVICE_MISMATCH(HttpStatus.CONFLICT, "이 예약의 시술에 쓸 수 없는 회원권입니다."),

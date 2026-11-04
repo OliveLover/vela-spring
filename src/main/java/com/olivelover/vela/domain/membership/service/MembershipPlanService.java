@@ -68,6 +68,12 @@ public class MembershipPlanService {
         validateGrantedValues(plan.getType(), request.grantedAmount(), request.grantedCount());
         ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
+        // 연결된 서비스가 비활성화/삭제된 상태에서 다시 활성화하려는 시도는 막음 — 서비스가 없는데
+        // 팔리면 아무도 못 쓰는 회원권이 또 생겨버림(서비스를 먼저 살려야 함)
+        if (request.isActive() && service != null && (!service.isActive() || service.isDeleted())) {
+            throw new BusinessException(ErrorCode.MEMBERSHIP_PLAN_SERVICE_INACTIVE);
+        }
+
         plan.update(request.name(), service, request.price(), request.grantedAmount(), request.grantedCount(),
                 request.validDays(), request.isActive(), actor);
 

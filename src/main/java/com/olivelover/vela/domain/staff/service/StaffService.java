@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.staff.service;
 
+import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -19,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,6 +31,7 @@ public class StaffService {
 
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
 
     // 직원(ShopUser)은 더 이상 User를 거치지 않고 자기 email을 직접 가지므로, "이 매장에 이미
@@ -137,6 +140,10 @@ public class StaffService {
             throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
         }
         shopUser.changePassword(passwordEncoder.encode(request.newPassword()));
+        // 비밀번호를 바꾸는 이유 중 하나가 "내 계정에 누가 접근했을까봐"이므로, 지금 막 비밀번호를
+        // 입력해 인증한 이 세션을 포함해 모든 refresh token을 무효화 — 탈취된 세션이 있었다면
+        // 여기서 같이 끊김(본인은 재로그인 필요, 로그아웃 때와 동일한 패턴)
+        refreshTokenRepository.revokeAllByShopUserId(shopUserId, OffsetDateTime.now());
     }
 
     private ShopUser findShopUser(UUID shopUserId) {

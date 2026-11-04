@@ -1,5 +1,8 @@
 package com.olivelover.vela.domain.service.service;
 
+import com.olivelover.vela.domain.membership.entity.MembershipPlan;
+import com.olivelover.vela.domain.membership.entity.MembershipType;
+import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
 import com.olivelover.vela.domain.service.dto.CreateServiceRequest;
 import com.olivelover.vela.domain.service.dto.ServiceResponse;
 import com.olivelover.vela.domain.service.dto.UpdateServiceRequest;
@@ -43,6 +46,8 @@ class ServiceServiceTest {
     private ShopRepository shopRepository;
     @Mock
     private ShopUserRepository shopUserRepository;
+    @Mock
+    private MembershipPlanRepository membershipPlanRepository;
 
     private ServiceService serviceService;
 
@@ -53,7 +58,7 @@ class ServiceServiceTest {
 
     @BeforeEach
     void setUp() {
-        serviceService = new ServiceService(serviceRepository, shopRepository, shopUserRepository);
+        serviceService = new ServiceService(serviceRepository, shopRepository, shopUserRepository, membershipPlanRepository);
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();
@@ -74,6 +79,16 @@ class ServiceServiceTest {
         ReflectionTestUtils.setField(service, "isActive", isActive);
         ReflectionTestUtils.setField(service, "isDeleted", isDeleted);
         return service;
+    }
+
+    private MembershipPlan countPlanOf(UUID id, Shop owningShop, Service service, boolean isActive) {
+        MembershipPlan plan = MembershipPlan.builder()
+                .shop(owningShop).name("발관리 6회권").type(MembershipType.COUNT).service(service)
+                .price(270000).grantedCount(6)
+                .build();
+        ReflectionTestUtils.setField(plan, "id", id);
+        ReflectionTestUtils.setField(plan, "isActive", isActive);
+        return plan;
     }
 
     @Nested
@@ -202,6 +217,50 @@ class ServiceServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SERVICE_NOT_FOUND);
+        }
+
+        // SVC-03-S05
+        @Test
+        void 활성에서_비활성으로_바뀌면_연결된_활성_회원권_상품을_연쇄적으로_비활성화한다() {
+            UUID serviceId = UUID.randomUUID();
+            Service existing = serviceOf(serviceId, shop, true, false);
+            MembershipPlan linkedPlan = countPlanOf(UUID.randomUUID(), shop, existing, true);
+            UpdateServiceRequest request = new UpdateServiceRequest("커트", 20000, 30, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+            when(membershipPlanRepository.findByServiceIdAndIsActiveTrue(serviceId)).thenReturn(List.of(linkedPlan));
+
+            serviceService.updateService(shopId, serviceId, request, actorUserId);
+
+            assertThat(linkedPlan.isActive()).isFalse();
+        }
+
+        // SVC-03-S06
+        @Test
+        void 비활성_상태를_그대로_유지하면_회원권_상품_조회조차_하지_않는다() {
+            UUID serviceId = UUID.randomUUID();
+            Service existing = serviceOf(serviceId, shop, false, false);
+            UpdateServiceRequest request = new UpdateServiceRequest("커트", 20000, 30, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            serviceService.updateService(shopId, serviceId, request, actorUserId);
+
+            verify(membershipPlanRepository, never()).findByServiceIdAndIsActiveTrue(any());
+        }
+
+        // SVC-03-S07
+        @Test
+        void 비활성에서_활성으로_바뀌는_경우에도_회원권_상품은_건드리지_않는다() {
+            UUID serviceId = UUID.randomUUID();
+            Service existing = serviceOf(serviceId, shop, false, false);
+            UpdateServiceRequest request = new UpdateServiceRequest("커트", 20000, 30, true);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+
+            serviceService.updateService(shopId, serviceId, request, actorUserId);
+
+            verify(membershipPlanRepository, never()).findByServiceIdAndIsActiveTrue(any());
         }
     }
 

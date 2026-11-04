@@ -335,6 +335,12 @@ sequenceDiagram
 
 ### `PATCH /users/me/password` `USER-03` ✅
 
+> **변경(2026-11-02)**: 비밀번호 변경 성공 시 이 계정(ShopUser 미러 사본 기준)의 모든 refresh
+> token을 무효화하도록 추가 — `logout()`/`reissue()` 재사용 탐지 때와 같은
+> `revokeAllByShopUserId` 재사용. 탈취된 세션이 있었다면 비밀번호를 바꾸는 순간 같이 끊김(본인도
+> 재로그인 필요 — 프론트가 이 호출 성공 후 `signOut()`으로 이어서 처리, `docs/test-scenarios.md`
+> `USER-03-S01` 참고).
+
 ```mermaid
 sequenceDiagram
     participant C as Client
@@ -342,6 +348,8 @@ sequenceDiagram
     participant S as UserService
     participant Repo as UserRepository
     participant Enc as PasswordEncoder
+    participant SU as ShopUserRepository
+    participant RT as RefreshTokenRepository
 
     C->>Ctrl: PATCH /users/me/password {currentPassword, newPassword}
     Ctrl->>S: changePassword(userId, request)
@@ -355,6 +363,9 @@ sequenceDiagram
         Enc-->>S: true
         S->>Enc: encode(newPassword)
         S->>S: user.changePassword(encoded)
+        S->>SU: findByUserId(userId)
+        SU-->>S: OWNER 본인 ShopUser 미러 사본(없으면 스킵)
+        S->>RT: revokeAllByShopUserId(shopUserId, now)
         S-->>Ctrl: void
         Ctrl-->>C: 200
     end
@@ -574,6 +585,7 @@ sequenceDiagram
     participant S as ServiceService
     participant Repo as ServiceRepository
     participant ShopUserRepo as ShopUserRepository
+    participant MembershipPlanRepo as MembershipPlanRepository
 
     C->>Ctrl: PATCH /services/{id} {name, price, durationMinutes, isActive}
     Ctrl->>S: updateService(shopId, serviceId, request, actorShopUserId)
@@ -585,6 +597,11 @@ sequenceDiagram
         S->>ShopUserRepo: findById(actorShopUserId)
         ShopUserRepo-->>S: actor 또는 null
         S->>S: service.update(name, price, duration, isActive, actor)
+        alt 활성 -> 비활성으로 전환됨 (변경 2026-11-04)
+            S->>MembershipPlanRepo: findByServiceIdAndIsActiveTrue(serviceId)
+            MembershipPlanRepo-->>S: 연결된 활성 COUNT 회원권 상품들
+            S->>S: 각 plan.deactivateDueToServiceChange(actor)
+        end
         S-->>Ctrl: ServiceResponse
         Ctrl-->>C: 200
     end
@@ -1160,6 +1177,7 @@ sequenceDiagram
     participant S as StaffService
     participant Repo as ShopUserRepository
     participant Enc as PasswordEncoder
+    participant RT as RefreshTokenRepository
 
     alt GET /staff/me
         C->>Ctrl: GET /staff/me
@@ -1185,6 +1203,7 @@ sequenceDiagram
         else
             S->>Enc: encode(newPassword)
             S->>S: shopUser.changePassword(encoded)
+            S->>RT: revokeAllByShopUserId(shopUserId, now)
             S-->>Ctrl: void
         end
     end
@@ -1194,7 +1213,9 @@ sequenceDiagram
 **주목할 점**: 신규(2026-10-25) — 직원(MANAGER/STAFF)은 더 이상 `User`가 없어서 `/users/me`를
 못 씀(그쪽은 이제 OWNER 전용으로 좁혀짐, `USER-01`~`USER-06` 참고). `principal.shopUserId`가
 곧 수정 대상 행이라 `shopId` 교차 확인 자체가 필요 없음 — 토큰 주체가 자기 자신이므로 "다른
-매장 소속이면 거부" 같은 가드가 원천적으로 불필요.
+매장 소속이면 거부" 같은 가드가 원천적으로 불필요. **변경(2026-11-02)**: 비밀번호 변경 성공 시
+`revokeAllByShopUserId`로 이 계정의 모든 refresh token을 무효화 — `USER-03`과 같은 이유·같은
+메서드 재사용(`docs/test-scenarios.md` `STAFF-09-S01` 참고).
 
 ---
 
@@ -2200,11 +2221,15 @@ sequenceDiagram
             S-->>C: MEMBERSHIP_PLAN_NOT_FOUND (404)
         else
             Note over S: 생성 때와 같은 타입별 검증(resolveService + validateGrantedValues) 재적용
-            S->>ShopUserRepo: findById(actorShopUserId)
-            ShopUserRepo-->>S: actor 또는 null
-            S->>S: plan.update(name, service, price, grantedAmount, grantedCount, validDays, isActive, actor)
-            S-->>Ctrl: MembershipPlanResponse
-            Ctrl-->>C: 200
+            alt isActive=true AND 연결된 서비스가 비활성/삭제 (변경 2026-11-04)
+                S-->>C: MEMBERSHIP_PLAN_SERVICE_INACTIVE (409)
+            else
+                S->>ShopUserRepo: findById(actorShopUserId)
+                ShopUserRepo-->>S: actor 또는 null
+                S->>S: plan.update(name, service, price, grantedAmount, grantedCount, validDays, isActive, actor)
+                S-->>Ctrl: MembershipPlanResponse
+                Ctrl-->>C: 200
+            end
         end
     else DELETE (소프트 삭제)
         C->>Ctrl: DELETE

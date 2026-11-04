@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.service.service;
 
+import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
 import com.olivelover.vela.domain.service.dto.CreateServiceRequest;
 import com.olivelover.vela.domain.service.dto.ServiceResponse;
 import com.olivelover.vela.domain.service.dto.UpdateServiceRequest;
@@ -26,6 +27,7 @@ public class ServiceService {
     private final ServiceRepository serviceRepository;
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
+    private final MembershipPlanRepository membershipPlanRepository;
 
     public ServiceResponse createService(UUID shopId, CreateServiceRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
@@ -55,7 +57,15 @@ public class ServiceService {
         Service service = findOwnedService(shopId, serviceId);
         ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
+        boolean wasActive = service.isActive();
         service.update(request.name(), request.price(), request.durationMinutes(), request.isActive(), actor);
+
+        // 활성 -> 비활성으로 바뀔 때만: 이 서비스를 쓰는 횟수형 회원권 상품을 연쇄적으로 비활성화해서
+        // 더는 안 팔리게 함(이미 산 고객의 잔여 횟수는 영향 없음)
+        if (wasActive && !service.isActive()) {
+            membershipPlanRepository.findByServiceIdAndIsActiveTrue(service.getId())
+                    .forEach(plan -> plan.deactivateDueToServiceChange(actor));
+        }
 
         return ServiceResponse.from(service);
     }

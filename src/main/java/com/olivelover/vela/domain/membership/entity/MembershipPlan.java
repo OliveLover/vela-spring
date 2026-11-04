@@ -101,4 +101,12 @@ public class MembershipPlan extends BaseTimeEntity {
         this.isDeleted = true;
         this.isActive = false;
     }
+
+    // 연결된 서비스가 비활성화/삭제될 때 연쇄적으로 비활성화(ServiceService에서 호출) — 서비스가
+    // 사라지면 이 횟수형 회원권은 더 못 팔아야 하므로. 이미 산 고객의 잔여 횟수는 영향 없음(그
+    // 고객의 CustomerMembership은 별도 service FK 스냅샷을 가지고 있어 계속 유효)
+    public void deactivateDueToServiceChange(ShopUser updatedBy) {
+        this.isActive = false;
+        this.updatedBy = updatedBy;
+    }
 }
