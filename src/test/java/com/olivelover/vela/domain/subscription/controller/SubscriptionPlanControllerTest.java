@@ -66,7 +66,7 @@ class SubscriptionPlanControllerTest {
 
     private SubscriptionPlanResponse sampleResponse() {
         return new SubscriptionPlanResponse(
-                UUID.randomUUID(), "포인트구독", 30000, 1, List.of(), true, OffsetDateTime.now(), "사장", "사장"
+                UUID.randomUUID(), "포인트구독", 30000, 1, List.of(), true, false, OffsetDateTime.now(), "사장", "사장"
         );
     }
 

@@ -77,4 +77,13 @@ public class SubscriptionPlan extends BaseTimeEntity {
         this.isDeleted = true;
         this.isActive = false;
     }
+
+    // 구성 항목 중 하나라도 묶인 서비스가 비활성화/삭제될 때 연쇄적으로 비활성화(ServiceService에서
+    // 호출) — 항목 하나만 깨져도 상품 전체를 더 못 팔게 막음(회원권과 같은 원칙, 디자인 논의
+    // 결과 "부분 비활성"보다 단순한 전체 비활성을 택함). 이미 산 고객의 구독은 영향 없음(그
+    // 고객의 CustomerSubscription/Item은 구매 시점 스냅샷이라 계속 유효)
+    public void deactivateDueToServiceChange(ShopUser updatedBy) {
+        this.isActive = false;
+        this.updatedBy = updatedBy;
+    }
 }

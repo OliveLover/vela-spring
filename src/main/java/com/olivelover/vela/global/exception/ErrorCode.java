@@ -66,6 +66,7 @@ public enum ErrorCode {
     MEMBERSHIP_REFUND_EXCEEDS_PAID(HttpStatus.CONFLICT, "환불 금액이 실제로 받은 결제 금액보다 많습니다."),
     SUBSCRIPTION_PLAN_STILL_ACTIVE(HttpStatus.CONFLICT, "비활성화된 구독 상품만 삭제할 수 있습니다."),
     SUBSCRIPTION_PLAN_INACTIVE(HttpStatus.CONFLICT, "판매 중단된 구독 상품입니다."),
+    SUBSCRIPTION_PLAN_SERVICE_INACTIVE(HttpStatus.CONFLICT, "연결된 서비스가 비활성화되어 있어서 활성화할 수 없습니다. 서비스를 먼저 활성화해주세요."),
     SUBSCRIPTION_EXPIRED(HttpStatus.CONFLICT, "만료된 구독입니다."),
     SUBSCRIPTION_NO_REMAINING(HttpStatus.CONFLICT, "남은 금액/횟수가 없는 구독입니다."),
     SUBSCRIPTION_SERVICE_MISMATCH(HttpStatus.CONFLICT, "이 예약의 시술에 쓸 수 없는 구독입니다."),

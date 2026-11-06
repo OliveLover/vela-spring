@@ -73,12 +73,24 @@ public class SubscriptionPlanService {
     public SubscriptionPlanResponse updatePlan(UUID shopId, UUID planId, UpdateSubscriptionPlanRequest request, UUID actorShopUserId) {
         SubscriptionPlan plan = findOwnedPlan(shopId, planId);
         ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
-        plan.update(request.name(), request.price(), request.durationMonths(), request.isActive(), actor);
 
         subscriptionPlanItemRepository.deleteBySubscriptionPlanId(planId);
         List<SubscriptionPlanItem> items = createItems(shopId, plan, request.items());
 
+        // 구성 항목 중 하나라도 연결된 서비스가 비활성/삭제된 상태에서 다시 활성화하려는 시도는
+        // 막음 — 서비스가 없는 항목이 낀 채로 다시 팔리면 또 "조용히 못 쓰는" 상품이 생겨버림
+        if (request.isActive() && items.stream().anyMatch(SubscriptionPlanService::hasInactiveService)) {
+            throw new BusinessException(ErrorCode.SUBSCRIPTION_PLAN_SERVICE_INACTIVE);
+        }
+
+        plan.update(request.name(), request.price(), request.durationMonths(), request.isActive(), actor);
+
         return SubscriptionPlanResponse.from(plan, items);
+    }
+
+    private static boolean hasInactiveService(SubscriptionPlanItem item) {
+        Service service = item.getService();
+        return service != null && (!service.isActive() || service.isDeleted());
     }
 
     public void deletePlan(UUID shopId, UUID planId) {

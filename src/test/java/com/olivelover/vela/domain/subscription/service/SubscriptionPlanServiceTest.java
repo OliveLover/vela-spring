@@ -12,6 +12,7 @@ import com.olivelover.vela.domain.subscription.dto.UpdateSubscriptionPlanRequest
 import com.olivelover.vela.domain.subscription.entity.CycleUnit;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionPlan;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionPlanItem;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanItemRepository;
 import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanRepository;
 import com.olivelover.vela.domain.user.entity.Role;
@@ -94,6 +95,18 @@ class SubscriptionPlanServiceTest {
 
     private SubscriptionPlanItemRequest countItem(UUID serviceId, int countPerCycle) {
         return new SubscriptionPlanItemRequest(serviceId, null, SubscriptionItemType.COUNT, countPerCycle, null, CycleUnit.MONTH, null, null);
+    }
+
+    private SubscriptionPlanItem countPlanItem(SubscriptionPlan plan, Service service) {
+        return SubscriptionPlanItem.builder()
+                .subscriptionPlan(plan).service(service).type(SubscriptionItemType.COUNT).countPerCycle(2).cycleUnit(CycleUnit.MONTH)
+                .build();
+    }
+
+    private SubscriptionPlanItem amountPlanItem(SubscriptionPlan plan) {
+        return SubscriptionPlanItem.builder()
+                .subscriptionPlan(plan).name("포인트").type(SubscriptionItemType.AMOUNT).amountPerCycle(10000).cycleUnit(CycleUnit.MONTH)
+                .build();
     }
 
     @Nested
@@ -313,6 +326,37 @@ class SubscriptionPlanServiceTest {
             assertThat(result).hasSize(1);
             assertThat(result.get(0).planId()).isEqualTo(plan.getId());
         }
+
+        // SUB-02-S02
+        @Test
+        void 구성_항목_중_하나라도_서비스가_비활성화되어_있으면_serviceInactive가_true다() {
+            UUID serviceId = UUID.randomUUID();
+            Service inactiveService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(inactiveService, "isActive", false);
+            SubscriptionPlan plan = planOf(UUID.randomUUID(), shop, true, false);
+            SubscriptionPlanItem countItem = countPlanItem(plan, inactiveService);
+            SubscriptionPlanItem amountItem = amountPlanItem(plan);
+            when(subscriptionPlanRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(plan));
+            when(subscriptionPlanItemRepository.findBySubscriptionPlanIdIn(List.of(plan.getId())))
+                    .thenReturn(List.of(countItem, amountItem));
+
+            List<SubscriptionPlanResponse> result = subscriptionPlanService.listPlans(shopId);
+
+            assertThat(result.get(0).serviceInactive()).isTrue();
+        }
+
+        // SUB-02-S03
+        @Test
+        void 금액형_항목만_있으면_serviceInactive가_항상_false다() {
+            SubscriptionPlan plan = planOf(UUID.randomUUID(), shop, true, false);
+            SubscriptionPlanItem amountItem = amountPlanItem(plan);
+            when(subscriptionPlanRepository.findByShopIdAndIsDeletedFalse(shopId)).thenReturn(List.of(plan));
+            when(subscriptionPlanItemRepository.findBySubscriptionPlanIdIn(List.of(plan.getId()))).thenReturn(List.of(amountItem));
+
+            List<SubscriptionPlanResponse> result = subscriptionPlanService.listPlans(shopId);
+
+            assertThat(result.get(0).serviceInactive()).isFalse();
+        }
     }
 
     @Nested
@@ -382,6 +426,70 @@ class SubscriptionPlanServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
+        }
+
+        // SUB-03-S05
+        @Test
+        void 구성_항목에_비활성_서비스가_있는_상태에서_활성화하려면_SUBSCRIPTION_PLAN_SERVICE_INACTIVE() {
+            UUID planId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Service inactiveService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(inactiveService, "isActive", false);
+            SubscriptionPlan plan = planOf(planId, shop, false, false);
+            UpdateSubscriptionPlanRequest request = new UpdateSubscriptionPlanRequest(
+                    "새이름", 50000, 2, List.of(countItem(serviceId, 2)), true);
+            when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(inactiveService));
+            when(subscriptionPlanItemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            assertThatThrownBy(() -> subscriptionPlanService.updatePlan(shopId, planId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_SERVICE_INACTIVE);
+
+            assertThat(plan.isActive()).isFalse();
+        }
+
+        // SUB-03-S06
+        @Test
+        void 구성_항목에_삭제된_서비스가_있는_상태에서_활성화하려면_SUBSCRIPTION_PLAN_SERVICE_INACTIVE() {
+            UUID planId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Service deletedService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(deletedService, "isActive", false);
+            ReflectionTestUtils.setField(deletedService, "isDeleted", true);
+            SubscriptionPlan plan = planOf(planId, shop, false, false);
+            UpdateSubscriptionPlanRequest request = new UpdateSubscriptionPlanRequest(
+                    "새이름", 50000, 2, List.of(countItem(serviceId, 2)), true);
+            when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(deletedService));
+            when(subscriptionPlanItemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            assertThatThrownBy(() -> subscriptionPlanService.updatePlan(shopId, planId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_SERVICE_INACTIVE);
+        }
+
+        // SUB-03-S07
+        @Test
+        void 구성_항목에_비활성_서비스가_있어도_비활성_상태를_유지하는_수정은_허용된다() {
+            UUID planId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Service inactiveService = serviceOf(serviceId, shop);
+            ReflectionTestUtils.setField(inactiveService, "isActive", false);
+            SubscriptionPlan plan = planOf(planId, shop, false, false);
+            UpdateSubscriptionPlanRequest request = new UpdateSubscriptionPlanRequest(
+                    "새이름", 50000, 2, List.of(countItem(serviceId, 2)), false);
+            when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(inactiveService));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+            when(subscriptionPlanItemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            SubscriptionPlanResponse response = subscriptionPlanService.updatePlan(shopId, planId, request, actorUserId);
+
+            assertThat(response.name()).isEqualTo("새이름");
+            assertThat(response.isActive()).isFalse();
         }
     }
 

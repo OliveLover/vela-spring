@@ -196,8 +196,10 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `SVC-03-S03` 다른 매장 소속 서비스면 SERVICE_NOT_FOUND로 가린다
 - [x] `SVC-03-S04` 이미 삭제된 서비스면 SERVICE_NOT_FOUND
 - [x] `SVC-03-S05` 활성에서 비활성으로 바뀌면 연결된 활성 회원권 상품을 연쇄적으로 비활성화한다
-- [x] `SVC-03-S06` 비활성 상태를 그대로 유지하면 회원권 상품 조회조차 하지 않는다
-- [x] `SVC-03-S07` 비활성에서 활성으로 바뀌는 경우에도 회원권 상품은 건드리지 않는다
+- [x] `SVC-03-S06` 비활성 상태를 그대로 유지하면 회원권/구독 상품 조회조차 하지 않는다
+- [x] `SVC-03-S07` 비활성에서 활성으로 바뀌는 경우에도 회원권/구독 상품은 건드리지 않는다
+- [x] `SVC-03-S08` 활성에서 비활성으로 바뀌면 구성 항목으로 포함한 활성 구독 상품도 연쇄적으로 비활성화한다
+- [x] `SVC-03-S09` 같은 구독 상품에 걸린 항목이 여러 개여도 그 상품은 한 번만 비활성화된다
 
 **컨트롤러**: `ServiceControllerTest`
 - [x] `SVC-03-C01` 수정은 STAFF를 거부한다
@@ -928,6 +930,8 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 **서비스**: `SubscriptionPlanServiceTest.ListPlans`
 - [x] `SUB-02-S01` 삭제되지 않은 매장 상품을 항목과 함께 반환한다
+- [x] `SUB-02-S02` 구성 항목 중 하나라도 서비스가 비활성화되어 있으면 serviceInactive가 true다
+- [x] `SUB-02-S03` 금액형 항목만 있으면 serviceInactive가 항상 false다
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
 - [x] `SUB-02-C01` 목록조회는 모든 role이 허용된다
@@ -939,6 +943,9 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `SUB-03-S02` 상품이 없으면 SUBSCRIPTION_PLAN_NOT_FOUND
 - [x] `SUB-03-S03` 다른 매장 소속이면 SUBSCRIPTION_PLAN_NOT_FOUND로 가린다
 - [x] `SUB-03-S04` 이미 삭제된 상품이면 SUBSCRIPTION_PLAN_NOT_FOUND
+- [x] `SUB-03-S05` 구성 항목에 비활성 서비스가 있는 상태에서 활성화하려면 SUBSCRIPTION_PLAN_SERVICE_INACTIVE
+- [x] `SUB-03-S06` 구성 항목에 삭제된 서비스가 있는 상태에서 활성화하려면 SUBSCRIPTION_PLAN_SERVICE_INACTIVE
+- [x] `SUB-03-S07` 구성 항목에 비활성 서비스가 있어도 비활성 상태를 유지하는 수정은 허용된다
 
 **컨트롤러**: `SubscriptionPlanControllerTest`
 - [x] `SUB-03-C01` 수정은 STAFF를 거부한다

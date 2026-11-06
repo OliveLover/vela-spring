@@ -13,4 +13,7 @@ public interface SubscriptionPlanItemRepository extends JpaRepository<Subscripti
     List<SubscriptionPlanItem> findBySubscriptionPlanIdIn(List<UUID> subscriptionPlanIds);
 
     void deleteBySubscriptionPlanId(UUID subscriptionPlanId);
+
+    // 서비스가 비활성화될 때, 그 서비스를 구성 항목으로 쓰는 활성 구독 상품을 찾기 위한 조회
+    List<SubscriptionPlanItem> findByServiceIdAndSubscriptionPlan_IsActiveTrue(UUID serviceId);
 }

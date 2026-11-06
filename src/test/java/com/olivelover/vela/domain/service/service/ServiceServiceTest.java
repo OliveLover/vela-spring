@@ -11,6 +11,11 @@ import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
+import com.olivelover.vela.domain.subscription.entity.CycleUnit;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionPlan;
+import com.olivelover.vela.domain.subscription.entity.SubscriptionPlanItem;
+import com.olivelover.vela.domain.subscription.repository.SubscriptionPlanItemRepository;
 import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.global.exception.BusinessException;
@@ -48,6 +53,8 @@ class ServiceServiceTest {
     private ShopUserRepository shopUserRepository;
     @Mock
     private MembershipPlanRepository membershipPlanRepository;
+    @Mock
+    private SubscriptionPlanItemRepository subscriptionPlanItemRepository;
 
     private ServiceService serviceService;
 
@@ -58,7 +65,9 @@ class ServiceServiceTest {
 
     @BeforeEach
     void setUp() {
-        serviceService = new ServiceService(serviceRepository, shopRepository, shopUserRepository, membershipPlanRepository);
+        serviceService = new ServiceService(
+                serviceRepository, shopRepository, shopUserRepository, membershipPlanRepository, subscriptionPlanItemRepository
+        );
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();
@@ -89,6 +98,19 @@ class ServiceServiceTest {
         ReflectionTestUtils.setField(plan, "id", id);
         ReflectionTestUtils.setField(plan, "isActive", isActive);
         return plan;
+    }
+
+    private SubscriptionPlan subscriptionPlanOf(UUID id, Shop owningShop, boolean isActive) {
+        SubscriptionPlan plan = SubscriptionPlan.builder().shop(owningShop).name("구독권").price(30000).durationMonths(1).build();
+        ReflectionTestUtils.setField(plan, "id", id);
+        ReflectionTestUtils.setField(plan, "isActive", isActive);
+        return plan;
+    }
+
+    private SubscriptionPlanItem subscriptionCountItemOf(SubscriptionPlan plan, Service service) {
+        return SubscriptionPlanItem.builder()
+                .subscriptionPlan(plan).service(service).type(SubscriptionItemType.COUNT).countPerCycle(2).cycleUnit(CycleUnit.MONTH)
+                .build();
     }
 
     @Nested
@@ -247,6 +269,7 @@ class ServiceServiceTest {
             serviceService.updateService(shopId, serviceId, request, actorUserId);
 
             verify(membershipPlanRepository, never()).findByServiceIdAndIsActiveTrue(any());
+            verify(subscriptionPlanItemRepository, never()).findByServiceIdAndSubscriptionPlan_IsActiveTrue(any());
         }
 
         // SVC-03-S07
@@ -261,6 +284,46 @@ class ServiceServiceTest {
             serviceService.updateService(shopId, serviceId, request, actorUserId);
 
             verify(membershipPlanRepository, never()).findByServiceIdAndIsActiveTrue(any());
+            verify(subscriptionPlanItemRepository, never()).findByServiceIdAndSubscriptionPlan_IsActiveTrue(any());
+        }
+
+        // SVC-03-S08
+        @Test
+        void 활성에서_비활성으로_바뀌면_구성_항목으로_포함한_활성_구독_상품도_연쇄적으로_비활성화한다() {
+            UUID serviceId = UUID.randomUUID();
+            Service existing = serviceOf(serviceId, shop, true, false);
+            SubscriptionPlan linkedPlan = subscriptionPlanOf(UUID.randomUUID(), shop, true);
+            SubscriptionPlanItem linkedItem = subscriptionCountItemOf(linkedPlan, existing);
+            UpdateServiceRequest request = new UpdateServiceRequest("커트", 20000, 30, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+            when(membershipPlanRepository.findByServiceIdAndIsActiveTrue(serviceId)).thenReturn(List.of());
+            when(subscriptionPlanItemRepository.findByServiceIdAndSubscriptionPlan_IsActiveTrue(serviceId))
+                    .thenReturn(List.of(linkedItem));
+
+            serviceService.updateService(shopId, serviceId, request, actorUserId);
+
+            assertThat(linkedPlan.isActive()).isFalse();
+        }
+
+        // SVC-03-S09
+        @Test
+        void 같은_구독_상품에_걸린_항목이_여러_개여도_그_상품은_한_번만_비활성화된다() {
+            UUID serviceId = UUID.randomUUID();
+            Service existing = serviceOf(serviceId, shop, true, false);
+            SubscriptionPlan linkedPlan = subscriptionPlanOf(UUID.randomUUID(), shop, true);
+            SubscriptionPlanItem item1 = subscriptionCountItemOf(linkedPlan, existing);
+            SubscriptionPlanItem item2 = subscriptionCountItemOf(linkedPlan, existing);
+            UpdateServiceRequest request = new UpdateServiceRequest("커트", 20000, 30, false);
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existing));
+            when(shopUserRepository.findById(actorUserId)).thenReturn(Optional.empty());
+            when(membershipPlanRepository.findByServiceIdAndIsActiveTrue(serviceId)).thenReturn(List.of());
+            when(subscriptionPlanItemRepository.findByServiceIdAndSubscriptionPlan_IsActiveTrue(serviceId))
+                    .thenReturn(List.of(item1, item2));
+
+            serviceService.updateService(shopId, serviceId, request, actorUserId);
+
+            assertThat(linkedPlan.isActive()).isFalse();
         }
     }
 

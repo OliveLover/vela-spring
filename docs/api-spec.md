@@ -504,6 +504,12 @@ Response `200`(`GET /users/me`와 동일 모양). `key`가 `profile-image/defaul
 > 비활성화합니다 — 서비스가 사라졌는데 그 회원권이 계속 팔리는 걸 막기 위함. 이미 이 회원권을
 > 구매한 고객의 잔여 횟수는 영향 없음(`CustomerMembership`이 구매 시점 서비스를 별도 FK로
 > 들고 있어 그대로 유효). 그 외의 전환(비활성 유지, 비활성→활성)은 회원권 상품을 건드리지 않음.
+>
+> **추가(2026-11-06)**: 같은 전환에서, 이 서비스를 **구성 항목으로 포함한 활성 구독 상품**도
+> 연쇄적으로 비활성화합니다 — 구독은 상품 1개에 항목이 여러 개라, 그중 이 서비스를 쓰는 항목이
+> 하나라도 있으면 그 상품 전체가 비활성화돼요(부분 비활성 아님, §10 `PATCH
+> /subscription-plans/{planId}` 참고). 같은 상품에 이 서비스를 쓰는 항목이 여러 개여도 상품은
+> 한 번만 비활성화됨(중복 제거).
 
 ### `DELETE /services/{serviceId}` — `OWNER`, `MANAGER`
 
@@ -1904,22 +1910,42 @@ Response `201`
 {
   "item_id": "uuid", "service_id": null, "service_name": "포인트",
   "type": "AMOUNT", "count_per_cycle": null, "amount_per_cycle": 30000,
-  "cycle_unit": "MONTH", "allow_rollover": true, "rollover_cap_amount": 20000
+  "cycle_unit": "MONTH", "allow_rollover": true, "rollover_cap_amount": 20000,
+  "service_inactive": false
 }
 ```
 `service_id`는 COUNT만 값이 있고 AMOUNT는 항상 `null`. `service_name`은 COUNT면 실제 서비스명,
 AMOUNT면 직접 지은 `name`이 그대로 들어감(둘 다 항상 값이 있음 — 프론트는 이 필드 하나만 보면 됨).
+
+> **추가(2026-11-06)**: 항목의 `service_inactive`는 COUNT 타입이고 연결된 서비스가
+> 비활성화됐거나 삭제됐으면 `true`(AMOUNT는 항상 `false`). 상품 응답에도 같은 이름의
+> `service_inactive`가 있는데, 이건 **항목 중 하나라도** `service_inactive`가 true면 true —
+> 프론트가 "서비스가 종료되어 못 씁니다" 안내를 어디에 보여줄지(상품 배너 vs 항목별 표시)
+> 둘 다 판단할 수 있게 함.
 
 ### `PATCH /subscription-plans/{planId}` — `OWNER`, `MANAGER`
 
 `items`는 **통째로 교체**(기존 줄 전부 삭제 후 요청으로 재생성) — 이미 팔린 구독
 (`customer_subscription_items`)은 스냅샷이라 영향 없음. 나머지(이름/가격/기간/활성상태)도 전체 수정.
 
+> **추가(2026-11-06)**: 구성 항목 중 하나라도(COUNT 타입) 연결된 서비스가 비활성/삭제된
+> 상태에서 `is_active`를 `true`로 바꾸려고 하면 `409 SUBSCRIPTION_PLAN_SERVICE_INACTIVE`로
+> 거부됩니다 — 회원권과 같은 원칙. 서비스를 먼저 살리거나, 그 항목을 요청에서 빼거나 다른
+> 서비스로 바꾸면 활성화할 수 있음. 비활성 상태를 유지하는 수정(이름만 바꾸는 등)은 그대로 허용.
+>
+> 서비스 쪽을 비활성화하면(`PATCH /services/{id}`) 이 구성 항목으로 포함한 구독 상품이
+> **연쇄적으로** 자동 비활성화될 수 있습니다 — 회원권은 "상품 1개 = 서비스 1개"라 서비스가
+> 죽으면 상품도 바로 죽지만, 구독은 상품 1개에 항목이 여러 개라 그중 **하나만** 죽어도 상품
+> 전체가 비활성화됩니다(부분 비활성 대신 단순한 전체 비활성을 택함 — §3 `PATCH
+> /services/{serviceId}` 참고). 이미 산 고객의 구독은 영향 없음(`customer_subscriptions`/
+> `customer_subscription_items`가 구매 시점 스냅샷).
+
 ### `DELETE /subscription-plans/{planId}` — `OWNER`, `MANAGER`
 
 회원권 상품과 같은 패턴 — **활성 상태면 삭제 불가**. 위반 시 `409 SUBSCRIPTION_PLAN_STILL_ACTIVE`.
 
-에러: `SUBSCRIPTION_PLAN_NOT_FOUND`, `SERVICE_NOT_FOUND`, `INVALID_INPUT`
+에러: `SUBSCRIPTION_PLAN_NOT_FOUND`, `SERVICE_NOT_FOUND`, `INVALID_INPUT`,
+`SUBSCRIPTION_PLAN_SERVICE_INACTIVE`(서비스가 비활성/삭제된 채로 활성화 시도)
 
 ### `POST /customers/{customerId}/subscriptions` — `OWNER`, `MANAGER`, `STAFF`
 
@@ -2698,3 +2724,19 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 프론트가 이미 전체 목록을 들고 있었음, 숨기던 건 프론트 필터뿐이었음). 엔드포인트 신규/삭제
 없음, 기존 `SVC-03`/`MBR-02`/`MBR-03`에 시나리오만 보강 — **구현 86 / 미구현 0, 총 86개,
 테스트 작성됨 75 / 86**(12장 참고, 카운트는 엔드포인트 단위라 변화 없음).
+
+2026-11-06: **서비스 삭제/비활성화 갭을 구독(Subscription) 상품까지 확장.** 위 회원권 건을
+사용자가 직접 보더니 "구독 쪽도 똑같이 해주자"고 요청 — 다만 구독은 상품 1개에 구성 항목이
+여러 개라(서비스별로 각각 다를 수 있음) 회원권의 "상품 1개 = 서비스 1개" 전제가 안 맞음.
+논의 끝에 "항목 하나라도 깨지면 상품 전체를 비활성화"(부분 비활성 대신 단순한 전체 비활성)로
+확정. (1) `PATCH /services/{id}`가 활성→비활성 전환될 때, 그 서비스를 구성 항목으로 포함한
+활성 구독 상품도 연쇄적으로 비활성화(`SubscriptionPlan.deactivateDueToServiceChange`, 같은
+상품에 걸린 항목이 여러 개여도 상품은 한 번만 비활성화되게 중복 제거). (2)
+`SubscriptionPlanItemResponse`/`SubscriptionPlanResponse` 양쪽에 `service_inactive` 추가 —
+항목 단위(그 항목만) + 상품 단위(항목 중 하나라도 true면 true) 둘 다 내려줘서, 프론트가 상품
+배너와 항목별 "(종료됨)" 표시를 둘 다 할 수 있게 함. (3) `PATCH /subscription-plans/{id}`가
+구성 항목 중 비활성/삭제된 서비스가 있는 채로 `is_active: true`로 되돌리는 시도를 `409
+SUBSCRIPTION_PLAN_SERVICE_INACTIVE`로 거부. (4) 프론트 `BookingFormModal`의 "보유 중이면
+종료된 서비스도 예약 가능" 예외 로직을 회원권뿐 아니라 구독(`useCustomerSubscriptions`)까지
+보도록 확장. 엔드포인트 신규/삭제 없음, 기존 `SVC-03`/`SUB-02`/`SUB-03`에 시나리오만 보강 —
+**구현 86 / 미구현 0, 총 86개, 테스트 작성됨 75 / 86**(12장 참고).

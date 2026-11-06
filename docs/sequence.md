@@ -586,6 +586,7 @@ sequenceDiagram
     participant Repo as ServiceRepository
     participant ShopUserRepo as ShopUserRepository
     participant MembershipPlanRepo as MembershipPlanRepository
+    participant SubPlanItemRepo as SubscriptionPlanItemRepository
 
     C->>Ctrl: PATCH /services/{id} {name, price, durationMinutes, isActive}
     Ctrl->>S: updateService(shopId, serviceId, request, actorShopUserId)
@@ -597,10 +598,14 @@ sequenceDiagram
         S->>ShopUserRepo: findById(actorShopUserId)
         ShopUserRepo-->>S: actor 또는 null
         S->>S: service.update(name, price, duration, isActive, actor)
-        alt 활성 -> 비활성으로 전환됨 (변경 2026-11-04)
+        alt 활성 -> 비활성으로 전환됨 (변경 2026-11-04 / 2026-11-06)
             S->>MembershipPlanRepo: findByServiceIdAndIsActiveTrue(serviceId)
             MembershipPlanRepo-->>S: 연결된 활성 COUNT 회원권 상품들
             S->>S: 각 plan.deactivateDueToServiceChange(actor)
+            S->>SubPlanItemRepo: findByServiceIdAndSubscriptionPlan_IsActiveTrue(serviceId)
+            SubPlanItemRepo-->>S: 이 서비스를 구성 항목으로 포함한 활성 구독 상품의 항목들
+            Note over S: 항목의 subscriptionPlan을 id로 중복 제거(같은 상품에 항목이 여러 개 걸려도 한 번만)
+            S->>S: 각 distinct plan.deactivateDueToServiceChange(actor)
         end
         S-->>Ctrl: ServiceResponse
         Ctrl-->>C: 200
@@ -2450,14 +2455,18 @@ sequenceDiagram
         else
             S->>ShopUserRepo: findById(actorShopUserId)
             ShopUserRepo-->>S: actor 또는 null
-            S->>S: plan.update(name, price, durationMonths, isActive, actor)
             S->>ItemRepo: deleteBySubscriptionPlanId(planId)
             Note over S,ItemRepo: 기존 항목을 전부 지우고 요청에 온 항목으로 통째로 새로 만듦<br/>(항목별 diff/patch 없음 — 생성 때와 같은 검증을 그대로 재사용하기 위한 선택)
             loop 새 항목마다
                 S->>ItemRepo: save(SubscriptionPlanItem) (생성 때와 동일한 검증)
             end
-            S-->>Ctrl: SubscriptionPlanResponse
-            Ctrl-->>C: 200
+            alt isActive=true AND 새로 만든 항목 중 COUNT이고 서비스가 비활성/삭제된 게 있음 (변경 2026-11-06)
+                S-->>C: SUBSCRIPTION_PLAN_SERVICE_INACTIVE (409, 트랜잭션 전체 롤백)
+            else
+                S->>S: plan.update(name, price, durationMonths, isActive, actor)
+                S-->>Ctrl: SubscriptionPlanResponse
+                Ctrl-->>C: 200
+            end
         end
     else DELETE (소프트 삭제)
         C->>Ctrl: DELETE
