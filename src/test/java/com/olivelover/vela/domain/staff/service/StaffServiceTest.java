@@ -14,8 +14,10 @@ import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
+import com.olivelover.vela.global.config.S3Properties;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
+import com.olivelover.vela.global.s3.S3PhotoUrlService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.services.s3.S3Client;
 
 import java.util.List;
 import java.util.Optional;
@@ -49,6 +52,9 @@ class StaffServiceTest {
     @Mock private ShopUserRepository shopUserRepository;
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private S3Client s3Client;
+    @Mock private S3Properties s3Properties;
+    @Mock private S3PhotoUrlService s3PhotoUrlService;
 
     private StaffService staffService;
 
@@ -59,7 +65,10 @@ class StaffServiceTest {
 
     @BeforeEach
     void setUp() {
-        staffService = new StaffService(shopRepository, shopUserRepository, refreshTokenRepository, passwordEncoder);
+        staffService = new StaffService(
+                shopRepository, shopUserRepository, refreshTokenRepository, passwordEncoder,
+                s3Client, s3Properties, s3PhotoUrlService
+        );
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();

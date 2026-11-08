@@ -8,15 +8,19 @@ import com.olivelover.vela.domain.staff.dto.StaffResponse;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.staff.service.StaffService;
+import com.olivelover.vela.domain.user.dto.AvatarPresetResponse;
+import com.olivelover.vela.domain.user.dto.SelectAvatarPresetRequest;
 import com.olivelover.vela.global.common.ApiResponse;
 import com.olivelover.vela.global.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.UUID;
@@ -53,6 +57,34 @@ public class StaffController {
     ) {
         staffService.changeMyPassword(principal.getShopUserId(), request);
         return ResponseEntity.ok(ApiResponse.success());
+    }
+
+    // 프로필 사진은 본인만 바꿀 수 있음 — User의 /users/me/avatar-presets와 같은 공유 자산
+    // (S3 profile-image/default/...)을 보여줌
+    @GetMapping("/me/avatar-presets")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<AvatarPresetResponse>>> listAvatarPresets() {
+        return ResponseEntity.ok(ApiResponse.success(staffService.listAvatarPresets()));
+    }
+
+    @PatchMapping("/me/avatar")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<StaffMeResponse>> selectAvatarPreset(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @Valid @RequestBody SelectAvatarPresetRequest request
+    ) {
+        StaffMeResponse response = staffService.selectAvatarPreset(principal.getShopUserId(), request.key());
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<StaffMeResponse>> uploadAvatar(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestPart MultipartFile file
+    ) {
+        StaffMeResponse response = staffService.uploadAvatar(principal.getShopUserId(), file);
+        return ResponseEntity.ok(ApiResponse.success(response));
     }
 
     @GetMapping("/check-email")

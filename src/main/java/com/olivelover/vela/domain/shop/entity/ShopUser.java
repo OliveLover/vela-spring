@@ -75,6 +75,11 @@ public class ShopUser extends BaseTimeEntity {
     @JoinColumn(name = "updated_by_shop_user_id")
     private ShopUser updatedBy;
 
+    // 프로필 사진(V2) — User와 동일한 패턴: S3 객체 키만 저장, 조회할 때마다 presigned URL로 새로
+    // 발급함. 기본 제공 이미지(profile-image/default/...)를 고르거나 직접 올린 이미지일 수 있음
+    @Column(name = "profile_image_key")
+    private String profileImageKey;
+
     @PrePersist
     void prePersist() {
         this.joinedAt = OffsetDateTime.now();
@@ -124,6 +129,10 @@ public class ShopUser extends BaseTimeEntity {
 
     public void markUpdatedBy(ShopUser updatedBy) {
         this.updatedBy = updatedBy;
+    }
+
+    public void changeProfileImage(String profileImageKey) {
+        this.profileImageKey = profileImageKey;
     }
 
     // 예약/매출 이력이 shop_user_id를 참조하므로 하드 삭제 대신 is_deleted 플래그 처리

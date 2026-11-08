@@ -16,9 +16,10 @@ public record StaffResponse(
         boolean isActive,
         OffsetDateTime createdAt,
         String createdByName,
-        String updatedByName
+        String updatedByName,
+        String pictureUrl
 ) {
-    public static StaffResponse from(ShopUser shopUser) {
+    public static StaffResponse from(ShopUser shopUser, String pictureUrl) {
         return new StaffResponse(
                 shopUser.getId(),
                 shopUser.getUser() != null ? shopUser.getUser().getId() : null,
@@ -29,7 +30,8 @@ public record StaffResponse(
                 shopUser.isActive(),
                 shopUser.getCreatedAt(),
                 shopUser.getCreatedBy() != null ? shopUser.getCreatedBy().getName() : null,
-                shopUser.getUpdatedBy() != null ? shopUser.getUpdatedBy().getName() : null
+                shopUser.getUpdatedBy() != null ? shopUser.getUpdatedBy().getName() : null,
+                pictureUrl
         );
     }
 }

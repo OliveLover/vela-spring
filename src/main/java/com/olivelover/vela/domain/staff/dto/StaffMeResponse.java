@@ -10,15 +10,17 @@ public record StaffMeResponse(
         String email,
         String name,
         String phone,
-        Role role
+        Role role,
+        String pictureUrl
 ) {
-    public static StaffMeResponse from(ShopUser shopUser) {
+    public static StaffMeResponse from(ShopUser shopUser, String pictureUrl) {
         return new StaffMeResponse(
                 shopUser.getId(),
                 shopUser.getEmail(),
                 shopUser.getName(),
                 shopUser.getPhone(),
-                shopUser.getRole()
+                shopUser.getRole(),
+                pictureUrl
         );
     }
 }

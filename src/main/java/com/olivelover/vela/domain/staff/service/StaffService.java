@@ -12,16 +12,28 @@ import com.olivelover.vela.domain.staff.dto.StaffMeResponse;
 import com.olivelover.vela.domain.staff.dto.StaffResponse;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
+import com.olivelover.vela.domain.user.dto.AvatarPresetResponse;
 import com.olivelover.vela.domain.user.entity.Role;
+import com.olivelover.vela.global.config.S3Properties;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
+import com.olivelover.vela.global.s3.S3PhotoUrlService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
+import java.io.IOException;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -29,10 +41,16 @@ import java.util.UUID;
 @Transactional
 public class StaffService {
 
+    private static final String AVATAR_PRESET_PREFIX = "profile-image/default/";
+    private static final Set<String> ALLOWED_AVATAR_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
+    private final S3Client s3Client;
+    private final S3Properties s3Properties;
+    private final S3PhotoUrlService s3PhotoUrlService;
 
     // 직원(ShopUser)은 더 이상 User를 거치지 않고 자기 email을 직접 가지므로, "이 매장에 이미
     // 있는 이메일인가"만 보면 됨(2026-10-24, User/ShopUser 완전 분리 — 예전엔 User 테이블까지
@@ -66,7 +84,7 @@ public class StaffService {
                 .build();
         shopUserRepository.save(shopUser);
 
-        return StaffResponse.from(shopUser);
+        return toResponse(shopUser);
     }
 
     // 직원 관리 목록 — 사장님(OWNER) 본인은 직원 CRUD 대상이 아니라서 제외
@@ -74,7 +92,7 @@ public class StaffService {
     public List<StaffResponse> listStaff(UUID shopId) {
         return shopUserRepository.findByShopIdAndIsDeletedFalse(shopId).stream()
                 .filter(shopUser -> shopUser.getRole() != Role.OWNER)
-                .map(StaffResponse::from)
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -82,7 +100,7 @@ public class StaffService {
     @Transactional(readOnly = true)
     public List<StaffResponse> listBookableStaff(UUID shopId) {
         return shopUserRepository.findByShopIdAndIsDeletedFalse(shopId).stream()
-                .map(StaffResponse::from)
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -108,7 +126,89 @@ public class StaffService {
             shopUser.deactivate();
         }
 
-        return StaffResponse.from(shopUser);
+        return toResponse(shopUser);
+    }
+
+    // 미리 준비해둔 기본 제공 이미지 목록 — UserService.listAvatarPresets()와 동일 로직(S3 경로가
+    // 공유 자산이라 같은 프리픽스를 그대로 봄), 도메인이 달라 서비스 계층은 복제
+    @Transactional(readOnly = true)
+    public List<AvatarPresetResponse> listAvatarPresets() {
+        List<S3Object> objects = s3Client.listObjectsV2(builder -> builder
+                        .bucket(s3Properties.bucket())
+                        .prefix(AVATAR_PRESET_PREFIX))
+                .contents();
+
+        return objects.stream()
+                .filter(obj -> !obj.key().equals(AVATAR_PRESET_PREFIX))
+                .sorted(Comparator.comparing(S3Object::key))
+                .map(obj -> new AvatarPresetResponse(obj.key(), s3PhotoUrlService.presignGetUrl(obj.key())))
+                .toList();
+    }
+
+    // 프로필 사진은 본인(/staff/me)만 바꿀 수 있음 — 직원 관리 화면(OWNER/MANAGER)에선 조회만
+    // 가능하고 수정은 못 함(토큰 주체 자체가 수정 대상 행이라 shopId 교차 확인 불필요)
+    public StaffMeResponse selectAvatarPreset(UUID shopUserId, String key) {
+        if (!key.startsWith(AVATAR_PRESET_PREFIX)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "올바른 기본 이미지가 아니에요.");
+        }
+        ShopUser shopUser = findShopUser(shopUserId);
+        deleteOldCustomAvatar(shopUser);
+        shopUser.changeProfileImage(key);
+        return toMeResponse(shopUser);
+    }
+
+    public StaffMeResponse uploadAvatar(UUID shopUserId, MultipartFile file) {
+        String contentType = file.getContentType();
+        if (contentType == null || !ALLOWED_AVATAR_CONTENT_TYPES.contains(contentType)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "jpg, png, webp 형식의 이미지만 업로드할 수 있어요.");
+        }
+
+        ShopUser shopUser = findShopUser(shopUserId);
+        deleteOldCustomAvatar(shopUser);
+
+        String s3Key = "profile-image/%s/%s.%s".formatted(shopUserId, UUID.randomUUID(), extensionFor(contentType));
+        try {
+            s3Client.putObject(
+                    PutObjectRequest.builder().bucket(s3Properties.bucket()).key(s3Key).contentType(contentType).build(),
+                    RequestBody.fromInputStream(file.getInputStream(), file.getSize())
+            );
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "프로필 사진 업로드에 실패했어요.");
+        }
+
+        shopUser.changeProfileImage(s3Key);
+        return toMeResponse(shopUser);
+    }
+
+    // 직접 업로드한 이전 사진(profile-image/{shopUserId}/...)만 정리 — 기본 제공 이미지는 다른
+    // 사용자도 같이 참조하는 공유 자산이라 지우면 안 됨
+    private void deleteOldCustomAvatar(ShopUser shopUser) {
+        String oldKey = shopUser.getProfileImageKey();
+        if (oldKey != null && oldKey.startsWith("profile-image/" + shopUser.getId() + "/")) {
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(s3Properties.bucket()).key(oldKey).build());
+        }
+    }
+
+    private String extensionFor(String contentType) {
+        return switch (contentType) {
+            case "image/jpeg" -> "jpg";
+            case "image/png" -> "png";
+            default -> "webp";
+        };
+    }
+
+    private StaffResponse toResponse(ShopUser shopUser) {
+        return StaffResponse.from(shopUser, pictureUrlOf(shopUser));
+    }
+
+    private StaffMeResponse toMeResponse(ShopUser shopUser) {
+        return StaffMeResponse.from(shopUser, pictureUrlOf(shopUser));
+    }
+
+    private String pictureUrlOf(ShopUser shopUser) {
+        return shopUser.getProfileImageKey() != null
+                ? s3PhotoUrlService.presignGetUrl(shopUser.getProfileImageKey())
+                : null;
     }
 
     public void deleteStaff(UUID shopId, UUID shopUserId) {
@@ -124,14 +224,14 @@ public class StaffService {
     // 직원 자기 정보 수정(/staff/me) — 토큰 주체 자체가 수정 대상 행이라 shopId 교차 확인 불필요
     @Transactional(readOnly = true)
     public StaffMeResponse getMe(UUID shopUserId) {
-        return StaffMeResponse.from(findShopUser(shopUserId));
+        return toMeResponse(findShopUser(shopUserId));
     }
 
     public StaffMeResponse updateMe(UUID shopUserId, UpdateStaffMeRequest request) {
         ShopUser shopUser = findShopUser(shopUserId);
         shopUser.changeName(request.name());
         shopUser.updatePhone(request.phone());
-        return StaffMeResponse.from(shopUser);
+        return toMeResponse(shopUser);
     }
 
     public void changeMyPassword(UUID shopUserId, ChangeStaffPasswordRequest request) {
