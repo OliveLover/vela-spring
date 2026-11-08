@@ -1,11 +1,16 @@
 package com.olivelover.vela.domain.booking.service;
 
 import com.olivelover.vela.domain.booking.dto.BookingPhotoResponse;
+import com.olivelover.vela.domain.booking.dto.PhotoGalleryEntryResponse;
+import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingGroup;
+import com.olivelover.vela.domain.booking.entity.BookingItem;
 import com.olivelover.vela.domain.booking.entity.BookingPhoto;
 import com.olivelover.vela.domain.booking.entity.PhotoType;
 import com.olivelover.vela.domain.booking.repository.BookingGroupRepository;
+import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPhotoRepository;
+import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.config.S3Properties;
@@ -22,8 +27,13 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.io.IOException;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 // 시술 전/후 사진 업로드/삭제(2026-10-13, 2026-10-14 그룹 단위로 변경) — BookingService와 분리된
 // 별도 컴포넌트로 둠(ConsultationService를 BookingService와 분리했던 것과 같은 이유). 소유권 체크는
@@ -37,6 +47,8 @@ public class BookingPhotoService {
 
     private final BookingPhotoRepository bookingPhotoRepository;
     private final BookingGroupRepository bookingGroupRepository;
+    private final BookingRepository bookingRepository;
+    private final BookingItemRepository bookingItemRepository;
     private final ShopUserRepository shopUserRepository;
     private final S3Client s3Client;
     private final S3Properties s3Properties;
@@ -81,6 +93,86 @@ public class BookingPhotoService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PHOTO_NOT_FOUND));
         s3Client.deleteObject(DeleteObjectRequest.builder().bucket(s3Properties.bucket()).key(photo.getS3Key()).build());
         bookingPhotoRepository.delete(photo);
+    }
+
+    // 예약상세 팝업(BookingActionModal)의 "사진 추가" 버튼에서 씀 — 그 예약이 속한 방문(그룹)의
+    // 사진 전체를 전/후로 나눠서 반환(2026-11-08)
+    public List<BookingPhotoResponse> listPhotos(UUID shopId, UUID groupId) {
+        findOwnedGroup(shopId, groupId);
+        return bookingPhotoRepository.findByBookingGroupIdIn(List.of(groupId)).stream()
+                .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
+                .toList();
+    }
+
+    // 예약 삭제로 그 방문(그룹)의 마지막 예약까지 사라질 때 BookingService가 호출 — DB 행은
+    // booking_groups가 지워지면 FK CASCADE로 자동 정리되지만, S3에 올라간 실제 파일은 그걸로
+    // 안 지워져서 고아로 남으므로(2026-11-08 전까지의 알려진 갭) 그룹을 지우기 전에 먼저 비움.
+    // shopId 검증은 호출부(BookingService.deleteBooking)가 이미 그 예약의 소유권을 확인한
+    // 뒤라 중복 체크하지 않음
+    public void deletePhotosForGroup(UUID groupId) {
+        List<BookingPhoto> photos = bookingPhotoRepository.findByBookingGroupIdIn(List.of(groupId));
+        for (BookingPhoto photo : photos) {
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(s3Properties.bucket()).key(photo.getS3Key()).build());
+        }
+        bookingPhotoRepository.deleteAll(photos);
+    }
+
+    // 매장 전체 시술 사진 갤러리 — 사진이 하나라도 있는 방문(그룹)만 모아 최신순으로 반환.
+    // 검색/필터(고객명·서비스명·날짜)는 프론트에서 이 목록을 그대로 처리(다른 전체 목록 조회
+    // API들과 같은 방식 — customers/services처럼 매장 규모에서 한 번에 내려줘도 부담 없는 크기)
+    public List<PhotoGalleryEntryResponse> listShopPhotoGallery(UUID shopId) {
+        List<BookingPhoto> photos = bookingPhotoRepository.findByBookingGroup_Shop_IdOrderByCreatedAtDesc(shopId);
+        if (photos.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, List<BookingPhoto>> photosByGroupId = photos.stream()
+                .collect(Collectors.groupingBy(p -> p.getBookingGroup().getId()));
+        List<UUID> groupIds = List.copyOf(photosByGroupId.keySet());
+
+        List<Booking> bookings = bookingRepository.findByBookingGroupIdInOrderByStartsAtAsc(groupIds);
+        Map<UUID, List<Booking>> bookingsByGroupId = bookings.stream()
+                .collect(Collectors.groupingBy(b -> b.getBookingGroup().getId()));
+
+        List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
+        Map<UUID, BookingItem> itemByBookingId = bookingIds.isEmpty()
+                ? Map.of()
+                : bookingItemRepository.findByBookingIdIn(bookingIds).stream()
+                        .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
+
+        return groupIds.stream()
+                .map(groupId -> {
+                    List<BookingPhoto> groupPhotos = photosByGroupId.get(groupId);
+                    BookingGroup group = groupPhotos.get(0).getBookingGroup();
+                    List<Booking> groupBookings = bookingsByGroupId.getOrDefault(groupId, List.of());
+
+                    List<String> serviceNames = groupBookings.stream()
+                            .map(b -> itemByBookingId.get(b.getId()))
+                            .filter(Objects::nonNull)
+                            .map(BookingItem::getName)
+                            .distinct()
+                            .toList();
+                    String date = (groupBookings.isEmpty()
+                            ? group.getCreatedAt()
+                            : groupBookings.get(0).getStartsAt())
+                            .toLocalDate().toString();
+
+                    List<BookingPhotoResponse> beforePhotos = groupPhotos.stream()
+                            .filter(p -> p.getType() == PhotoType.BEFORE)
+                            .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
+                            .toList();
+                    List<BookingPhotoResponse> afterPhotos = groupPhotos.stream()
+                            .filter(p -> p.getType() == PhotoType.AFTER)
+                            .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
+                            .toList();
+
+                    return new PhotoGalleryEntryResponse(
+                            groupId, group.getCustomer().getId(), group.getCustomer().getName(),
+                            serviceNames, date, beforePhotos, afterPhotos
+                    );
+                })
+                .sorted(Comparator.comparing(PhotoGalleryEntryResponse::date).reversed())
+                .toList();
     }
 
     private BookingGroup findOwnedGroup(UUID shopId, UUID groupId) {

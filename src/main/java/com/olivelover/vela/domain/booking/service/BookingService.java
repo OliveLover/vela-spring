@@ -98,6 +98,7 @@ public class BookingService {
     private final BookingGroupPaymentRepository bookingGroupPaymentRepository;
     private final BookingGroupRefundRepository bookingGroupRefundRepository;
     private final BookingPhotoRepository bookingPhotoRepository;
+    private final BookingPhotoService bookingPhotoService;
     private final S3PhotoUrlService s3PhotoUrlService;
     private final ConsultationRepository consultationRepository;
     private final ReceiptNumberCounterRepository receiptNumberCounterRepository;
@@ -1069,13 +1070,15 @@ public class BookingService {
         bookingItemRepository.deleteByBookingId(bookingId);
         bookingRepository.delete(booking);
         // 그룹에 속한 예약이었고 이게 그 그룹의 마지막 예약이었다면 그룹 자체도 같이 정리(의미 없는
-        // 고아 방지) — booking_group_payments/booking_photos는 FK가 ON DELETE CASCADE라 자동으로
-        // 같이 지워짐(사진이 예약이 아니라 그룹 단위로 저장되므로(2026-10-14), 그룹에 다른 예약이
-        // 남아있는 동안은 사진이 삭제되지 않고 그대로 남음 — 의도한 동작).
+        // 고아 방지) — booking_group_payments/booking_photos 행은 FK가 ON DELETE CASCADE라
+        // 자동으로 같이 지워지지만, 사진의 실제 S3 파일은 그걸로 안 지워져서 고아로 남으므로
+        // 그룹을 지우기 전에 먼저 비움(2026-11-08). 그룹에 다른 예약이 남아있는 동안은 사진이
+        // 삭제되지 않고 그대로 남음 — 의도한 동작(사진은 예약이 아니라 방문 단위라서).
         // flush로 방금 지운 예약을 먼저 반영해야 count가 정확함(안 그러면 방금 지운 것까지 세어버림)
         if (group != null) {
             bookingRepository.flush();
             if (bookingRepository.countByBookingGroupId(group.getId()) == 0) {
+                bookingPhotoService.deletePhotosForGroup(group.getId());
                 bookingGroupRepository.delete(group);
             }
         }

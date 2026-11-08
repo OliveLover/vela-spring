@@ -5,6 +5,7 @@ import com.olivelover.vela.domain.booking.dto.BookingGroupResponse;
 import com.olivelover.vela.domain.booking.dto.BookingPhotoResponse;
 import com.olivelover.vela.domain.booking.dto.CreateBookingGroupRequest;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemResponse;
+import com.olivelover.vela.domain.booking.dto.PhotoGalleryEntryResponse;
 import com.olivelover.vela.domain.booking.dto.ProcessGroupPaymentRequest;
 import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.booking.dto.RefundLineItemResponse;
@@ -136,5 +137,30 @@ public class BookingGroupController {
         bookingPhotoService.deletePhoto(principal.getShopId(), groupId, photoId);
         return ResponseEntity
                 .ok(ApiResponse.success(null));
+    }
+
+    // 예약상세 팝업(BookingActionModal)의 "사진 추가" 버튼에서 그 방문의 사진 목록을 바로
+    // 불러오기 위한 용도(2026-11-08)
+    @GetMapping("/{groupId}/photos")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<BookingPhotoResponse>>> listPhotos(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID groupId
+    ) {
+        List<BookingPhotoResponse> response = bookingPhotoService.listPhotos(principal.getShopId(), groupId);
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
+    }
+
+    // 매장 전체 시술 사진 갤러리(2026-11-08) — 고객별이 아니라 매장 전체 사진을 한 번에 모아
+    // 보여주는 화면에서 씀. 검색/필터는 프론트에서 처리
+    @GetMapping("/photos")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER') or hasRole('STAFF')")
+    public ResponseEntity<ApiResponse<List<PhotoGalleryEntryResponse>>> listPhotoGallery(
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        List<PhotoGalleryEntryResponse> response = bookingPhotoService.listShopPhotoGallery(principal.getShopId());
+        return ResponseEntity
+                .ok(ApiResponse.success(response));
     }
 }

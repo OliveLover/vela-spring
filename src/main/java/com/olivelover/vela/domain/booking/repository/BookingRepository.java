@@ -3,6 +3,8 @@ package com.olivelover.vela.domain.booking.repository;
 import com.olivelover.vela.domain.booking.entity.Booking;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -46,8 +48,22 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     List<Booking> findByCustomerIdOrderByStartsAtDesc(UUID customerId);
 
     // "서비스 이력" 페이지용 — 매장 전체 예약(취소/노쇼 포함 전부, 최근순). 날짜 범위 제한 없이
-    // 전체를 내려주고 검색/필터/페이지네이션은 회원권/구독 현황 페이지와 같은 방식으로 프론트에서 처리
-    List<Booking> findByShopIdOrderByStartsAtDesc(UUID shopId);
+    // 전체를 내려주고 검색/필터/페이지네이션은 회원권/구독 현황 페이지와 같은 방식으로 프론트에서 처리.
+    // BookingResponse.from이 customer/shopUser/bookingGroup/createdBy/updatedBy/paidBy를 전부 읽어서,
+    // 평범한 파생 쿼리로 지연 로딩에 맡기면 행마다 최대 6번씩 추가 쿼리가 나감(N+1, 2026-11-08) —
+    // 전부 to-one 연관이라 행이 불어나는 부작용 없이 한 번에 JOIN FETCH 가능
+    @Query("""
+            SELECT b FROM Booking b
+            LEFT JOIN FETCH b.customer
+            LEFT JOIN FETCH b.shopUser
+            LEFT JOIN FETCH b.bookingGroup
+            LEFT JOIN FETCH b.createdBy
+            LEFT JOIN FETCH b.updatedBy
+            LEFT JOIN FETCH b.paidBy
+            WHERE b.shop.id = :shopId
+            ORDER BY b.startsAt DESC
+            """)
+    List<Booking> findByShopIdOrderByStartsAtDesc(@Param("shopId") UUID shopId);
 
     // "수납 이력" 페이지용 — 결제 확인을 한 번이라도 누른(0원이어도) 예약만, 결제 처리 시점 최근순
     List<Booking> findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(UUID shopId);
@@ -60,6 +76,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     // 그룹 전체 환불 대상 예약들을 모을 때 씀
     List<Booking> findByBookingGroupIdOrderByStartsAtAsc(UUID bookingGroupId);
+
+    // 사진 갤러리에서 여러 그룹의 서비스명/방문일을 한 번에 배치 조회할 때 씀
+    List<Booking> findByBookingGroupIdInOrderByStartsAtAsc(List<UUID> bookingGroupIds);
 
     // 상담 삭제 전에 "이 상담에서 나온 예약이 있는지" 확인용(2026-10-11)
     boolean existsByConsultationId(UUID consultationId);

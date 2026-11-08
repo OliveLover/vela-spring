@@ -102,6 +102,7 @@ class BookingServiceTest {
     @Mock private BookingGroupPaymentRepository bookingGroupPaymentRepository;
     @Mock private BookingGroupRefundRepository bookingGroupRefundRepository;
     @Mock private BookingPhotoRepository bookingPhotoRepository;
+    @Mock private BookingPhotoService bookingPhotoService;
     @Mock private S3PhotoUrlService s3PhotoUrlService;
     @Mock private ConsultationRepository consultationRepository;
     @Mock private ReceiptNumberCounterRepository receiptNumberCounterRepository;

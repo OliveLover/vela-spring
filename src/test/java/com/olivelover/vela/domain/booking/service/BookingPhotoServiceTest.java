@@ -5,7 +5,9 @@ import com.olivelover.vela.domain.booking.entity.BookingGroup;
 import com.olivelover.vela.domain.booking.entity.BookingPhoto;
 import com.olivelover.vela.domain.booking.entity.PhotoType;
 import com.olivelover.vela.domain.booking.repository.BookingGroupRepository;
+import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPhotoRepository;
+import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
@@ -39,6 +41,8 @@ class BookingPhotoServiceTest {
 
     @Mock private BookingPhotoRepository bookingPhotoRepository;
     @Mock private BookingGroupRepository bookingGroupRepository;
+    @Mock private BookingRepository bookingRepository;
+    @Mock private BookingItemRepository bookingItemRepository;
     @Mock private ShopUserRepository shopUserRepository;
     @Mock private S3Client s3Client;
     @Mock private S3PhotoUrlService s3PhotoUrlService;
@@ -53,8 +57,8 @@ class BookingPhotoServiceTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        service = new BookingPhotoService(bookingPhotoRepository, bookingGroupRepository, shopUserRepository,
-                s3Client, new S3Properties("test-bucket"), s3PhotoUrlService);
+        service = new BookingPhotoService(bookingPhotoRepository, bookingGroupRepository, bookingRepository,
+                bookingItemRepository, shopUserRepository, s3Client, new S3Properties("test-bucket"), s3PhotoUrlService);
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();
