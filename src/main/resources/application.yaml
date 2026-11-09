@@ -29,3 +29,14 @@ jwt:
   secret: ${JWT_SECRET}
   access-token-validity: 1800000
   refresh-token-validity: 1209600000
+
+# 인증/비밀번호 재설정 메일의 링크가 가리킬 프론트엔드 주소 — 환경별로 달라서 env var로 받고,
+# 로컬 개발 기본값만 여기 둠(운영은 FRONTEND_BASE_URL로 실제 도메인을 넘길 것)
+app:
+  frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+
+# SES 발신 주소 — 비밀값 아님(S3 버킷 이름과 동일한 이유로 여기 둠). SES 콘솔에서 이 주소(또는
+# 도메인)를 미리 인증해둬야 실제 메일이 나감
+aws:
+  ses:
+    from-address: ${SES_FROM_ADDRESS:no-reply@vela.example.com}

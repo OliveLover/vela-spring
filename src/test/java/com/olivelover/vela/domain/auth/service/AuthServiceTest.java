@@ -16,6 +16,8 @@ import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.domain.user.repository.UserRepository;
+import com.olivelover.vela.global.config.AppProperties;
+import com.olivelover.vela.global.email.EmailService;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import com.olivelover.vela.global.s3.S3PhotoUrlService;
@@ -60,6 +62,10 @@ class AuthServiceTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private JwtProvider jwtProvider;
     @Mock private S3PhotoUrlService s3PhotoUrlService;
+    @Mock private EmailService emailService;
+
+    // 단순 설정값 레코드라 목(mock) 없이 그대로 생성해서 씀
+    private final AppProperties appProperties = new AppProperties("http://localhost:5173");
 
     private AuthService authService;
 
@@ -69,7 +75,7 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         authService = new AuthService(userRepository, shopRepository, shopUserRepository,
-                refreshTokenRepository, passwordEncoder, jwtProvider, s3PhotoUrlService);
+                refreshTokenRepository, passwordEncoder, jwtProvider, s3PhotoUrlService, emailService, appProperties);
 
         shopId = UUID.randomUUID();
         User owner = User.builder().email("owner@vela.test").password("x").name("사장").phone("010").role(Role.OWNER).build();
@@ -77,9 +83,12 @@ class AuthServiceTest {
         ReflectionTestUtils.setField(shop, "id", shopId);
     }
 
+    // 로그인 테스트는 보통 "이미 정상적으로 가입 완료된 계정"을 가정하므로 기본값을 인증완료로 둠
+    // — 미인증 상태 자체를 검증하는 테스트는 별도로 emailVerified를 false로 덮어씀
     private User userOf(UUID id, String email, Role role) {
         User user = User.builder().email(email).password("encoded").name("사용자").phone("010-0000-0000").role(role).build();
         ReflectionTestUtils.setField(user, "id", id);
+        ReflectionTestUtils.setField(user, "emailVerified", true);
         return user;
     }
 
@@ -116,15 +125,11 @@ class AuthServiceTest {
             when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
             when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
             when(shopRepository.existsBySlug(any())).thenReturn(false);
-            when(jwtProvider.createAccessToken(any(), any(), any(), any())).thenReturn("access-token");
-            when(jwtProvider.createRefreshToken(any())).thenReturn("refresh-token");
 
             SignupResponse response = authService.signup(request);
 
             assertThat(response.email()).isEqualTo("new-owner@vela.test");
             assertThat(response.role()).isEqualTo(Role.OWNER);
-            assertThat(response.accessToken()).isEqualTo("access-token");
-            assertThat(response.refreshToken()).isEqualTo("refresh-token");
 
             ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
             verify(userRepository).save(userCaptor.capture());
@@ -133,6 +138,11 @@ class AuthServiceTest {
             assertThat(savedUser.getPassword()).isEqualTo("encoded-password");
             assertThat(savedUser.getName()).isEqualTo("사장님");
             assertThat(savedUser.getRole()).isEqualTo(Role.OWNER);
+            // 이메일 인증 전엔 로그인 자체를 막기로 해서(2026-11-09), 가입 직후엔 항상 미인증
+            // 상태 + 발송용 토큰이 같이 세팅돼 있어야 함
+            assertThat(savedUser.isEmailVerified()).isFalse();
+            assertThat(savedUser.getEmailVerificationToken()).isNotBlank();
+            assertThat(savedUser.getEmailVerificationExpiresAt()).isAfter(OffsetDateTime.now());
 
             ArgumentCaptor<Shop> shopCaptor = ArgumentCaptor.forClass(Shop.class);
             verify(shopRepository).save(shopCaptor.capture());
@@ -152,11 +162,10 @@ class AuthServiceTest {
             assertThat(savedShopUser.getEmail()).isEqualTo("new-owner@vela.test");
             assertThat(savedShopUser.getName()).isEqualTo("사장님");
 
-            ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
-            verify(refreshTokenRepository).save(tokenCaptor.capture());
-            RefreshToken savedToken = tokenCaptor.getValue();
-            assertThat(savedToken.getToken()).isEqualTo("refresh-token");
-            assertThat(savedToken.getShopUser()).isSameAs(savedShopUser);
+            // 가입 시점엔 로그인 세션을 안 만드므로(이메일 인증 전엔 로그인 자체가 막혀 있음)
+            // refresh token은 전혀 발급되지 않고, 대신 인증 메일만 나감
+            verify(refreshTokenRepository, never()).save(any());
+            verify(emailService).sendVerificationEmail(eq("new-owner@vela.test"), any());
         }
 
         // AUTH-01-S02
@@ -212,8 +221,6 @@ class AuthServiceTest {
             when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
             when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
             when(shopRepository.existsBySlug(any())).thenReturn(false);
-            when(jwtProvider.createAccessToken(any(), any(), any(), any())).thenReturn("access-token");
-            when(jwtProvider.createRefreshToken(any())).thenReturn("refresh-token");
 
             SignupResponse response = authService.signup(request);
 
@@ -474,6 +481,25 @@ class AuthServiceTest {
             assertThat(response.role()).isEqualTo(Role.OWNER);
             verify(shopRepository, never()).findBySlug(any());
         }
+
+        // AUTH-03-S13
+        @Test
+        void 이메일_미인증_OWNER는_비밀번호가_맞아도_EMAIL_NOT_VERIFIED() {
+            // 2026-11-09 추가 — 비밀번호까지 확인한 뒤에 걸러야 "이 이메일이 가입돼 있는지"가
+            // LOGIN_FAILED와 구분되어 새나가지 않음(비밀번호 검증보다 먼저 보면 타이밍 차이로
+            // 계정 존재 여부가 유추될 수 있음)
+            User unverifiedOwner = userOf(UUID.randomUUID(), "unverified@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(unverifiedOwner, "emailVerified", false);
+            LoginRequest request = new LoginRequest("unverified@vela.test", "password1234", false, null);
+            when(userRepository.findByEmail("unverified@vela.test")).thenReturn(Optional.of(unverifiedOwner));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.login(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.EMAIL_NOT_VERIFIED);
+            verify(shopRepository, never()).findByOwnerId(any());
+        }
     }
 
     @Nested
@@ -611,6 +637,202 @@ class AuthServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.INVALID_TOKEN);
+        }
+    }
+
+    @Nested
+    class VerifyEmail {
+
+        // AUTH-05-S01
+        @Test
+        void 유효한_토큰이면_인증_처리된다() {
+            User user = userOf(UUID.randomUUID(), "pending@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "emailVerified", false);
+            ReflectionTestUtils.setField(user, "emailVerificationToken", "valid-token");
+            ReflectionTestUtils.setField(user, "emailVerificationExpiresAt", OffsetDateTime.now().plusHours(1));
+            when(userRepository.findByEmailVerificationToken("valid-token")).thenReturn(Optional.of(user));
+
+            authService.verifyEmail("valid-token");
+
+            assertThat(user.isEmailVerified()).isTrue();
+            assertThat(user.getEmailVerificationToken()).isNull();
+        }
+
+        // AUTH-05-S02
+        @Test
+        void 존재하지_않는_토큰이면_INVALID_VERIFICATION_TOKEN() {
+            when(userRepository.findByEmailVerificationToken("unknown")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.verifyEmail("unknown"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.INVALID_VERIFICATION_TOKEN);
+        }
+
+        // AUTH-05-S03
+        @Test
+        void 만료된_토큰이면_INVALID_VERIFICATION_TOKEN() {
+            User user = userOf(UUID.randomUUID(), "pending@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "emailVerified", false);
+            ReflectionTestUtils.setField(user, "emailVerificationToken", "expired-token");
+            ReflectionTestUtils.setField(user, "emailVerificationExpiresAt", OffsetDateTime.now().minusMinutes(1));
+            when(userRepository.findByEmailVerificationToken("expired-token")).thenReturn(Optional.of(user));
+
+            assertThatThrownBy(() -> authService.verifyEmail("expired-token"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.INVALID_VERIFICATION_TOKEN);
+            assertThat(user.isEmailVerified()).isFalse();
+        }
+    }
+
+    @Nested
+    class ResendVerification {
+
+        // AUTH-06-S01
+        @Test
+        void 미인증_사용자면_새_토큰을_발급하고_메일을_다시_보낸다() {
+            User user = userOf(UUID.randomUUID(), "pending@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "emailVerified", false);
+            when(userRepository.findByEmail("pending@vela.test")).thenReturn(Optional.of(user));
+
+            authService.resendVerification("pending@vela.test");
+
+            assertThat(user.getEmailVerificationToken()).isNotBlank();
+            verify(emailService).sendVerificationEmail(eq("pending@vela.test"), any());
+        }
+
+        // AUTH-06-S02
+        @Test
+        void 이미_인증된_사용자면_조용히_끝난다() {
+            User user = userOf(UUID.randomUUID(), "verified@vela.test", Role.OWNER);
+            when(userRepository.findByEmail("verified@vela.test")).thenReturn(Optional.of(user));
+
+            authService.resendVerification("verified@vela.test");
+
+            verify(emailService, never()).sendVerificationEmail(any(), any());
+        }
+
+        // AUTH-06-S03
+        @Test
+        void 존재하지_않는_이메일이어도_예외_없이_조용히_끝난다() {
+            when(userRepository.findByEmail("none@vela.test")).thenReturn(Optional.empty());
+
+            authService.resendVerification("none@vela.test");
+
+            verify(emailService, never()).sendVerificationEmail(any(), any());
+        }
+    }
+
+    @Nested
+    class ForgotPassword {
+
+        // AUTH-07-S01
+        @Test
+        void 존재하는_이메일이면_재설정_토큰을_발급하고_메일을_보낸다() {
+            User user = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+            when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(user));
+
+            authService.forgotPassword("owner@vela.test");
+
+            assertThat(user.getPasswordResetToken()).isNotBlank();
+            assertThat(user.getPasswordResetExpiresAt()).isAfter(OffsetDateTime.now());
+            verify(emailService).sendPasswordResetEmail(eq("owner@vela.test"), any());
+        }
+
+        // AUTH-07-S02
+        @Test
+        void 존재하지_않는_이메일이어도_예외_없이_조용히_끝난다() {
+            // 가입 여부를 추측할 수 있는 단서를 주지 않기 위해 존재 유무와 무관하게 항상 같은
+            // 결과(예외 없음)를 반환함
+            when(userRepository.findByEmail("none@vela.test")).thenReturn(Optional.empty());
+
+            authService.forgotPassword("none@vela.test");
+
+            verify(emailService, never()).sendPasswordResetEmail(any(), any());
+        }
+    }
+
+    @Nested
+    class ResetPassword {
+
+        // AUTH-08-S01
+        @Test
+        void 유효한_토큰이면_비밀번호를_바꾸고_기존_세션을_전부_무효화한다() {
+            UUID userId = UUID.randomUUID();
+            User user = userOf(userId, "owner@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "passwordResetToken", "valid-reset-token");
+            ReflectionTestUtils.setField(user, "passwordResetExpiresAt", OffsetDateTime.now().plusMinutes(30));
+            ShopUser ownerShopUser = ownerShopUserOf(UUID.randomUUID(), shop, user);
+            when(userRepository.findByPasswordResetToken("valid-reset-token")).thenReturn(Optional.of(user));
+            when(passwordEncoder.encode("newPassword1")).thenReturn("encoded-new-password");
+            when(shopUserRepository.findByUserId(userId)).thenReturn(Optional.of(ownerShopUser));
+
+            authService.resetPassword("valid-reset-token", "newPassword1");
+
+            assertThat(user.getPassword()).isEqualTo("encoded-new-password");
+            assertThat(user.getPasswordResetToken()).isNull();
+            verify(refreshTokenRepository).revokeAllByShopUserId(eq(ownerShopUser.getId()), any());
+        }
+
+        // AUTH-08-S02
+        @Test
+        void 존재하지_않는_토큰이면_INVALID_RESET_TOKEN() {
+            when(userRepository.findByPasswordResetToken("unknown")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.resetPassword("unknown", "newPassword1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.INVALID_RESET_TOKEN);
+        }
+
+        // AUTH-08-S03
+        @Test
+        void 만료된_토큰이면_INVALID_RESET_TOKEN() {
+            User user = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "passwordResetToken", "expired-reset-token");
+            ReflectionTestUtils.setField(user, "passwordResetExpiresAt", OffsetDateTime.now().minusMinutes(1));
+            when(userRepository.findByPasswordResetToken("expired-reset-token")).thenReturn(Optional.of(user));
+
+            assertThatThrownBy(() -> authService.resetPassword("expired-reset-token", "newPassword1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.INVALID_RESET_TOKEN);
+        }
+
+        // AUTH-08-S04
+        @Test
+        void 직원_토큰이면_ShopUser_비밀번호를_바꾸고_세션을_무효화한다() {
+            // 2026-11-09 추가 — 사장님(User) 테이블에서 토큰을 못 찾으면 직원(ShopUser) 테이블도
+            // 찾아봄(사장님/매니저가 직원 대신 트리거한 재설정 링크). 같은 공개 엔드포인트,
+            // 같은 프론트 화면을 공유하는 게 핵심이라 User 조회가 비어있을 때의 폴백 경로를 검증
+            ShopUser staffShopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
+            ReflectionTestUtils.setField(staffShopUser, "passwordResetToken", "staff-reset-token");
+            ReflectionTestUtils.setField(staffShopUser, "passwordResetExpiresAt", OffsetDateTime.now().plusMinutes(30));
+            when(userRepository.findByPasswordResetToken("staff-reset-token")).thenReturn(Optional.empty());
+            when(shopUserRepository.findByPasswordResetToken("staff-reset-token")).thenReturn(Optional.of(staffShopUser));
+            when(passwordEncoder.encode("newPassword1")).thenReturn("encoded-new-password");
+
+            authService.resetPassword("staff-reset-token", "newPassword1");
+
+            assertThat(staffShopUser.getPassword()).isEqualTo("encoded-new-password");
+            assertThat(staffShopUser.getPasswordResetToken()).isNull();
+            verify(refreshTokenRepository).revokeAllByShopUserId(eq(staffShopUser.getId()), any());
+        }
+
+        // AUTH-08-S05
+        @Test
+        void 직원_토큰이_만료됐으면_INVALID_RESET_TOKEN() {
+            ShopUser staffShopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
+            ReflectionTestUtils.setField(staffShopUser, "passwordResetToken", "expired-staff-token");
+            ReflectionTestUtils.setField(staffShopUser, "passwordResetExpiresAt", OffsetDateTime.now().minusMinutes(1));
+            when(userRepository.findByPasswordResetToken("expired-staff-token")).thenReturn(Optional.empty());
+            when(shopUserRepository.findByPasswordResetToken("expired-staff-token")).thenReturn(Optional.of(staffShopUser));
+
+            assertThatThrownBy(() -> authService.resetPassword("expired-staff-token", "newPassword1"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.INVALID_RESET_TOKEN);
         }
     }
 }

@@ -13,6 +13,8 @@ public enum ErrorCode {
     OVERPAYMENT(HttpStatus.BAD_REQUEST, "미수금을 초과하는 금액입니다."),
     FILE_TOO_LARGE(HttpStatus.BAD_REQUEST, "파일 용량이 너무 커요. 10MB 이하로 올려주세요."),
     INVALID_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
+    INVALID_VERIFICATION_TOKEN(HttpStatus.BAD_REQUEST, "유효하지 않거나 만료된 인증 링크입니다."),
+    INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "유효하지 않거나 만료된 링크입니다. 다시 요청해주세요."),
 
     // 401
     LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
@@ -23,6 +25,7 @@ public enum ErrorCode {
     // 403
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     FORBIDDEN_SHOP_ACCESS(HttpStatus.FORBIDDEN, "해당 매장에 접근할 수 없습니다."),
+    EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "이메일 인증이 필요합니다. 받은 메일함을 확인해주세요."),
 
     // 404
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),

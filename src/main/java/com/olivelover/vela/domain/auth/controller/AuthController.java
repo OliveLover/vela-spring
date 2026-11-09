@@ -1,12 +1,16 @@
 package com.olivelover.vela.domain.auth.controller;
 
 import com.olivelover.vela.domain.auth.dto.CheckEmailResponse;
+import com.olivelover.vela.domain.auth.dto.ForgotPasswordRequest;
 import com.olivelover.vela.domain.auth.dto.LoginRequest;
 import com.olivelover.vela.domain.auth.dto.LoginResponse;
 import com.olivelover.vela.domain.auth.dto.ReissueRequest;
 import com.olivelover.vela.domain.auth.dto.ReissueResponse;
+import com.olivelover.vela.domain.auth.dto.ResendVerificationRequest;
+import com.olivelover.vela.domain.auth.dto.ResetPasswordRequest;
 import com.olivelover.vela.domain.auth.dto.SignupRequest;
 import com.olivelover.vela.domain.auth.dto.SignupResponse;
+import com.olivelover.vela.domain.auth.dto.VerifyEmailRequest;
 import com.olivelover.vela.domain.auth.service.AuthService;
 import com.olivelover.vela.global.common.ApiResponse;
 import com.olivelover.vela.global.security.CustomUserDetails;
@@ -63,6 +67,30 @@ public class AuthController {
     public ResponseEntity<ApiResponse<ReissueResponse>> reissue(@Valid @RequestBody ReissueRequest request) {
         ReissueResponse response = authService.reissue(request);
         return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<ApiResponse<Void>> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        authService.verifyEmail(request.token());
+        return ResponseEntity.ok(ApiResponse.success());
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<ApiResponse<Void>> resendVerification(@Valid @RequestBody ResendVerificationRequest request) {
+        authService.resendVerification(request.email());
+        return ResponseEntity.ok(ApiResponse.success());
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authService.forgotPassword(request.email());
+        return ResponseEntity.ok(ApiResponse.success());
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request.token(), request.newPassword());
+        return ResponseEntity.ok(ApiResponse.success());
     }
 
     @PostMapping("/logout")

@@ -14,7 +14,9 @@ import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.user.dto.AvatarPresetResponse;
 import com.olivelover.vela.domain.user.entity.Role;
+import com.olivelover.vela.global.config.AppProperties;
 import com.olivelover.vela.global.config.S3Properties;
+import com.olivelover.vela.global.email.EmailService;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import com.olivelover.vela.global.s3.S3PhotoUrlService;
@@ -43,6 +45,8 @@ public class StaffService {
 
     private static final String AVATAR_PRESET_PREFIX = "profile-image/default/";
     private static final Set<String> ALLOWED_AVATAR_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+    // AuthService의 비밀번호 재설정 토큰과 동일한 유효기간
+    private static final int RESET_TOKEN_VALIDITY_MINUTES = 60;
 
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
@@ -51,6 +55,8 @@ public class StaffService {
     private final S3Client s3Client;
     private final S3Properties s3Properties;
     private final S3PhotoUrlService s3PhotoUrlService;
+    private final EmailService emailService;
+    private final AppProperties appProperties;
 
     // 직원(ShopUser)은 더 이상 User를 거치지 않고 자기 email을 직접 가지므로, "이 매장에 이미
     // 있는 이메일인가"만 보면 됨(2026-10-24, User/ShopUser 완전 분리 — 예전엔 User 테이블까지
@@ -209,6 +215,25 @@ public class StaffService {
         return shopUser.getProfileImageKey() != null
                 ? s3PhotoUrlService.presignGetUrl(shopUser.getProfileImageKey())
                 : null;
+    }
+
+    // 직원 본인은 비밀번호 재설정을 셀프서비스로 못 함 — 사장님/매니저가 직원관리 화면에서
+    // 대신 트리거해서 그 직원 이메일로 재설정 링크를 보내줌(2026-11-09). 링크를 누르면
+    // /auth/reset-password(공개 엔드포인트, User/ShopUser 둘 다 토큰으로 찾아봄)로 처리됨
+    public void resetStaffPassword(UUID shopId, UUID shopUserId) {
+        ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
+        String token = generateToken();
+        shopUser.issuePasswordResetToken(token, OffsetDateTime.now().plusMinutes(RESET_TOKEN_VALIDITY_MINUTES));
+        emailService.sendPasswordResetEmail(shopUser.getEmail(), buildResetUrl(token));
+    }
+
+    private String buildResetUrl(String token) {
+        return appProperties.frontendBaseUrl() + "/reset-password?token=" + token;
+    }
+
+    // AuthService.generateToken()과 동일한 패턴(UUID 두 개를 이어붙여 추측 불가능한 수준으로)
+    private String generateToken() {
+        return UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
     }
 
     public void deleteStaff(UUID shopId, UUID shopUserId) {

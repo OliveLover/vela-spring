@@ -7,6 +7,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Getter
@@ -45,6 +46,24 @@ public class User extends BaseTimeEntity {
     @Column(name = "profile_image_key")
     private String profileImageKey;
 
+    // 이메일 인증(2026-11-09) — 인증 전엔 로그인 자체를 막음(loginAsOwner 참고). 기존 가입자는
+    // 마이그레이션에서 일괄 true로 소급 처리했고, 새 가입자만 인증을 거침
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified;
+
+    @Column(name = "email_verification_token")
+    private String emailVerificationToken;
+
+    @Column(name = "email_verification_expires_at")
+    private OffsetDateTime emailVerificationExpiresAt;
+
+    // 비밀번호 재설정(2026-11-09) — 토큰 발급 시점마다 덮어씀(이전 토큰은 자동 무효화)
+    @Column(name = "password_reset_token")
+    private String passwordResetToken;
+
+    @Column(name = "password_reset_expires_at")
+    private OffsetDateTime passwordResetExpiresAt;
+
     @Builder
     private User(String email, String password, String name, String phone, Role role) {
         this.email = email;
@@ -53,6 +72,7 @@ public class User extends BaseTimeEntity {
         this.phone = phone;
         this.role = role;
         this.isActive = true;
+        this.emailVerified = false;
     }
 
     public void updatePhone(String phone) {
@@ -73,5 +93,26 @@ public class User extends BaseTimeEntity {
 
     public void changeProfileImage(String profileImageKey) {
         this.profileImageKey = profileImageKey;
+    }
+
+    public void issueEmailVerificationToken(String token, OffsetDateTime expiresAt) {
+        this.emailVerificationToken = token;
+        this.emailVerificationExpiresAt = expiresAt;
+    }
+
+    public void markEmailVerified() {
+        this.emailVerified = true;
+        this.emailVerificationToken = null;
+        this.emailVerificationExpiresAt = null;
+    }
+
+    public void issuePasswordResetToken(String token, OffsetDateTime expiresAt) {
+        this.passwordResetToken = token;
+        this.passwordResetExpiresAt = expiresAt;
+    }
+
+    public void clearPasswordResetToken() {
+        this.passwordResetToken = null;
+        this.passwordResetExpiresAt = null;
     }
 }

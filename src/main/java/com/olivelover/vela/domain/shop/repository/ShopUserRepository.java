@@ -23,4 +23,6 @@ public interface ShopUserRepository extends JpaRepository<ShopUser, UUID> {
     boolean existsByShopIdAndEmail(UUID shopId, String email);
 
     List<ShopUser> findByShopIdAndIsDeletedFalse(UUID shopId);
+
+    Optional<ShopUser> findByPasswordResetToken(String token);
 }

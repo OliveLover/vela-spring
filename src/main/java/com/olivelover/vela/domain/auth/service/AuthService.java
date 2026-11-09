@@ -16,6 +16,8 @@ import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.domain.user.repository.UserRepository;
+import com.olivelover.vela.global.config.AppProperties;
+import com.olivelover.vela.global.email.EmailService;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import com.olivelover.vela.global.s3.S3PhotoUrlService;
@@ -33,6 +35,9 @@ import java.util.UUID;
 @Transactional
 public class AuthService {
 
+    private static final int VERIFICATION_TOKEN_VALIDITY_HOURS = 24;
+    private static final int RESET_TOKEN_VALIDITY_MINUTES = 60;
+
     private final UserRepository userRepository;
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
@@ -40,6 +45,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final S3PhotoUrlService s3PhotoUrlService;
+    private final EmailService emailService;
+    private final AppProperties appProperties;
 
     // 매장명이 한글인 경우가 대부분이라 URL-safe slug는 사용자에게 안 받고 서버가 채번
     private String generateUniqueSlug() {
@@ -48,6 +55,12 @@ public class AuthService {
             slug = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         } while (shopRepository.existsBySlug(slug));
         return slug;
+    }
+
+    // 가입 slug(10자리)보다 훨씬 긴 엔트로피가 필요한 인증/재설정 토큰용 — UUID 두 개를 이어붙여
+    // 추측 불가능한 수준으로 만듦
+    private String generateToken() {
+        return UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
     }
 
     // StaffService.createStaff()가 더 이상 User를 만들지 않으므로 단순 존재 체크로 충분함
@@ -68,6 +81,8 @@ public class AuthService {
                 .phone(request.phone())
                 .role(Role.OWNER)
                 .build();
+        String verificationToken = generateToken();
+        user.issueEmailVerificationToken(verificationToken, OffsetDateTime.now().plusHours(VERIFICATION_TOKEN_VALIDITY_HOURS));
         userRepository.save(user);
 
         Shop shop = Shop.builder()
@@ -91,25 +106,87 @@ public class AuthService {
                 .build();
         shopUserRepository.save(ownerShopUser);
 
-        String accessToken = jwtProvider.createAccessToken(ownerShopUser.getId(), shop.getId(), Role.OWNER, user.getId());
-        String refreshToken = jwtProvider.createRefreshToken(ownerShopUser.getId());
+        emailService.sendVerificationEmail(user.getEmail(), buildVerifyUrl(verificationToken));
 
-        refreshTokenRepository.save(RefreshToken.builder()
-                .shopUser(ownerShopUser)
-                .token(refreshToken)
-                .expiresAt(jwtProvider.getRefreshTokenExpiry())
-                .build());
-
+        // 이메일 인증 전엔 로그인 자체를 막기로 해서(2026-11-09), 가입 시점엔 토큰을 발급하지
+        // 않음 — 프론트는 "인증 메일을 보냈어요" 안내만 보여주고 로그인 화면으로 보냄
         return new SignupResponse(
                 ownerShopUser.getId(),
                 user.getId(),
                 user.getEmail(),
                 user.getName(),
                 Role.OWNER,
-                shop.getId(),
-                accessToken,
-                refreshToken
+                shop.getId()
         );
+    }
+
+    private String buildVerifyUrl(String token) {
+        return appProperties.frontendBaseUrl() + "/verify-email?token=" + token;
+    }
+
+    private String buildResetUrl(String token) {
+        return appProperties.frontendBaseUrl() + "/reset-password?token=" + token;
+    }
+
+    public void verifyEmail(String token) {
+        User user = userRepository.findByEmailVerificationToken(token)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_VERIFICATION_TOKEN));
+        if (user.getEmailVerificationExpiresAt() == null
+                || user.getEmailVerificationExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(ErrorCode.INVALID_VERIFICATION_TOKEN);
+        }
+        user.markEmailVerified();
+    }
+
+    // 이미 인증된 이메일이거나 존재하지 않는 이메일이어도 똑같이 조용히 끝남(이메일 존재 여부를
+    // 알려주지 않기 위함 — forgotPassword와 동일한 원칙)
+    public void resendVerification(String email) {
+        userRepository.findByEmail(email).ifPresent(user -> {
+            if (user.isEmailVerified()) return;
+            String token = generateToken();
+            user.issueEmailVerificationToken(token, OffsetDateTime.now().plusHours(VERIFICATION_TOKEN_VALIDITY_HOURS));
+            emailService.sendVerificationEmail(user.getEmail(), buildVerifyUrl(token));
+        });
+    }
+
+    // 존재하지 않는 이메일이어도 항상 성공처럼 응답(컨트롤러 쪽에서) — 가입 여부를 추측할 수
+    // 있는 단서를 안 줌(사용자 열거 공격 방지)
+    public void forgotPassword(String email) {
+        userRepository.findByEmail(email).ifPresent(user -> {
+            String token = generateToken();
+            user.issuePasswordResetToken(token, OffsetDateTime.now().plusMinutes(RESET_TOKEN_VALIDITY_MINUTES));
+            emailService.sendPasswordResetEmail(user.getEmail(), buildResetUrl(token));
+        });
+    }
+
+    // 사장님(User)과 직원(ShopUser)이 토큰을 같은 공개 엔드포인트로 재설정함 — 프론트 화면도
+    // 하나만 있으면 됨. 토큰 자체가 전역에서 유일한 식별자라 어느 테이블 소속인지 굳이 따로
+    // 넘겨받을 필요가 없고, 그냥 두 테이블을 순서대로 찾아보면 됨(2026-11-09, 직원 비밀번호
+    // 재설정 추가 — 단, 직원 본인은 셀프서비스로 요청 못 하고 사장님/매니저가 대신 트리거함,
+    // StaffService.resetStaffPassword 참고)
+    public void resetPassword(String token, String newPassword) {
+        var ownerUser = userRepository.findByPasswordResetToken(token);
+        if (ownerUser.isPresent()) {
+            User user = ownerUser.get();
+            if (user.getPasswordResetExpiresAt() == null || user.getPasswordResetExpiresAt().isBefore(OffsetDateTime.now())) {
+                throw new BusinessException(ErrorCode.INVALID_RESET_TOKEN);
+            }
+            user.changePassword(passwordEncoder.encode(newPassword));
+            user.clearPasswordResetToken();
+            // 비밀번호가 바뀌었으니 기존 세션 전부 무효화 — changePassword()(마이페이지)와 동일한 보안 패턴
+            shopUserRepository.findByUserId(user.getId())
+                    .ifPresent(shopUser -> refreshTokenRepository.revokeAllByShopUserId(shopUser.getId(), OffsetDateTime.now()));
+            return;
+        }
+
+        ShopUser shopUser = shopUserRepository.findByPasswordResetToken(token)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_RESET_TOKEN));
+        if (shopUser.getPasswordResetExpiresAt() == null || shopUser.getPasswordResetExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(ErrorCode.INVALID_RESET_TOKEN);
+        }
+        shopUser.changePassword(passwordEncoder.encode(newPassword));
+        shopUser.clearPasswordResetToken();
+        refreshTokenRepository.revokeAllByShopUserId(shopUser.getId(), OffsetDateTime.now());
     }
 
     // request.asStaff()로 완전히 다른 두 경로를 탐 — 사장님은 User(email+password)로 인증하고,
@@ -133,6 +210,11 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
+        }
+        // 이메일 인증 전엔 로그인 자체를 막음(2026-11-09) — 비밀번호까지 확인한 뒤에 걸러야
+        // "이 이메일이 가입돼 있는지" 여부가 LOGIN_FAILED와 구분되어 새나가지 않음
+        if (!user.isEmailVerified()) {
+            throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
         }
         Shop shop = shopRepository.findByOwnerId(user.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));

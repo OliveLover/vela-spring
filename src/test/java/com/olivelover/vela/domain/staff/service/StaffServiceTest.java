@@ -14,7 +14,9 @@ import com.olivelover.vela.domain.staff.dto.UpdateStaffMeRequest;
 import com.olivelover.vela.domain.staff.dto.UpdateStaffRequest;
 import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
+import com.olivelover.vela.global.config.AppProperties;
 import com.olivelover.vela.global.config.S3Properties;
+import com.olivelover.vela.global.email.EmailService;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
 import com.olivelover.vela.global.s3.S3PhotoUrlService;
@@ -55,6 +57,10 @@ class StaffServiceTest {
     @Mock private S3Client s3Client;
     @Mock private S3Properties s3Properties;
     @Mock private S3PhotoUrlService s3PhotoUrlService;
+    @Mock private EmailService emailService;
+
+    // 단순 설정값 레코드라 목(mock) 없이 그대로 생성해서 씀
+    private final AppProperties appProperties = new AppProperties("http://localhost:5173");
 
     private StaffService staffService;
 
@@ -67,7 +73,7 @@ class StaffServiceTest {
     void setUp() {
         staffService = new StaffService(
                 shopRepository, shopUserRepository, refreshTokenRepository, passwordEncoder,
-                s3Client, s3Properties, s3PhotoUrlService
+                s3Client, s3Properties, s3PhotoUrlService, emailService, appProperties
         );
 
         shopId = UUID.randomUUID();
@@ -343,6 +349,50 @@ class StaffServiceTest {
             when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
 
             assertThatThrownBy(() -> staffService.deleteStaff(otherShopId, shopUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    class ResetStaffPassword {
+
+        // STAFF-06-S01
+        @Test
+        void 재설정_토큰을_발급하고_직원_이메일로_메일을_보낸다() {
+            UUID shopUserId = UUID.randomUUID();
+            ShopUser shopUser = shopUserOf(shopUserId, shop, "staff@vela.test", "직원", Role.STAFF);
+            when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+
+            staffService.resetStaffPassword(shopId, shopUserId);
+
+            assertThat(shopUser.getPasswordResetToken()).isNotBlank();
+            assertThat(shopUser.getPasswordResetExpiresAt()).isAfter(java.time.OffsetDateTime.now());
+            verify(emailService).sendPasswordResetEmail(eq("staff@vela.test"), any());
+        }
+
+        // STAFF-06-S02
+        @Test
+        void 직원이_없으면_STAFF_NOT_FOUND() {
+            UUID shopUserId = UUID.randomUUID();
+            when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> staffService.resetStaffPassword(shopId, shopUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
+            verify(emailService, never()).sendPasswordResetEmail(any(), any());
+        }
+
+        // STAFF-06-S03
+        @Test
+        void 다른_매장_소속이면_STAFF_NOT_FOUND로_가린다() {
+            UUID shopUserId = UUID.randomUUID();
+            ShopUser shopUser = shopUserOf(shopUserId, shop, "staff@vela.test", "직원", Role.STAFF);
+            when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+
+            assertThatThrownBy(() -> staffService.resetStaffPassword(otherShopId, shopUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);

@@ -152,4 +152,16 @@ public class StaffController {
         staffService.deleteStaff(principal.getShopId(), shopUserId);
         return ResponseEntity.noContent().build();
     }
+
+    // 직원은 비밀번호를 스스로 재설정할 방법이 없어서, 사장님/매니저가 대신 그 직원 이메일로
+    // 재설정 링크를 보내줌
+    @PostMapping("/{shopUserId}/reset-password")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<Void>> resetStaffPassword(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable UUID shopUserId
+    ) {
+        staffService.resetStaffPassword(principal.getShopId(), shopUserId);
+        return ResponseEntity.ok(ApiResponse.success());
+    }
 }

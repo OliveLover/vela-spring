@@ -37,6 +37,8 @@ dependencies {
 	// Storage (S3) — 동의서/시술 이미지 업로드용(2026-10-13)
 	implementation(platform("software.amazon.awssdk:bom:2.28.11"))
 	implementation("software.amazon.awssdk:s3")
+	// 이메일 발송(SES) — 이메일 인증/비밀번호 재설정용(2026-11-09)
+	implementation("software.amazon.awssdk:ses")
 
 	// Lombok
 	compileOnly("org.projectlombok:lombok")

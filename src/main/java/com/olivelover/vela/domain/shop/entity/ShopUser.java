@@ -80,6 +80,15 @@ public class ShopUser extends BaseTimeEntity {
     @Column(name = "profile_image_key")
     private String profileImageKey;
 
+    // 비밀번호 재설정(V4) — 직원 본인은 셀프서비스가 없고, 사장님/매니저가 직원관리 화면에서
+    // 대신 트리거해줌(StaffService.resetStaffPassword). User의 재설정 토큰과 같은 메커니즘이고,
+    // 공개 엔드포인트인 /auth/reset-password가 토큰으로 User/ShopUser 둘 다 찾아봄
+    @Column(name = "password_reset_token")
+    private String passwordResetToken;
+
+    @Column(name = "password_reset_expires_at")
+    private OffsetDateTime passwordResetExpiresAt;
+
     @PrePersist
     void prePersist() {
         this.joinedAt = OffsetDateTime.now();
@@ -133,6 +142,16 @@ public class ShopUser extends BaseTimeEntity {
 
     public void changeProfileImage(String profileImageKey) {
         this.profileImageKey = profileImageKey;
+    }
+
+    public void issuePasswordResetToken(String token, OffsetDateTime expiresAt) {
+        this.passwordResetToken = token;
+        this.passwordResetExpiresAt = expiresAt;
+    }
+
+    public void clearPasswordResetToken() {
+        this.passwordResetToken = null;
+        this.passwordResetExpiresAt = null;
     }
 
     // 예약/매출 이력이 shop_user_id를 참조하므로 하드 삭제 대신 is_deleted 플래그 처리
