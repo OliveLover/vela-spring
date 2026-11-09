@@ -62,7 +62,7 @@ class StaffControllerTest {
     private StaffResponse sampleResponse() {
         return new StaffResponse(
                 UUID.randomUUID(), UUID.randomUUID(), "직원", "staff@vela.test", "010-0000-0000",
-                Role.STAFF, true, OffsetDateTime.now(), "사장", null, null
+                Role.STAFF, true, OffsetDateTime.now(), "사장", null, null, null
         );
     }
 

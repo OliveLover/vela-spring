@@ -157,11 +157,11 @@ public class StaffController {
     // 재설정 링크를 보내줌
     @PostMapping("/{shopUserId}/reset-password")
     @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> resetStaffPassword(
+    public ResponseEntity<ApiResponse<StaffResponse>> resetStaffPassword(
             @AuthenticationPrincipal CustomUserDetails principal,
             @PathVariable UUID shopUserId
     ) {
-        staffService.resetStaffPassword(principal.getShopId(), shopUserId);
-        return ResponseEntity.ok(ApiResponse.success());
+        StaffResponse response = staffService.resetStaffPassword(principal.getShopId(), shopUserId);
+        return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

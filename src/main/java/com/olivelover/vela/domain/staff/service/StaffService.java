@@ -221,7 +221,7 @@ public class StaffService {
     // 직원 본인은 비밀번호 재설정을 셀프서비스로 못 함 — 사장님/매니저가 직원관리 화면에서
     // 대신 트리거해서 그 직원 이메일로 재설정 링크를 보내줌(2026-11-09). 링크를 누르면
     // /auth/reset-password(공개 엔드포인트, User/ShopUser 둘 다 토큰으로 찾아봄)로 처리됨
-    public void resetStaffPassword(UUID shopId, UUID shopUserId) {
+    public StaffResponse resetStaffPassword(UUID shopId, UUID shopUserId) {
         ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
         // 사장님/매니저가 실수로 연타해도 메일이 여러 통 안 나가게 쿨다운(AuthService와 동일한
         // 이유) — 여긴 로그인한 사장님이 자기 직원한테 보내는 거라 숨길 이유가 없으니, 조용히
@@ -235,6 +235,9 @@ public class StaffService {
         String token = generateToken();
         shopUser.issuePasswordResetToken(token, OffsetDateTime.now().plusMinutes(RESET_TOKEN_VALIDITY_MINUTES));
         emailService.sendPasswordResetEmail(shopUser.getEmail(), buildResetUrl(token));
+        // 갱신된 passwordResetExpiresAt을 그대로 응답에 실어줌 — 프론트가 모달을 닫았다 열어도
+        // 쿨다운 남은 시간을 정확히 다시 계산할 수 있게(2026-11-10)
+        return toResponse(shopUser);
     }
 
     private String buildResetUrl(String token) {
