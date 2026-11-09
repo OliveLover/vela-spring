@@ -37,6 +37,11 @@ public class AuthService {
 
     private static final int VERIFICATION_TOKEN_VALIDITY_HOURS = 24;
     private static final int RESET_TOKEN_VALIDITY_MINUTES = 60;
+    // 재발송 버튼 연타/반복 요청으로 메일이 스팸처럼 여러 통 나가는 것과 SES 일일 발송 한도
+    // 소진을 막기 위한 쿨다운(2026-11-09). 토큰 발급 시각을 따로 저장하지 않고, 만료시각에서
+    // 유효기간만큼 거꾸로 빼서 "언제 발급했는지"를 역산함(만료시각 = 발급시각 + 유효기간이라
+    // 항상 정확함) — 새 컬럼 없이 기존 필드만으로 충분함
+    private static final int RESEND_COOLDOWN_SECONDS = 60;
 
     private final UserRepository userRepository;
     private final ShopRepository shopRepository;
@@ -143,6 +148,7 @@ public class AuthService {
     public void resendVerification(String email) {
         userRepository.findByEmail(email).ifPresent(user -> {
             if (user.isEmailVerified()) return;
+            if (withinCooldown(user.getEmailVerificationExpiresAt(), VERIFICATION_TOKEN_VALIDITY_HOURS * 60L * 60)) return;
             String token = generateToken();
             user.issueEmailVerificationToken(token, OffsetDateTime.now().plusHours(VERIFICATION_TOKEN_VALIDITY_HOURS));
             emailService.sendVerificationEmail(user.getEmail(), buildVerifyUrl(token));
@@ -150,13 +156,22 @@ public class AuthService {
     }
 
     // 존재하지 않는 이메일이어도 항상 성공처럼 응답(컨트롤러 쪽에서) — 가입 여부를 추측할 수
-    // 있는 단서를 안 줌(사용자 열거 공격 방지)
+    // 있는 단서를 안 줌(사용자 열거 공격 방지). 쿨다운에 걸려도 똑같이 조용히 끝남(같은 이유)
     public void forgotPassword(String email) {
         userRepository.findByEmail(email).ifPresent(user -> {
+            if (withinCooldown(user.getPasswordResetExpiresAt(), RESET_TOKEN_VALIDITY_MINUTES * 60L)) return;
             String token = generateToken();
             user.issuePasswordResetToken(token, OffsetDateTime.now().plusMinutes(RESET_TOKEN_VALIDITY_MINUTES));
             emailService.sendPasswordResetEmail(user.getEmail(), buildResetUrl(token));
         });
+    }
+
+    // expiresAt이 있으면 거기서 validitySeconds만큼 빼서 발급 시각을 구하고, 그로부터
+    // RESEND_COOLDOWN_SECONDS가 아직 안 지났으면 true
+    private boolean withinCooldown(OffsetDateTime expiresAt, long validitySeconds) {
+        if (expiresAt == null) return false;
+        OffsetDateTime issuedAt = expiresAt.minusSeconds(validitySeconds);
+        return issuedAt.plusSeconds(RESEND_COOLDOWN_SECONDS).isAfter(OffsetDateTime.now());
     }
 
     // 사장님(User)과 직원(ShopUser)이 토큰을 같은 공개 엔드포인트로 재설정함 — 프론트 화면도

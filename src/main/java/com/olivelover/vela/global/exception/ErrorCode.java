@@ -52,6 +52,7 @@ public enum ErrorCode {
     CONSULTATION_HAS_BOOKINGS(HttpStatus.CONFLICT, "이 상담에서 생성된 예약이 있어 삭제할 수 없습니다."),
     BOOKING_PAYMENT_CONFIRMED(HttpStatus.CONFLICT, "결제 확인된 예약은 삭제할 수 없습니다. 수납 정보에서 결제를 먼저 취소해 주세요."),
     BOOKING_CANCEL_REQUIRES_REFUND(HttpStatus.CONFLICT, "결제 확인된 예약은 상태만으로 취소할 수 없습니다. 환불 처리를 먼저 진행해 주세요."),
+    PASSWORD_RESET_COOLDOWN(HttpStatus.CONFLICT, "방금 재설정 메일을 보냈어요. 잠시 후 다시 시도해주세요."),
     BOOKING_NOT_REFUNDABLE(HttpStatus.CONFLICT, "환불할 수 있는 결제 내역이 없습니다."),
     BOOKING_ALREADY_REFUNDED(HttpStatus.CONFLICT, "이미 환불된 예약입니다."),
     BOOKING_GROUP_REFUND_NOT_SUPPORTED(HttpStatus.CONFLICT, "그룹 예약은 아직 환불을 지원하지 않습니다."),

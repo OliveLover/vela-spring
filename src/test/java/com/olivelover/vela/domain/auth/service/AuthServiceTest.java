@@ -722,6 +722,22 @@ class AuthServiceTest {
 
             verify(emailService, never()).sendVerificationEmail(any(), any());
         }
+
+        // AUTH-06-S04
+        @Test
+        void 방금_보냈으면_쿨다운으로_재발송_안_한다() {
+            // 2026-11-09 추가 — 발급시각을 "만료시각 - 유효기간(24시간)"으로 역산해서, 그로부터
+            // 60초가 안 지났으면 조용히 무시함(연타 방지). 1분 전에 발급된 것처럼 세팅
+            User user = userOf(UUID.randomUUID(), "pending@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "emailVerified", false);
+            ReflectionTestUtils.setField(user, "emailVerificationExpiresAt",
+                    OffsetDateTime.now().plusHours(24).minusSeconds(10));
+            when(userRepository.findByEmail("pending@vela.test")).thenReturn(Optional.of(user));
+
+            authService.resendVerification("pending@vela.test");
+
+            verify(emailService, never()).sendVerificationEmail(any(), any());
+        }
     }
 
     @Nested
@@ -750,6 +766,30 @@ class AuthServiceTest {
             authService.forgotPassword("none@vela.test");
 
             verify(emailService, never()).sendPasswordResetEmail(any(), any());
+        }
+
+        // AUTH-07-S03
+        @Test
+        void 방금_보냈으면_쿨다운으로_재발송_안_한다() {
+            User user = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "passwordResetExpiresAt", OffsetDateTime.now().plusMinutes(60).minusSeconds(10));
+            when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(user));
+
+            authService.forgotPassword("owner@vela.test");
+
+            verify(emailService, never()).sendPasswordResetEmail(any(), any());
+        }
+
+        // AUTH-07-S04
+        @Test
+        void 쿨다운이_지났으면_다시_보낸다() {
+            User user = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+            ReflectionTestUtils.setField(user, "passwordResetExpiresAt", OffsetDateTime.now().plusMinutes(60).minusSeconds(90));
+            when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(user));
+
+            authService.forgotPassword("owner@vela.test");
+
+            verify(emailService).sendPasswordResetEmail(eq("owner@vela.test"), any());
         }
     }
 

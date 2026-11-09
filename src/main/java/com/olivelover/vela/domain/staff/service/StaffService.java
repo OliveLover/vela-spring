@@ -45,8 +45,9 @@ public class StaffService {
 
     private static final String AVATAR_PRESET_PREFIX = "profile-image/default/";
     private static final Set<String> ALLOWED_AVATAR_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
-    // AuthService의 비밀번호 재설정 토큰과 동일한 유효기간
+    // AuthService의 비밀번호 재설정 토큰과 동일한 유효기간/쿨다운
     private static final int RESET_TOKEN_VALIDITY_MINUTES = 60;
+    private static final int RESEND_COOLDOWN_SECONDS = 60;
 
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
@@ -222,6 +223,15 @@ public class StaffService {
     // /auth/reset-password(공개 엔드포인트, User/ShopUser 둘 다 토큰으로 찾아봄)로 처리됨
     public void resetStaffPassword(UUID shopId, UUID shopUserId) {
         ShopUser shopUser = findOwnedShopUser(shopId, shopUserId);
+        // 사장님/매니저가 실수로 연타해도 메일이 여러 통 안 나가게 쿨다운(AuthService와 동일한
+        // 이유) — 여긴 로그인한 사장님이 자기 직원한테 보내는 거라 숨길 이유가 없으니, 조용히
+        // 무시하는 대신 명확한 에러로 알려줌(자기서비스인 forgotPassword/resendVerification과의 차이)
+        if (shopUser.getPasswordResetExpiresAt() != null) {
+            OffsetDateTime issuedAt = shopUser.getPasswordResetExpiresAt().minusMinutes(RESET_TOKEN_VALIDITY_MINUTES);
+            if (issuedAt.plusSeconds(RESEND_COOLDOWN_SECONDS).isAfter(OffsetDateTime.now())) {
+                throw new BusinessException(ErrorCode.PASSWORD_RESET_COOLDOWN);
+            }
+        }
         String token = generateToken();
         shopUser.issuePasswordResetToken(token, OffsetDateTime.now().plusMinutes(RESET_TOKEN_VALIDITY_MINUTES));
         emailService.sendPasswordResetEmail(shopUser.getEmail(), buildResetUrl(token));

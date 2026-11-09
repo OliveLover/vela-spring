@@ -397,6 +397,22 @@ class StaffServiceTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
         }
+
+        // STAFF-06-S04
+        @Test
+        void 방금_보냈으면_쿨다운으로_PASSWORD_RESET_COOLDOWN() {
+            UUID shopUserId = UUID.randomUUID();
+            ShopUser shopUser = shopUserOf(shopUserId, shop, "staff@vela.test", "직원", Role.STAFF);
+            ReflectionTestUtils.setField(shopUser, "passwordResetExpiresAt",
+                    java.time.OffsetDateTime.now().plusMinutes(60).minusSeconds(10));
+            when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+
+            assertThatThrownBy(() -> staffService.resetStaffPassword(shopId, shopUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.PASSWORD_RESET_COOLDOWN);
+            verify(emailService, never()).sendPasswordResetEmail(any(), any());
+        }
     }
 
     @Nested
