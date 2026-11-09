@@ -928,6 +928,48 @@ class BookingServiceTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.BOOKING_TIME_CONFLICT);
         }
+
+        // BKG-05-S09
+        @Test
+        void 결제_확인된_예약을_취소로_바꾸려하면_BOOKING_CANCEL_REQUIRES_REFUND() {
+            UUID bookingId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            Booking booking = bookingOf(bookingId, customer, null);
+            ReflectionTestUtils.setField(booking, "paymentConfirmedAt", OffsetDateTime.now());
+            BookingItem item = itemOf(booking);
+            Service serviceEntity = serviceOf(serviceId, shop, 30000, 40);
+            UpdateBookingRequest request = new UpdateBookingRequest(
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "cancelled", null, 30000, 10000);
+            when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
+            when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
+
+            assertThatThrownBy(() -> service.updateBooking(shopId, bookingId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.BOOKING_CANCEL_REQUIRES_REFUND);
+        }
+
+        // BKG-05-S10
+        @Test
+        void 결제_확인_전_예약은_취소로_바꿀_수_있다() {
+            UUID bookingId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            Booking booking = bookingOf(bookingId, customer, null);
+            BookingItem item = itemOf(booking);
+            Service serviceEntity = serviceOf(serviceId, shop, 30000, 40);
+            UpdateBookingRequest request = new UpdateBookingRequest(
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "cancelled", null, 30000, 10000);
+            when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
+            when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
+
+            BookingResponse response = service.updateBooking(shopId, bookingId, request, actorUserId);
+
+            assertThat(response.status()).isEqualTo("cancelled");
+        }
     }
 
     @Nested
@@ -1409,6 +1451,33 @@ class BookingServiceTest {
             assertThat(customer.getCreditAmount()).isEqualTo(5000);
             assertThat(booking.getCreditDelta()).isEqualTo(0);
         }
+
+        // BKG-09-S07
+        @Test
+        void 환불하면_회원권_사용분도_복구된다() {
+            UUID bookingId = UUID.randomUUID();
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            Booking booking = bookingOf(bookingId, customer, null);
+            ReflectionTestUtils.setField(booking, "paymentConfirmedAt", OffsetDateTime.now());
+            ReflectionTestUtils.setField(booking, "membershipId", membershipId);
+            ReflectionTestUtils.setField(booking, "membershipDelta", 10000);
+            BookingItem item = itemOf(booking);
+            BookingPayment payment = paymentOf(booking, PaymentMethod.CARD, 20000);
+            CustomerMembership membership = membershipOf(customer, MembershipType.AMOUNT, 15000, null, null, OffsetDateTime.now().plusDays(30));
+            ReflectionTestUtils.setField(membership, "id", membershipId);
+            ReflectionTestUtils.setField(membership, "remainingAmount", 5000);
+            ProcessRefundRequest request = new ProcessRefundRequest(List.of(new PaymentLineItemRequest("CARD", 20000)), 0, "환불");
+            when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
+            when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
+            when(bookingPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId)).thenReturn(List.of(payment));
+            when(bookingRefundRepository.findByBookingIdOrderByCreatedAtAsc(bookingId)).thenReturn(List.of());
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            service.refundBooking(shopId, bookingId, request, actorUserId);
+
+            assertThat(membership.getRemainingAmount()).isEqualTo(15000);
+        }
     }
 
     @Nested
@@ -1807,6 +1876,37 @@ class BookingServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.BOOKING_REFUND_EXCEEDS_PAID);
+        }
+
+        // BKGRP-05-S06
+        @Test
+        void 그룹_환불하면_회원권_사용분도_복구된다() {
+            UUID groupId = UUID.randomUUID();
+            UUID membershipId = UUID.randomUUID();
+            Customer customer = customerOf(UUID.randomUUID(), shop);
+            BookingGroup group = groupOf(groupId, customer);
+            Booking booking1 = bookingOf(UUID.randomUUID(), customer, group);
+            ReflectionTestUtils.setField(booking1, "paymentConfirmedAt", OffsetDateTime.now());
+            ReflectionTestUtils.setField(booking1, "membershipId", membershipId);
+            ReflectionTestUtils.setField(booking1, "membershipDelta", 10000);
+            Booking booking2 = bookingOf(UUID.randomUUID(), customer, group);
+            ReflectionTestUtils.setField(booking2, "paymentConfirmedAt", OffsetDateTime.now());
+            BookingGroupPayment payment = groupPaymentOf(group, PaymentMethod.CARD, 50000);
+            BookingItem item1 = itemOf(booking1);
+            BookingItem item2 = itemOf(booking2);
+            CustomerMembership membership = membershipOf(customer, MembershipType.AMOUNT, 15000, null, null, OffsetDateTime.now().plusDays(30));
+            ReflectionTestUtils.setField(membership, "id", membershipId);
+            ReflectionTestUtils.setField(membership, "remainingAmount", 5000);
+            ProcessRefundRequest request = new ProcessRefundRequest(List.of(new PaymentLineItemRequest("CARD", 50000)), 0, "변심");
+            when(bookingGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+            when(bookingRepository.findByBookingGroupIdOrderByStartsAtAsc(groupId)).thenReturn(List.of(booking1, booking2));
+            when(bookingGroupPaymentRepository.findByBookingGroupIdOrderByCreatedAtAsc(groupId)).thenReturn(List.of(payment));
+            when(bookingItemRepository.findByBookingIdIn(any())).thenReturn(List.of(item1, item2));
+            when(customerMembershipRepository.findById(membershipId)).thenReturn(Optional.of(membership));
+
+            service.refundBookingGroup(shopId, groupId, request, actorUserId);
+
+            assertThat(membership.getRemainingAmount()).isEqualTo(15000);
         }
     }
 

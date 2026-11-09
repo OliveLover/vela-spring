@@ -478,6 +478,16 @@ public class BookingService {
         int billedAmount = Math.max(totalAmount - booking.getDiscountAmount(), 0);
         BookingStatus previousStatus = booking.getStatus();
         BookingStatus status = toBookingStatus(request.status());
+        // 이미 수납 완료된(결제 확인을 거친) 예약을 이 일반 수정 경로로 "취소"/"노쇼"로 바꾸면, 카드/
+        // 현금으로 받은 돈이 어떻게 처리됐는지 기록이 전혀 안 남고 회원권/구독 차감분도 되돌아가지
+        // 않았음(2026-11-09 발견) — deleteBooking()이 결제 확인된 예약의 삭제를 막는 것과 같은
+        // 이유로, 상태 변경도 막고 환불(refundBooking/refundBookingGroup, 둘 다 회원권/구독까지
+        // 제대로 되돌림)을 먼저 거치도록 유도함
+        boolean enteringTerminalStatus = (status == BookingStatus.CANCELLED || status == BookingStatus.NO_SHOW)
+                && previousStatus != status;
+        if (enteringTerminalStatus && booking.getPaymentConfirmedAt() != null) {
+            throw new BusinessException(ErrorCode.BOOKING_CANCEL_REQUIRES_REFUND);
+        }
         // 이 일반 수정 경로(날짜/담당자/메모 등)는 회원권·구독·선결제 차감을 건드리지 않으므로,
         // 결제 상태를 다시 계산할 때도 실결제(paidAmount)뿐 아니라 이미 적용돼 있던 차감분까지
         // 합쳐서 판단해야 함 — 안 그러면 회원권/구독/크레딧만으로 전액 커버된(paidAmount=0)
@@ -635,7 +645,11 @@ public class BookingService {
 
         List<BookingPayment> payments = bookingPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
         int totalPaid = payments.stream().mapToInt(BookingPayment::getAmount).sum();
-        if (payments.isEmpty() && Math.max(booking.getCreditDelta(), 0) == 0) {
+        // 카드/현금/계좌이체/크레딧이 하나도 없어도, 회원권/구독만으로 전액 결제된 예약은 여전히
+        // 환불 대상임(실제 돈은 안 돌려줘도 회원권/구독 사용분은 복구해야 함 — 2026-11-09 라이브
+        // 테스트로 발견: 이 가드가 "환불할 게 아예 없다"로 과하게 막고 있었음)
+        boolean hasMembershipOrSubscriptionUsage = booking.getMembershipDelta() != 0 || booking.getSubscriptionDelta() != 0;
+        if (payments.isEmpty() && Math.max(booking.getCreditDelta(), 0) == 0 && !hasMembershipOrSubscriptionUsage) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_REFUNDABLE);
         }
 
@@ -667,6 +681,13 @@ public class BookingService {
             customer.adjustCredit(creditRefundAmount);
             logCreditChange(customer, booking, creditBefore, "환불로 선결제 잔액 적립");
         }
+
+        // 크레딧처럼 이 예약이 썼던 회원권/구독 차감분도 되돌림(2026-11-09 발견된 누락 — 지금까지는
+        // 환불해도 회원권 남은 횟수/금액이 복구되지 않았음). 예약 자신의 membershipId/membershipDelta
+        // 필드는 "그 당시 실제로 썼던 기록"으로 그대로 두고(바로 위 markRefunded 주석과 동일한 설계
+        // 의도), 실제 CustomerMembership/CustomerSubscriptionItem 잔액만 복구함
+        reverseMembershipUsage(booking);
+        reverseSubscriptionUsage(booking);
 
         booking.markRefunded(creditRefundAmount, actor);
         customer.recordRefund();
@@ -706,7 +727,10 @@ public class BookingService {
         List<BookingGroupPayment> payments = bookingGroupPaymentRepository.findByBookingGroupIdOrderByCreatedAtAsc(groupId);
         int totalPaid = payments.stream().mapToInt(BookingGroupPayment::getAmount).sum();
         int maxCreditRefund = bookings.stream().mapToInt(b -> Math.max(b.getCreditDelta(), 0)).sum();
-        if (payments.isEmpty() && maxCreditRefund == 0) {
+        // 단건 환불과 동일한 이유(2026-11-09) — 회원권/구독만으로 전액 결제된 그룹도 환불 대상임
+        boolean hasMembershipOrSubscriptionUsage = bookings.stream()
+                .anyMatch(b -> b.getMembershipDelta() != 0 || b.getSubscriptionDelta() != 0);
+        if (payments.isEmpty() && maxCreditRefund == 0 && !hasMembershipOrSubscriptionUsage) {
             throw new BusinessException(ErrorCode.BOOKING_NOT_REFUNDABLE);
         }
 
@@ -740,6 +764,10 @@ public class BookingService {
         // 같은 패턴) — 전액이면 각 예약이 썼던 만큼 그대로, 일부만 돌려주면 앞 예약부터 채움
         int leftCredit = creditRefundAmount;
         for (Booking booking : bookings) {
+            // 크레딧과 별개로, 이 예약이 썼던 회원권/구독 차감분도 각자 되돌림(단건 환불과 동일한
+            // 이유로 2026-11-09 발견된 누락 — 그룹 환불도 지금까지 회원권/구독을 복구하지 않았음)
+            reverseMembershipUsage(booking);
+            reverseSubscriptionUsage(booking);
             int bookingShare = Math.max(booking.getCreditDelta(), 0);
             int take = Math.min(leftCredit, bookingShare);
             booking.markRefunded(take, actor);
