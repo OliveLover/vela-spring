@@ -4,6 +4,8 @@ import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemResponse;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionOverviewResponse;
@@ -54,8 +56,9 @@ public class CustomerSubscriptionService {
     private final SubscriptionPlanRepository subscriptionPlanRepository;
     private final SubscriptionPlanItemRepository subscriptionPlanItemRepository;
     private final ShopUserRepository shopUserRepository;
+    private final ShopActivityService shopActivityService;
 
-    public CustomerSubscriptionResponse purchase(UUID shopId, UUID customerId, PurchaseSubscriptionRequest request) {
+    public CustomerSubscriptionResponse purchase(UUID shopId, UUID customerId, PurchaseSubscriptionRequest request, UUID actorShopUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
         if (!customer.getShop().getId().equals(shopId)) {
@@ -94,6 +97,10 @@ public class CustomerSubscriptionService {
         List<CustomerSubscriptionItem> items = planItems.stream()
                 .map(planItem -> createItem(subscription, planItem))
                 .toList();
+
+        shopActivityService.record(shopId, actorShopUserId,
+                customer.getName() + "님에게 정기구독 \"" + plan.getName() + "\"을 판매했어요",
+                ShopActivityTargetType.CUSTOMER, customer.getId());
 
         return CustomerSubscriptionResponse.from(subscription, items);
     }

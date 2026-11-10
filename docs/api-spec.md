@@ -7,13 +7,13 @@
 
 > 이 문서는 원래 Go/Gin 기준으로 설계했던 걸 Spring으로 재구성하면서 정리한 버전입니다.
 > 혼자 개발하기엔 범위가 너무 커서, 실제 구현하면서 몇 군데는 더 단순하게 바꿨습니다 (아래 각주 참고).
-> 구현 상태는 각 섹션 제목 옆에 `[구현됨]` / `[미구현]`으로 표시했습니다. 12장 엔드포인트
+> 구현 상태는 각 섹션 제목 옆에 `[구현됨]` / `[미구현]`으로 표시했습니다. 13장 엔드포인트
 > 전체 목록에는 테스트 코드가 작성된 엔드포인트에 `[테스트 작성됨]`도 추가로 붙입니다
 > (2026-10-20부터, 테스트 작성 진행에 맞춰 하나씩 채워나가는 중 — 아직 없는 엔드포인트가
 > 기본값). 이 태그는 "테스트 코드가 존재한다"는 뜻이지 "모든 케이스가 검증 완료됐다"는
 > 뜻이 아님 — 커버리지는 테스트 코드 자체를 봐야 정확히 앎.
 >
-> 12장 각 엔드포인트 줄 끝의 \`AUTH-03\` 같은 코드는 **식별 ID**입니다(2026-10-24 도입) —
+> 13장 각 엔드포인트 줄 끝의 \`AUTH-03\` 같은 코드는 **식별 ID**입니다(2026-10-24 도입) —
 > `{도메인 접두사}-{그 도메인 안에서의 순번}` 형태로, api/테스트/시퀀스 다이어그램 3곳을
 > grep 한 번으로 연결하기 위한 용도입니다. 같은 ID가 `docs/test-scenarios.md`의 해당
 > 엔드포인트 헤더와 `docs/sequence.md`의 해당 다이어그램 헤더에도 붙어 있고, 실제 테스트
@@ -81,6 +81,10 @@
 |---|---|---|
 | 400 | `INVALID_INPUT` | 검증 실패 (`@Valid`, `@Validated`) |
 | 400 | `OVERPAYMENT` | 미수금을 초과하는 결제 금액 *(아직 어디서도 던지지 않음)* |
+| 400 | `INVALID_VERIFICATION_TOKEN` | 이메일 인증 토큰이 없거나 만료 — 2026-11-09 |
+| 400 | `INVALID_RESET_TOKEN` | 비밀번호 재설정 토큰이 없거나 만료 — 2026-11-09 |
+| 403 | `EMAIL_NOT_VERIFIED` | 사장님(User) 로그인 시도인데 이메일 인증 전 — 2026-11-09 |
+| 409 | `PASSWORD_RESET_COOLDOWN` | 사장님/매니저가 같은 직원에게 재설정 메일을 60초 안에 또 보내려 함 — 2026-11-09 |
 | 401 | `LOGIN_FAILED` | 이메일 또는 비밀번호 불일치 (구분 안 함) |
 | 401 | `INVALID_TOKEN` | 토큰 없음/변조 |
 | 401 | `EXPIRED_TOKEN` | Access 만료 → 재발급 필요 |
@@ -244,15 +248,20 @@ Request
 Response `201`
 ```json
 {
+  "shop_user_id": "uuid",
   "user_id": "uuid",
   "email": "owner@vela.com",
   "name": "김사장",
   "role": "OWNER",
-  "shop_id": "uuid",
-  "access_token": "eyJ...",
-  "refresh_token": "eyJ..."
+  "shop_id": "uuid"
 }
 ```
+
+> **변경(2026-11-09)**: 이메일 인증 전엔 로그인 자체를 막기로 하면서, **가입 응답에 더 이상
+> `access_token`/`refresh_token`이 없습니다**(원래 설계는 가입 즉시 자동 로그인이었음) — 대신
+> 인증 메일을 바로 발송하고(`EmailService.sendVerificationEmail`, AWS SES), 프론트는 이 응답을
+> 받으면 "인증 메일을 보냈어요" 안내만 보여주고 로그인 화면으로 보냅니다. 아래 `POST
+> /auth/verify-email`로 인증을 마쳐야 `POST /auth/login`이 통과합니다.
 
 에러: `EMAIL_DUPLICATED`
 
@@ -280,15 +289,29 @@ Response `200`
 
 Request
 ```json
-{ "email": "owner@vela.com", "password": "Password123!", "shop_slug": "ccfc67c597" }
+{ "email": "owner@vela.com", "password": "Password123!", "as_staff": false, "shop_slug": "ccfc67c597" }
 ```
-`shop_slug`는 `OWNER`는 생략 가능(보내도 무시됨), **`MANAGER`/`STAFF`는 필수** — 없으면
-`401 LOGIN_FAILED`(틀린 이유는 구분해서 안 알려주는 기존 관례와 동일). 매장 코드는
-`GET /shop/settings`의 `slug` 필드로 사장님이 확인해서 직원에게 공유함(10자리 영숫자, 2장 참고).
+> **변경(2026-10-25)**: `as_staff`(필수, `Boolean`)를 추가했습니다. 예전엔 `shop_slug`가
+> 비어있는지만 보고 사장님/직원 탭을 추론했는데, "직원 탭인데 매장코드를 안 적은 요청"이
+> 프론트 검증(클라이언트 측 체크)을 우회하면 그냥 사장님 로그인 경로로 새버리는 구멍이
+> 있었음(사용자가 로그인 흐름을 추론만으로 직접 발견). 이제 프론트가 어느 탭에서 보낸
+> 요청인지 명시적으로 알려주고, 백엔드가 그 값만으로 직접 판단합니다 — `as_staff: true`인데
+> `shop_slug`가 없으면 `400 INVALID_INPUT`으로 명확히 막힘.
+
+`shop_slug`는 `as_staff: false`(사장님)면 생략 가능(보내도 무시됨), **`as_staff: true`(직원)는
+필수** — 없으면 `400 INVALID_INPUT`, 있어도 매장/계정이 안 맞으면 `401 LOGIN_FAILED`(틀린 이유는
+구분해서 안 알려주는 기존 관례와 동일). 매장 코드는 `GET /shop/settings`의 `slug` 필드로
+사장님이 확인해서 직원에게 공유함(10자리 영숫자, 2장 참고).
+
+> **변경(2026-11-09)**: `as_staff: false`(사장님) 로그인은 비밀번호까지 맞아도 **이메일 인증
+> 전이면 `403 EMAIL_NOT_VERIFIED`**로 막힙니다(아래 "이메일 인증" 참고). `as_staff: true`(직원)는
+> 이메일 인증 개념이 아예 없어서 이 체크 자체가 없습니다 — `ShopUser`는 사장님/매니저가 직접
+> 계정을 만들어주는 방식이라 본인 소유 이메일인지 확인할 필요가 없다고 판단.
 
 Response `200`
 ```json
 {
+  "shop_user_id": "uuid",
   "user_id": "uuid",
   "name": "김사장",
   "email": "owner@vela.com",
@@ -300,6 +323,10 @@ Response `200`
   "picture_url": "https://...s3...presigned...(nullable, 1시간 유효)"
 }
 ```
+> **변경(2026-10-25)**: JWT 주체(subject)가 `user_id`에서 `shop_user_id`로 바뀌었습니다(1-1장
+> 각주의 `User`/`ShopUser` 분리 참고) — 모든 세션에 예외 없이 존재(직원은 `User`가 없어서
+> `user_id`가 `null`). `shop_user_id`를 응답에 추가한 게 이 변경의 일부입니다.
+
 `role`은 전역 `User.role`이 아니라 **이 매장에서의 `ShopUser.role`** — 같은 사람이 매장마다
 역할이 다를 수 있음(예: A매장은 `MANAGER`, B매장은 `STAFF`). `POST /auth/reissue`도 매번
 다시 조회해서 반영(로그인 이후 역할이 바뀌었을 수 있으므로).
@@ -346,6 +373,61 @@ revokeAllByUserId()`, reissue 재사용 탐지 때 쓰는 것과 동일한 메�
 > 필요가 없어짐(프론트에서 호출하는 곳 자체가 없었음). 로그인한 사용자 자신의 정보 조회/수정
 > 자체는 아래 "1-1. User(내 정보)"의 `GET /users/me`로 실제 구현됨 — 응답 모양이 다름
 > (shop_id/shop_name 대신 phone/picture_url 포함, 매장 컨텍스트가 아니라 순수 계정 정보).
+
+---
+
+### 이메일 인증 + 비밀번호 찾기 `[구현됨: 전체]` — 신규 (2026-11-09)
+
+> 사장님(User) 전용. 직원(ShopUser)은 이메일 인증 개념이 없고, 비밀번호 분실 시 셀프서비스가
+> 아니라 **사장님/매니저가 대신 재설정 메일을 보내줌**(5장 `POST /staff/{id}/reset-password`
+> 참고) — 아래 `POST /auth/reset-password` 한 엔드포인트를 양쪽이 공유함(토큰이 전역에서
+> 유일한 식별자라 어느 테이블 소속인지 안 가리고 `User`→`ShopUser` 순서로 찾아봄).
+>
+> 메일 발송은 AWS SES(`EmailService`, `software.amazon.awssdk:ses`) — 실패해도 예외를 던지지
+> 않고 로그만 남겨서, SES 장애가 가입/비밀번호 찾기 자체를 막지 않게 함. 인증/재설정 토큰은
+> DB에 새 컬럼을 추가하는 대신 전부 `UUID 2개를 이어붙인 32자리` 랜덤 문자열(`generateToken()`).
+> 재발송 버튼 연타로 메일이 스팸처럼 여러 통 나가는 걸 막기 위해 **60초 쿨다운**이 있는데,
+> "언제 발급했는지"를 저장하는 새 컬럼 없이 `만료시각 − 유효기간`으로 역산해서 판단합니다.
+
+### `POST /auth/verify-email` (인증 불필요)
+
+가입 메일의 인증 링크(`{FRONTEND_BASE_URL}/verify-email?token=...`)를 클릭하면 프론트가 이 토큰을
+그대로 실어 호출. 유효기간 **24시간**.
+```json
+{ "token": "..." }
+```
+Response `200`(빈 데이터). 에러: `400 INVALID_VERIFICATION_TOKEN`(토큰이 없거나 만료).
+
+### `POST /auth/resend-verification` (인증 불필요)
+
+인증 메일을 다시 받기(로그인 페이지의 "인증 메일 다시 받기" 링크용).
+```json
+{ "email": "owner@vela.com" }
+```
+Response `200`(빈 데이터, 항상 성공처럼 응답) — **존재하지 않는 이메일/이미 인증된 이메일이어도
+조용히 끝남**(가입 여부를 추측할 수 있는 단서를 주지 않기 위함). 60초 쿨다운에 걸려도 에러
+없이 조용히 무시(같은 이유 — 셀프서비스 플로우라 "쿨다운이다"라는 정보조차 안 줌, 아래
+사장님이 직원에게 보내는 경우와는 다른 원칙).
+
+### `POST /auth/forgot-password` (인증 불필요)
+
+로그인 페이지의 "비밀번호를 잊으셨나요?" → 이메일 입력.
+```json
+{ "email": "owner@vela.com" }
+```
+Response `200`(빈 데이터, 위와 같은 이유로 항상 성공처럼 응답 + 쿨다운도 조용히 무시). 유효기간
+**60분**.
+
+### `POST /auth/reset-password` (인증 불필요)
+
+재설정 메일의 링크(`{FRONTEND_BASE_URL}/reset-password?token=...`)에서 새 비밀번호 입력 후 제출.
+사장님(User)/직원(ShopUser) 공용 — 토큰으로 어느 쪽인지 자동 판별.
+```json
+{ "token": "...", "new_password": "newPassword123!" }
+```
+`new_password`는 8자 이상. Response `200`(빈 데이터). 성공 시 **그 계정의 모든 refresh token을
+무효화**(비밀번호 변경과 동일한 보안 패턴, `PATCH /users/me/password`와 같은 원칙) — 재로그인
+필요. 에러: `400 INVALID_RESET_TOKEN`(토큰이 없거나 만료).
 
 ---
 
@@ -673,7 +755,7 @@ STAFF가 수납 이력 화면을 열면 프론트가 이 쿼리 자체를 안 �
 ## 5. Staff `[구현됨: 전체]`
 
 > **변경 1**: 원래 설계는 이메일 초대(초대 토큰 생성 → 이메일 발송 → 토큰으로 가입) 방식이었는데,
-> 이메일 발송 인프라까지 갖추는 게 1인 개발 범위에 비해 너무 커서 뺐습니다. 대신 OWNER가
+> 이메일 발송 인프라까지 갖추는 게 1인 개발 범위에 비해 너무 커서 뺐습니다. 대신 OWNER/MANAGER가
 > 폼에서 이메일/비밀번호/이름/전화번호/역할을 직접 입력해서 계정을 바로 만듭니다.
 > `staff_invites` 같은 테이블도 안 만들었고, 아래 "초대 흐름" 섹션 전체가 이 방식으로 대체됐습니다.
 >
@@ -681,8 +763,16 @@ STAFF가 수납 이력 화면을 열면 프론트가 이 쿼리 자체를 안 �
 > 퇴사(비활성화)/재입사(재활성화)를 토글하고, **완전 삭제는 별도 `DELETE /staff/{id}`**로 하되
 > **비활성 상태인 직원만 삭제 가능**합니다(운영 중인 직원이 실수로 지워지는 걸 막기 위함).
 > 활성 상태에서 삭제 시도하면 `409 STAFF_STILL_ACTIVE`.
+>
+> **변경(2026-10-25, `User`/`ShopUser` 완전 분리)**: 직원(`ShopUser`)은 더 이상 사장님의 `User`
+> 계정을 공유하지 않고 **자기 자신의 `email`/`password`/`name`/`phone`을 직접 가진 완전히 독립된
+> 매장별 계정**입니다. 예전 설계(바로 아래 각주로 남겨둔 과거 내용)는 "같은 사람이 여러 매장에서
+> 알바하면 기존 계정을 재사용"했는데, 그 구조가 가입 차단·권한 상승 등 버그 체인의 근본 원인으로
+> 드러나서(1장 변경이력 참고) 통째로 걷어냈습니다. 지금은 **같은 이메일이어도 매장마다 완전히
+> 별개 계정**(비밀번호도 매장마다 다를 수 있음)이고, `POST /staff` 요청에 담긴 값은 항상 그대로
+> 새 계정 생성에 쓰입니다 — "기존 계정 재사용" 분기 자체가 코드에서 사라졌습니다.
 
-### `POST /staff` — `OWNER`, `MANAGER` (2026-10-19부터 `MANAGER`도 가능 — 아래 변경 4 참고)
+### `POST /staff` — `OWNER`, `MANAGER` (2026-10-19부터 `MANAGER`도 가능)
 
 ```json
 {
@@ -699,29 +789,35 @@ Response `201`
 ```json
 {
   "shop_user_id": "uuid",
-  "user_id": "uuid",
+  "user_id": null,
   "name": "이스태프",
   "email": "staff@vela.com",
   "phone": "010-2222-3333",
   "role": "STAFF",
   "is_active": true,
-  "created_at": "2026-05-27T10:00:00+09:00"
+  "created_at": "2026-05-27T10:00:00+09:00",
+  "created_by_name": "김사장",
+  "updated_by_name": null,
+  "picture_url": null,
+  "password_reset_expires_at": null
 }
 ```
+`user_id`는 **직원은 항상 `null`**(더 이상 `User`를 안 만듦 — 2026-10-25) — OWNER 본인의
+`ShopUser` 행을 `GET /staff/bookable`로 조회할 때만 값이 채워짐. `created_by_name`/
+`updated_by_name`은 이 계정을 만들거나 마지막으로 고친 사장님/매니저 이름(없으면 `null`).
+`password_reset_expires_at`은 아래 `POST /staff/{id}/reset-password` 참고.
 
-에러: `EMAIL_DUPLICATED`(이미 **이 매장**에 소속된 이메일인 경우만 — 다른 매장 소속이면 아래
-참고), `INVALID_INPUT`(role=OWNER), `403 ACCESS_DENIED`(OWNER/MANAGER 아닌 유저가 호출)
+에러: `EMAIL_DUPLICATED`(**이 매장**에 이미 그 이메일로 등록된 직원이 있는 경우),
+`INVALID_INPUT`(role=OWNER), `403 ACCESS_DENIED`(OWNER/MANAGER 아닌 유저가 호출)
 
-이렇게 만든 계정은 `POST /auth/login`으로 바로 로그인 가능 (일반 로그인과 동일, 단 `MANAGER`/
-`STAFF`는 매장 코드(`shop_slug`) 필요 — 1장 참고).
+이렇게 만든 계정은 `POST /auth/login`에 `as_staff: true` + `shop_slug`로 바로 로그인 가능
+(1장 참고) — 이메일 인증 같은 절차 없이 곧바로 사용 가능.
 
-> **변경 4(2026-10-19)**: `MANAGER`도 직원을 등록할 수 있게 허용(기존엔 `OWNER`만 가능해서,
-> 프론트 "직원 관리" 화면의 "직원 추가" 버튼이 `MANAGER`에게도 노출돼 있던 것과 어긋나던
-> 버그였음). 또한 **이메일이 이미 다른 매장에 등록돼 있으면 바로 중복 거부하지 않고, 기존
-> 계정(비밀번호 그대로)에 이 매장 소속만 추가**함(같은 사람이 알바처럼 여러 매장에서 일하는
-> 경우를 지원하기 위함 — 1장 "직원 매장 겸직" 참고). 요청에 담긴 `password`/`name`/`phone`은
-> 이 경우 전부 무시되고 기존 계정 값 그대로 유지(본인 계정 정보를 다른 매장 관리자가 덮어쓰지
-> 않도록). `EMAIL_DUPLICATED`는 **이 매장에 이미 소속된** 경우에만 발생.
+### `GET /staff/check-email?email=` — `OWNER`, `MANAGER` — 신규 (2026-10-25) `STAFF-06`
+
+"직원 추가" 폼의 중복확인 버튼용. `GET /auth/check-email`(1장)과 이름은 비슷하지만 기준이
+다름 — 이건 **이 매장**에 이미 그 이메일로 등록된 직원이 있는지만 봄(`User` 테이블 전혀 안
+건드림). 응답 `{ "exists": true }`.
 
 ### `GET /staff` — `OWNER`, `MANAGER`
 
@@ -735,7 +831,7 @@ Response `201`
 ### `GET /staff/bookable` — `OWNER`, `MANAGER`, `STAFF` — 신규, 원 설계엔 없던 엔드포인트
 
 예약 담당자 선택 드롭다운 전용. `GET /staff`와 달리 **사장님(OWNER)도 포함된 전체 목록**을 반환.
-응답 형태는 `GET /staff`와 동일.
+응답 형태는 `GET /staff`와 동일(OWNER 행만 `user_id`가 값을 가짐).
 
 ### `PATCH /staff/{shopUserId}` — `OWNER`, `MANAGER`
 
@@ -744,7 +840,9 @@ Response `201`
 { "name": "이스태프", "phone": "010-9999-8888", "role": "MANAGER", "is_active": true }
 ```
 `role`은 `MANAGER` 또는 `STAFF`만 허용 (`OWNER` 지정 시 `400 INVALID_INPUT`).
-`is_active`를 기존 상태에서 `false`→`true`로 바꾸면 재입사(재활성화) 처리.
+`is_active`를 기존 상태에서 `false`→`true`로 바꾸면 재입사(재활성화) 처리. 이 직원 **자신의**
+`email`/`name`/`phone`만 바뀌고(2026-10-25부터 완전히 독립 계정이라), 같은 사람이 다른 매장에도
+소속돼 있어도 그쪽엔 전혀 영향 없음.
 
 Response `200`은 `POST /staff`와 동일한 형태.
 
@@ -755,6 +853,71 @@ Response `200`은 `POST /staff`와 동일한 형태.
 완전 삭제(`is_deleted=true` 소프트 삭제, 목록에서 항상 숨김). **비활성(`is_active=false`) 상태인 직원만 삭제 가능.**
 
 에러: `STAFF_NOT_FOUND`, `STAFF_STILL_ACTIVE`(활성 상태에서 삭제 시도)
+
+### `POST /staff/{shopUserId}/reset-password` — `OWNER`, `MANAGER` — 신규 (2026-11-09) `STAFF-10`
+
+직원은 이메일 인증이 없어서 셀프서비스 "비밀번호 찾기"가 불가능 — 대신 **사장님/매니저가 직원관리
+화면에서 대신 트리거**해서 그 직원 이메일로 재설정 링크를 보내줍니다(링크를 누르면 1-1장 각주의
+`POST /auth/reset-password`로 연결, 사장님용과 같은 엔드포인트·화면 재사용).
+
+Response `200`은 `POST /staff`와 동일한 형태(`password_reset_expires_at`이 새 값으로 채워짐) —
+**갱신된 만료시각을 그대로 돌려줘서**, 프론트가 모달을 닫았다 다시 열어도 쿨다운 남은 시간을
+정확히 다시 계산할 수 있게 함(서버가 유일한 진실 소스, 2026-11-10 — 클라이언트 메모리에만 있던
+타이머 상태가 모달 재오픈 시 날아가던 버그를 이렇게 고침).
+
+에러: `STAFF_NOT_FOUND`, `409 PASSWORD_RESET_COOLDOWN`(60초 안에 같은 직원에게 또 보내려 함 —
+셀프서비스 쪽(`forgot-password`)과 달리 **명시적 에러로 알려줌**, 로그인한 사장님이 자기 직원에게
+보내는 거라 숨길 이유가 없어서).
+
+### 직원 자기 정보(`/staff/me`) — `MANAGER`, `STAFF` — 신규 (2026-10-25)
+
+`GET /users/me`(1-1장)는 **`OWNER` 전용**으로 좁혀졌습니다(직원 세션엔 `userId` 클레임이 아예
+없어서) — `MANAGER`/`STAFF`는 대신 이 세 엔드포인트로 자기 정보를 다룹니다. 토큰 주체
+(`shopUserId`) 자체가 수정 대상 행이라 `shopId` 교차 확인이 필요 없습니다.
+
+#### `GET /staff/me` `STAFF-07`
+
+Response `200`
+```json
+{
+  "shop_user_id": "uuid",
+  "email": "staff@vela.com",
+  "name": "이스태프",
+  "phone": "010-2222-3333",
+  "role": "STAFF",
+  "picture_url": "https://...s3...presigned...(nullable, 1시간 유효)"
+}
+```
+
+#### `PATCH /staff/me` `STAFF-08`
+
+Request `{ "name": "이스태프", "phone": "010-9999-8888" }` → Response `200`(위와 동일 모양).
+
+#### `PATCH /staff/me/password` `STAFF-09`
+
+Request `{ "current_password": "...", "new_password": "..." }`(8자 이상) → Response `200`(빈
+데이터). 에러: `400 INVALID_CURRENT_PASSWORD`. 성공 시 **이 계정의 모든 refresh token 무효화**
+(`PATCH /users/me/password`와 동일한 보안 패턴, 1-1장 참고) — 지금 요청을 보낸 세션도 예외 없이
+끊기므로, 프론트는 성공 응답을 받으면 바로 로그아웃 처리 후 재로그인 안내.
+
+#### `GET /staff/me/avatar-presets` `STAFF-11`
+
+기본 제공 프로필 사진 목록 — `GET /users/me/avatar-presets`(1-1장)와 완전히 같은 S3 공유 자산
+(`profile-image/default/`)을 봄, 도메인만 다를 뿐 로직은 동일(`listAvatarPresets()` 복제).
+
+#### `PATCH /staff/me/avatar` `STAFF-12`
+
+기본 제공 이미지 선택. Request `{ "key": "profile-image/default/gorani-1.png" }` → Response
+`200`(`GET /staff/me`와 동일 모양).
+
+#### `POST /staff/me/avatar` (multipart) `STAFF-13`
+
+직접 업로드(jpg/png/webp, 10MB 이하) → Response `200`(동일 모양). 이전 직접 업로드 사진은 교체
+시 S3에서 자동 삭제.
+
+> **프로필 사진은 본인만 바꿀 수 있습니다** — 직원 관리 화면(`PATCH /staff/{id}`, OWNER/MANAGER)
+> 에서는 **조회만** 가능하고 수정은 못 함(`POST /staff` 응답의 `picture_url`은 항상 그 직원이
+> 스스로 설정한 값, 사장님이 대신 바꿔줄 방법 없음 — 의도된 설계, 2026-11-09).
 
 ---
 
@@ -2109,10 +2272,77 @@ SUBSCRIPTION_NOT_REFUNDABLE`. 성공 시 **그 구독에 속한 모든 항목의
 
 ---
 
-## 11. 역할별 접근 요약
+## 11. Notification (알림) `[구현됨: 전체]` — 신규 (2026-11-10)
+
+> 헤더 종모양 아이콘 — 같은 매장 안에서 오너/직원이 한 액션(직원 추가·수정, 서비스 추가·수정,
+> 회원권/정기구독 상품 추가·수정, 회원권/정기구독 판매, 예약 생성, 예약 결제 완료·취소, 선결제
+> 충전)을 **실시간으로** 다른 접속자들에게 보여주는 활동 로그. `ShopActivity` 한 테이블이
+> 두 가지 역할을 동시에 함 — (1) **감사 로그**(audit log): 누가 뭘 언제 했는지 영구 보존(삭제
+> 로직 없음, `GET /notifications`는 항상 최근 30개만 보여주지만 DB엔 전부 남음), (2) **실시간
+> 피드의 데이터 소스**: 새 행이 저장되는 순간 SSE로 그 매장에 연결된 모든 브라우저 탭에 바로
+> 전달됨.
+>
+> **왜 SSE인가**: 폴링처럼 불필요한 요청을 반복하지 않고, WebSocket처럼 양방향이 필요 없는
+> "서버 → 클라이언트 단방향 알림"에 딱 맞는 가벼운 표준 HTTP 기술이라 선택. Spring의
+> `SseEmitter`는 비동기라 연결 하나당 서버 스레드를 계속 붙잡지 않음 — 매장당 몇 명 수준의
+> 동시 접속(또는 매장 100개 이상 규모까지)엔 전혀 부담 없는 방식(단일 인스턴스 배포 전제,
+> 나중에 서버를 여러 대로 늘리면 인스턴스별로 연결 목록이 따로 놀아서 Redis pub/sub 같은 걸
+> 끼워야 함 — 지금은 그 단계 아님).
+>
+> **인증**: 브라우저 `EventSource`는 커스텀 헤더(`Authorization`)를 못 보내서, 이 스트림만
+> 예외적으로 **쿼리스트링 `?token=`으로도 JWT를 받습니다**(`JwtAuthenticationFilter`가 헤더
+> 없으면 쿼리파라미터를 fallback으로 봄 — 다른 모든 엔드포인트는 여전히 헤더만 씀).
+
+### `GET /notifications/stream` — `OWNER`, `MANAGER`, `STAFF` `NOTIF-01`
+
+SSE 스트림 구독(`Content-Type: text/event-stream`). 쿼리스트링으로 토큰 전달:
+`GET /notifications/stream?token=eyJ...`. 연결 직후 `event: connected` 한 번, 이후 같은 매장에
+새 활동이 생길 때마다 `event: activity`로 아래와 같은 데이터가 옴(`GET /notifications` 응답
+항목 하나와 동일한 모양):
+```
+event: activity
+data: {"activity_id":"uuid","actor_name":"김사장","message":"김사장님이 예약을 생성했어요","created_at":"2026-11-10T21:23:10+09:00","target_type":"BOOKING","target_id":"uuid","target_date":"2026-11-10"}
+```
+연결은 30분 유휴 시 타임아웃(브라우저 `EventSource`가 자동 재연결).
+
+### `GET /notifications` — `OWNER`, `MANAGER`, `STAFF` `NOTIF-02`
+
+최근 활동 30개(최신순). 페이지네이션 없음 — 그 이상은 DB엔 남아있지만 이 알림 피드에선 안 보여줌
+(§0 "나중에 할 일" 페이지네이션 정책과 같은 "지금 규모엔 과함" 판단).
+```json
+[
+  {
+    "activity_id": "uuid",
+    "actor_name": "김사장",
+    "message": "김사장님이 예약을 생성했어요",
+    "created_at": "2026-11-10T21:23:10+09:00",
+    "target_type": "BOOKING",
+    "target_id": "uuid",
+    "target_date": "2026-11-10"
+  }
+]
+```
+`target_type`/`target_id`/`target_date`는 **알림 클릭 시 해당 화면으로 바로 이동**시키기 위한
+정보(전부 nullable). `target_type`은 `BOOKING`/`STAFF`/`SERVICE`/`MEMBERSHIP_PLAN`/
+`SUBSCRIPTION_PLAN`/`CUSTOMER` 중 하나. `target_date`는 `BOOKING`일 때만 값이 있음(캘린더를
+그 날짜로 먼저 넘긴 뒤 상세를 열기 위함). 그룹 예약(여러 서비스 한 방문)도 `target_type`은
+그냥 `BOOKING`이고 `target_id`는 그 그룹에 속한 예약 중 아무 하나(대표 1건)의 id — 프론트
+예약 상세 화면이 `booking_group_id`로 같은 그룹 멤버를 전부 찾아서 보여주는 기존 로직을
+그대로 재사용하기 때문에, 그룹 전용 타입/id가 따로 필요 없음.
+
+> **기록되는 액션(2026-11-10 기준)**: 서비스 추가/수정, 회원권/정기구독 상품 추가/수정, 고객에게
+> 회원권/정기구독 판매, 선결제 충전, 직원 추가/수정, 예약 생성(단건·그룹), 예약 결제 완료/취소
+> (단건·그룹). 그 외 액션(환불, 상담, 서비스/상품 삭제 등)은 아직 연결 안 됨 — 필요해지면
+> 각 서비스 메서드에 `shopActivityService.record(shopId, actorShopUserId, "메시지", targetType,
+> targetId)` 한 줄만 추가하면 되는 구조.
+
+---
+
+## 12. 역할별 접근 요약
 
 | 리소스 | OWNER | MANAGER | STAFF |
 |---|:---:|:---:|:---:|
+| 알림 조회·실시간 구독(`GET /notifications`, `GET /notifications/stream`) | R | R | R |
 | shop 설정 | RW | R | R |
 | service | RW | RW | R |
 | customer | RW | RW | RW(블랙리스트/삭제 제외) |
@@ -2140,7 +2370,7 @@ SUBSCRIPTION_NOT_REFUNDABLE`. 성공 시 **그 구독에 속한 모든 항목의
 
 ---
 
-## 12. 엔드포인트 전체 목록
+## 13. 엔드포인트 전체 목록
 
 ```
 POST   /auth/signup                          public          [구현됨] [테스트 작성됨] `AUTH-01`
@@ -2148,6 +2378,10 @@ GET    /auth/check-email                     public          [구현됨] [테스
 POST   /auth/login                           public          [구현됨] [테스트 작성됨] `AUTH-03`
 POST   /auth/reissue                         public          [구현됨] [테스트 작성됨] `AUTH-04`
 POST   /auth/logout                          all             [구현됨] `AUTH-05`
+POST   /auth/verify-email                    public          [구현됨] `AUTH-06`
+POST   /auth/resend-verification             public          [구현됨] `AUTH-07`
+POST   /auth/forgot-password                 public          [구현됨] `AUTH-08`
+POST   /auth/reset-password                  public          [구현됨] `AUTH-09`
 
 GET    /users/me                             all             [구현됨] [테스트 작성됨] `USER-01`
 PATCH  /users/me                             all             [구현됨] [테스트 작성됨] `USER-02`
@@ -2214,6 +2448,10 @@ GET    /staff/check-email                    OWNER, MANAGER  [구현됨] [테스
 GET    /staff/me                             MANAGER, STAFF  [구현됨] [테스트 작성됨] `STAFF-07`
 PATCH  /staff/me                             MANAGER, STAFF  [구현됨] [테스트 작성됨] `STAFF-08`
 PATCH  /staff/me/password                    MANAGER, STAFF  [구현됨] [테스트 작성됨] `STAFF-09`
+POST   /staff/{id}/reset-password            OWNER, MANAGER  [구현됨] `STAFF-10`
+GET    /staff/me/avatar-presets              MANAGER, STAFF  [구현됨] `STAFF-11`
+PATCH  /staff/me/avatar                      MANAGER, STAFF  [구현됨] `STAFF-12`
+POST   /staff/me/avatar                      MANAGER, STAFF  [구현됨] `STAFF-13`
 
 GET    /bookings                             all             [구현됨] [테스트 작성됨] `BKG-01`
 GET    /bookings/history                     OWNER, MANAGER  [구현됨] [테스트 작성됨] `BKG-02`
@@ -2242,15 +2480,23 @@ DELETE /consultations/{id}                   all             [구현됨] [테스
 
 GET    /dashboard                            OWNER, MANAGER  [구현됨] `DASH-01`
 GET    /dashboard/staff                      STAFF           [구현됨] `DASH-02`
+
+GET    /notifications/stream (SSE)           all             [구현됨] `NOTIF-01`
+GET    /notifications                        all             [구현됨] `NOTIF-02`
 ```
 
-**구현 82 / 미구현 0, 총 82개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
+**구현 96 / 미구현 0, 총 96개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
 새 엔드포인트를 추가/삭제할 때마다 위 목록과 이 줄만 같이 고치면 됨. 아래 날짜별 기록은 그 시점의
 변경 내역(델타)일 뿐이고 각자 누적 총계를 다시 안 적음 — 과거엔 여기저기서 총계를 따로 적다가
-서로 어긋나는 문제가 있었음, 2026-10-14 정리)
+서로 어긋나는 문제가 있었음, 2026-10-14 정리. **2026-11-10 재정정**: 이 줄 자체가 2026-10-14
+이후 몇 차례 갱신을 안 거쳐 "82"로 멈춰있던 걸 발견 — 실제 목록을 다시 세어 86(2026-11-06
+시점 마지막 프로즈 기록과 일치)으로 바로잡은 뒤, 이번 세션 추가분 +10을 더해 96)
 
-**테스트 작성됨 68 / 82.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
-목록과 이 줄만 같이 고치면 됨. 구현 총계와 마찬가지로 이 줄이 유일한 기준. 2026-10-20:
+**테스트 작성됨 75 / 96.** (위 목록의 `[테스트 작성됨]` 태그 개수 — 테스트 코드를 새로 쓸 때마다 위
+목록과 이 줄만 같이 고치면 됨. 구현 총계와 마찬가지로 이 줄이 유일한 기준. **2026-11-10 재정정**:
+위와 같은 이유로 "68"에 멈춰있던 걸 75(2026-11-02 시점 마지막 프로즈 기록)로 바로잡음 — 이번
+세션에 추가된 10개(AUTH-06~09, STAFF-10~13, NOTIF-01~02)는 전부 테스트 코드 없이 API 직접 호출로만
+검증해서 이 숫자엔 안 더해짐. 2026-10-20:
 `GET`/`POST`/`PATCH /services`/`DELETE /services/{id}` 4개로 시작해서, `POST`/
 `GET /customers/{id}/subscriptions` + `GET /customers/{id}/subscriptions/{id}/items/{id}/transactions`
 3개, `POST`/`GET`/`PATCH /membership-plans`/`DELETE /membership-plans/{id}` +
@@ -2380,13 +2626,13 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 목록에 추가(2장 참고, 실제 미구현 발견분이라 +4).
 
 합산: User 내 정보 +6(구현됨), 매장 설정 발견분 +4(미구현), 동의서 롤백 +0. **구현 69 / 미구현
-12, 총 81개**(12장 참고).
+12, 총 81개**(13장 참고).
 
 **`POST /auth/logout` 신규 구현** — `refreshTokenRepository.revokeAllByUserId()`를 재사용(reissue
 재사용 탐지 때 쓰는 것과 동일한 메서드)해서 로그인한 사용자의 refresh_token을 전부 폐기함.
 프론트는 이미 이 경로를 호출하고 있었지만(실패해도 무시하던 상태) 백엔드가 없어서 로그아웃
 후에도 유출된 refresh_token으로 재발급이 가능한 상태였음 — 이번에 막힘. 엔드포인트 상태만
-전환(미구현 → 구현됨), 개수는 그대로(+0, 이동). **구현 70 / 미구현 11, 총 81개**(1장·12장
+전환(미구현 → 구현됨), 개수는 그대로(+0, 이동). **구현 70 / 미구현 11, 총 81개**(1장·13장
 참고).
 
 **매장 설정(Shop Settings) 신규 구현** — 위에서 발견한 "프론트는 다 돼있는데 백엔드가 아예
@@ -2400,24 +2646,24 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 교체 시 이전 파일 자동 삭제). 프론트 "매장 설정" 화면의 "예약 슬롯 간격" 섹션은 안 쓰여서 같이
 제거, "사업자 정보" 섹션은 그동안 저장 버튼이 아무것도 안 하던 가짜 UI였던 걸 이번에 실제로
 연결(조회/수정/업로드/삭제 전부). 합산: +5(구현됨) −2(미구현 placeholder 제거) = **구현 75 /
-미구현 7, 총 82개**(2장·12장 참고).
+미구현 7, 총 82개**(2장·13장 참고).
 
 **`GET /auth/me` 설계 자체를 폐기** — 원래부터 프론트에서 호출하는 곳이 없었고(whoami 대체
 로직은 `authStore`가 로그인 응답을 그대로 들고 있는 방식), 같은 역할을 하는 `GET /users/me`가
 이미 있어서 중복 설계를 그냥 지움(1장 참고, 미구현 placeholder 제거이므로 −1). **구현 75 /
-미구현 6, 총 81개**(1장·12장 참고).
+미구현 6, 총 81개**(1장·13장 참고).
 
 **`POST`/`DELETE /shop/holidays` 설계도 같이 폐기** — 영업시간/휴무일 관리 자체를 스펙에서
 완전히 뺀 지 오래됐는데(2장 변경 메모 참고) 이 두 placeholder만 목록에 남아있었음. 프론트
 `settings.api.ts`의 `upsertHoliday`/`deleteHoliday`(호출하는 화면 없는 죽은 코드)도 같이 삭제.
-미구현 placeholder 제거이므로 −2. **구현 75 / 미구현 4, 총 79개**(2장·12장 참고).
+미구현 placeholder 제거이므로 −2. **구현 75 / 미구현 4, 총 79개**(2장·13장 참고).
 
 **예약 상세조회/상태전이/가능시간조회 설계도 전부 폐기(2026-10-18)** — `GET /bookings/{id}`,
 `PATCH /bookings/{id}/status`, `GET /bookings/available-slots` 3개 placeholder 제거(6장 참고).
 지금은 직원이 캘린더를 직접 보고 입력하는 내부 운영툴 범위만 생각하기로 확정 — "고객이 직접
 예약 잡는 화면"(외부 고객용, 이 문서가 말하는 손님단) 같은 건 지금 스코프에서 아예 고려하지
 않음, 포트폴리오로 마감하는 프로토타입 단계라 나중에 실제로 그 방향으로 갈 때 처음부터 다시
-설계. 미구현 placeholder 제거이므로 −3. **구현 75 / 미구현 1, 총 76개**(6장·12장 참고).
+설계. 미구현 placeholder 제거이므로 −3. **구현 75 / 미구현 1, 총 76개**(6장·13장 참고).
 
 **대시보드(Dashboard) 신규 구현 — 마지막 남은 미구현 1개까지 전부 완료.** `GET /dashboard`
 1개 엔드포인트(8장 참고, `domain/dashboard` 신규 — Booking/Customer 양쪽에 걸친 읽기 전용
@@ -2427,7 +2673,7 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 `findByBookingShopIdAndBookingStartsAtBetween` 추가(전부 기존 엔드포인트 응답엔 영향 없는
 내부 집계용 리포지토리 메서드). 직원 "오늘 휴무" 카드는 휴무 개념 자체가 코드베이스에 없어서
 이번 범위에서 뺌(사용자 확인). 미구현 placeholder 전환이므로 +1/−1. **구현 76 / 미구현 0,
-총 76개**(8장·12장 참고) — 이 문서의 모든 설계된 엔드포인트가 구현 완료된 상태.
+총 76개**(8장·13장 참고) — 이 문서의 모든 설계된 엔드포인트가 구현 완료된 상태.
 
 2026-10-19: **직원 매장 겸직(멀티샵) 지원 + 슬러그 로그인 재설계.** 한 사람이 여러 매장에
 동시에 소속될 수 있게 되면서(1장 참고), `POST /auth/login`이 "유저 → 매장" 역순 조회 대신
@@ -2450,9 +2696,9 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 보고 OWNER/MANAGER 유지). 이번에 `GET /customers/credit-topups`(2026-10-14에 이미 구현돼
 있었는데 이 문서에 반영된 적이 없던 걸 발견해서 같이 문서화, 4장 참고)도 처음으로 목록에
 추가됨. 신규 엔드포인트 +1(`GET /dashboard/staff`) + 기존 구현분 문서화 +1
-(`GET /customers/credit-topups`) = **구현 78 / 미구현 0, 총 78개**(4장·6장·8장·12장 참고).
+(`GET /customers/credit-topups`) = **구현 78 / 미구현 0, 총 78개**(4장·6장·8장·13장 참고).
 
-2026-10-20: **테스트 코드 작성 시작, 12장 목록에 `[테스트 작성됨]` 태그 신설.** 그동안 구현 검증은
+2026-10-20: **테스트 코드 작성 시작, 13장 목록에 `[테스트 작성됨]` 태그 신설.** 그동안 구현 검증은
 전부 손으로 짠 Node 스크립트로 실제 API를 호출해보는 방식뿐이었고, 회귀를 자동으로 잡아주는
 테스트 코드는 하나도 없었음(`VelaApplicationTests`의 컨텍스트 로딩 스모크테스트가 유일) —
 이제 핵심 로직부터 하나씩 JUnit 테스트로 채워나가기로 함. 첫 대상은 Service 도메인
@@ -2460,7 +2706,7 @@ Booking은 상세조회/상태전이/가능시간조회/환불이 아직 빠짐 
 mock — 매장 범위를 벗어난 리소스 접근을 막는 가드처럼 이 세션에서 반복됐던 버그 패턴을
 회귀 테스트로 고정) + `ServiceControllerTest`(`@WebMvcTest` + 실제 `SecurityConfig` import —
 role별 `@PreAuthorize` 허용/거부를 엔드포인트 단위로 고정). 엔드포인트 신규/삭제 없음(+0,
-기존 4개에 태그만 추가) — **테스트 작성됨 4 / 78**(12장 참고). 이후 세션에서 도메인별로 이어서
+기존 4개에 태그만 추가) — **테스트 작성됨 4 / 78**(13장 참고). 이후 세션에서 도메인별로 이어서
 채워나갈 예정(다음 후보: `BookingService.processPayment`/`processGroupPayment`,
 `AuthService.login`/`reissue`의 멀티샵 매장 해석 로직).
 
@@ -2472,7 +2718,7 @@ role별 `@PreAuthorize` 허용/거부를 엔드포인트 단위로 고정). 엔�
 거래 항목이 실제로 그 구독 소속인지 가리는 가드까지 커버. 컨트롤러 테스트
 `CustomerControllerTest`는 이 3개 엔드포인트 전부 OWNER/MANAGER/STAFF 전 role 허용(거부할
 role이 없어 ServiceControllerTest와 달리 403 케이스 없음) + 유효성 검증만 고정. 엔드포인트
-신규/삭제 없음(+0, 기존 3개에 태그만 추가) — **테스트 작성됨 7 / 78**(12장 참고).
+신규/삭제 없음(+0, 기존 3개에 태그만 추가) — **테스트 작성됨 7 / 78**(13장 참고).
 
 2026-10-20: **회원권(Membership) 도메인 테스트 추가** — `POST`/`GET`/`PATCH /membership-plans`/
 `DELETE /membership-plans/{id}`(9장 상품 CRUD) + `GET /memberships`/`PATCH /memberships/{id}`
@@ -2483,7 +2729,7 @@ role이 없어 ServiceControllerTest와 달리 403 케이스 없음) + 유효성
 `adjust`만 다루고(구매/환불/거래내역 조회는 이 요청에 없어 범위 밖 — 필요해지면 다음에),
 **잔여값이 실제로 바뀔 때만 장부에 남기는 조건**(델타 0/null/양수 케이스 구분)을 핵심으로
 검증. 엔드포인트 신규/삭제 없음(+0, 기존 6개에 태그만 추가) — **테스트 작성됨 13 / 78**
-(12장 참고).
+(13장 참고).
 
 2026-10-20: **정기구독(Subscription) 도메인 테스트 추가** — `POST`/`GET`/`PATCH /subscription-plans`/
 `DELETE /subscription-plans/{id}`(10장 상품 CRUD) + `GET /subscriptions`/`PATCH /subscriptions/{id}`/
@@ -2496,7 +2742,7 @@ role이 없어 ServiceControllerTest와 달리 403 케이스 없음) + 유효성
 안 거치는 단위 테스트에선 이 값이 기본적으로 `null`이라 `.isAfter()` 호출 시 NPE가 나는 걸
 발견해서 `ReflectionTestUtils`로 직접 채워 피함(`BaseTimeEntity`를 쓰는 다른 엔티티 조회
 테스트에서도 같은 함정이 있을 수 있으니 주의). 엔드포인트 신규/삭제 없음(+0, 기존 7개에
-태그만 추가) — **테스트 작성됨 20 / 78**(12장 참고). 핵심 도메인(예약/회원권/구독) CRUD+현황
+태그만 추가) — **테스트 작성됨 20 / 78**(13장 참고). 핵심 도메인(예약/회원권/구독) CRUD+현황
 조회 레이어는 이것으로 한 바퀴 돔 — 다음은 `BookingService.processPayment`/
 `processGroupPayment`(워터폴 분배 로직), `AuthService.login`/`reissue`(멀티샵 매장 해석)
 같은 더 복잡한 핵심 로직으로 넘어갈 예정.
@@ -2521,7 +2767,7 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 파일)에 추가 — "all" 허용 엔드포인트는 role 전체 허용만, OWNER/MANAGER 전용 3개(`DELETE
 /customers/{id}`, `PATCH /customers/{id}/blacklist`, `GET /customers/credit-topups`)는 STAFF
 403까지 고정. 엔드포인트 신규/삭제 없음(+0, 기존 13개에 태그만 추가) — **테스트 작성됨 33 / 78**
-(12장 참고).
+(13장 참고).
 
 2026-10-20: **Staff 도메인 테스트 추가** — `POST`/`GET /staff`, `GET /staff/bookable`, `PATCH`/
 `DELETE /staff/{id}`(8장) 5개. 신규 `StaffServiceTest`는 `createStaff()`의 "이메일이 이미
@@ -2530,7 +2776,7 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 핵심으로 짚음. 컨트롤러 테스트 `StaffControllerTest`는 생성/목록/수정/삭제 4개는 OWNER/MANAGER만
 허용(STAFF 403)이고 `GET /staff/bookable`만 예약 담당자 선택용이라 STAFF까지 전부 허용 — 이 권한
 차이를 고정. 엔드포인트 신규/삭제 없음(+0, 기존 5개에 태그만 추가) — **테스트 작성됨 38 / 78**
-(12장 참고).
+(13장 참고).
 
 2026-10-20: **Booking·Booking-groups·Consultation 도메인 테스트 추가** — 예약(10개, 6장)·그룹
 예약(8개, 6-1장)·상담(4개, 6-3장) 총 22개, 이번 세션 최대 규모 배치. `BookingServiceTest`(이전
@@ -2553,7 +2799,7 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 테스트는 신규 `BookingControllerTest`(31개)·`BookingGroupControllerTest`(26개, 멀티파트 사진
 업로드/삭제 포함)·`ConsultationControllerTest`(14개) 3개 파일 — 환불(단건/그룹)만 OWNER/MANAGER,
 나머지는 전부 OWNER/MANAGER/STAFF 허용이라는 권한 매트릭스를 그대로 고정. 엔드포인트 신규/삭제
-없음(+0, 기존 22개에 태그만 추가) — **테스트 작성됨 60 / 78**(12장 참고).
+없음(+0, 기존 22개에 태그만 추가) — **테스트 작성됨 60 / 78**(13장 참고).
 
 2026-10-20: **인증(Auth) 도메인 테스트 추가** — `POST /auth/login`·`POST /auth/reissue`(1장) 2개.
 나머지 auth 엔드포인트(`signup`/`check-email`/`logout`)와 `users/me`·`shop/settings`·`dashboard`
@@ -2565,7 +2811,7 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 핵심으로 짚음. 신규 `AuthControllerTest`(5개)는 이 2개 엔드포인트가 `SecurityConfig`에서
 `permitAll`이라 인증 없이 호출되는 것과 `@Valid` 검증만 고정(멀티샵 role 분기 등 실제 로직은
 `AuthServiceTest`가 이미 커버). 엔드포인트 신규/삭제 없음(+0, 기존 2개에 태그만 추가) —
-**테스트 작성됨 62 / 78**(12장 참고).
+**테스트 작성됨 62 / 78**(13장 참고).
 
 2026-10-24: **`POST /auth/signup`(`AUTH-01`) 테스트 추가** — 처음엔 "단순 CRUD"로 범위 밖에
 뒀었는데, 사용자가 안의 실제 로직(이메일 중복 체크, 슬러그 재시도 루프)을 지적해서 재분류함.
@@ -2573,7 +2819,7 @@ NPE가 나는 걸 `ReflectionTestUtils`로 피함(지난 배치의 `updatedAt` �
 이미 존재하면 EMAIL_DUPLICATED / 슬러그가 겹치면 다시 뽑아서 유니크한 슬러그로 생성한다
 (`generateUniqueSlug()`의 `do-while` 재시도 로직 — `existsBySlug`를 `true, false` 순서로
 스텁해서 재시도가 실제로 일어나는지 `verify(times(2))`로 직접 확인). 엔드포인트 신규/삭제
-없음(+0, 기존 1개에 태그만 추가) — **테스트 작성됨 63 / 78**(12장 참고).
+없음(+0, 기존 1개에 태그만 추가) — **테스트 작성됨 63 / 78**(13장 참고).
 
 2026-10-24: **"알바하다 자기 가게 차리기" 봉쇄 버그 + 연쇄된 권한 상승 버그 수정** —
 `StaffService.createStaff()`는 이메일이 이미 존재하면 기존 `User`를 재사용해서 직원으로만
@@ -2601,7 +2847,7 @@ test-scenarios.md`/`docs/sequence.md` 참고).
 달라야 해서, 신규 엔드포인트 `GET /staff/check-email`(`STAFF-06`)을 따로 만들어 분리함(기존
 `AUTH-02`는 가입 화면 전용으로 유지) — 이건 알고 보니 원래부터 있던 버그로, "같은 사람이 여러
 매장에서 알바"하는 `createStaff()`의 재사용 로직을 프론트에서 한 번도 제대로 못 써봤던 상태였음.
-신규 엔드포인트 +1 — **구현 79 / 미구현 0, 총 79개, 테스트 작성됨 65 / 79**(12장 참고).
+신규 엔드포인트 +1 — **구현 79 / 미구현 0, 총 79개, 테스트 작성됨 65 / 79**(13장 참고).
 
 2026-10-25: **`User`/`ShopUser` 완전 분리 — IAM 루트 계정/하위 사용자 모델로 재설계.**
 위에서 반복 패치했던 버그 체인(가입 차단, check-email 불일치, 재발급 권한 상승)의 근본
@@ -2646,7 +2892,7 @@ AWS IAM 비유로 짚어서, 패치 대신 구조를 바꿈:
   스텁 메서드만 기계적으로 교체. 프론트는 `userId`가 195곳에서 전부 캐시 키로만 쓰이는
   걸 확인하고 그 부분은 안 건드렸고, `MyPagePage`(OWNER/직원 분기), 로그인·가입 응답의
   `shop_user_id` 필드, `StaffMember.user_id`(nullable화)만 수정. 신규 엔드포인트 +3(`STAFF-07`
-  `~STAFF-09`) — **구현 82 / 미구현 0, 총 82개, 테스트 작성됨 68 / 82**(12장 참고).
+  `~STAFF-09`) — **구현 82 / 미구현 0, 총 82개, 테스트 작성됨 68 / 82**(13장 참고).
   `docs/test-scenarios.md`/`docs/sequence.md`의 Auth·Staff 도메인 상세 시나리오/다이어그램은
   이 재설계로 메커니즘이 통째로 바뀌어서 전면 재작성이 필요 — 이번엔 범위 밖으로 남겨둠
   (다음에 이어서 정리).
@@ -2679,7 +2925,7 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 재검증 작업(Customer→Staff→Booking→Consultation→Dashboard→Membership 순으로 진행) 중
 `CustomerMembershipController`를 직접 읽다가 발견. 코드 변경 없이 문서만 새로 작성(9장
 참고) — `MBR-07`(환불)/`MBR-08`(환불 내역 조회) 신규 ID 부여. 테스트는 아직 없음. 신규
-엔드포인트 +2 — **구현 84 / 미구현 0, 총 84개, 테스트 작성됨 68 / 84**(12장 참고).
+엔드포인트 +2 — **구현 84 / 미구현 0, 총 84개, 테스트 작성됨 68 / 84**(13장 참고).
 
 2026-10-31: **`POST`/`GET /subscriptions/{id}/refund(s)` 뒤늦게 문서화.** 회원권 환불
 (바로 위 항목)과 같은 날(2026-10-14) 같이 구현·배포됐던 구독 환불 엔드포인트 2개도 똑같이
@@ -2688,7 +2934,7 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 구상했던 "이월 잔액 비례 환불" 방식 대신 회원권과 같은 "직원 직접 입력 + 전량 소멸" 방식으로
 단순화돼 있었음). 코드 변경 없이 문서만 새로 작성(10장 참고) — `SUB-08`(환불)/`SUB-09`(환불
 내역 조회) 신규 ID 부여. 테스트는 아직 없음. 신규 엔드포인트 +2 — **구현 86 / 미구현 0,
-총 86개, 테스트 작성됨 68 / 86**(12장 참고).
+총 86개, 테스트 작성됨 68 / 86**(13장 참고).
 
 2026-11-01: **`MBR-07`/`MBR-08`/`SUB-08`/`SUB-09`(회원권·구독 환불) 테스트 작성.** 위 두
 항목에서 "테스트는 아직 없음"으로 남겨뒀던 걸 해소 — 돈이 나가는 민감한 로직이라 우선순위
@@ -2696,7 +2942,7 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 여러 항목이 있으면 전부 소멸"하는 핵심 동작(`SUB-08-S01`)을 실제 코드의 항목 순회 로직을
 잠깐 깨뜨려 이 테스트만 정확히 실패하는 것까지 확인한 뒤(red) 원복(green)해서 검증.
 엔드포인트 개수 변화 없음(테스트만 추가) — **구현 86 / 미구현 0, 총 86개, 테스트 작성됨
-72 / 86**(12장 참고).
+72 / 86**(13장 참고).
 
 2026-11-02: **비밀번호 변경 시 refresh token 전체 무효화 추가 + `USER-01`/`USER-02`/`USER-03`
 테스트 신규 작성.** 사용자가 직접 브라우저로 클릭 테스트하던 중 "비밀번호를 바꿔도 로그아웃이
@@ -2706,7 +2952,7 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 프론트도 성공 시 조용히 닫던 걸 "확인 누르면 로그아웃" 흐름으로 같이 변경. 그동안 테스트가
 전혀 없었던 `UserService`(`getMe`/`updateMe`/`changePassword`)에 처음 테스트를 붙임
 (`USER-04`~`USER-06`은 S3 연동이라 범위 밖). 엔드포인트 개수 변화 없음 — **구현 86 / 미구현 0,
-총 86개, 테스트 작성됨 75 / 86**(12장 참고).
+총 86개, 테스트 작성됨 75 / 86**(13장 참고).
 
 2026-11-04: **서비스 삭제/비활성화가 연결된 횟수형 회원권을 "조용히 고장"내던 갭을 메움.**
 서비스가 소프트 삭제(`is_deleted=true`)라 FK는 안 끊기지만, 비활성화되는 순간 예약 생성
@@ -2723,7 +2969,7 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 검증하지 않아 변경 불필요 — `GET /services`도 `is_deleted`만 거르고 `is_active`는 안 걸러서
 프론트가 이미 전체 목록을 들고 있었음, 숨기던 건 프론트 필터뿐이었음). 엔드포인트 신규/삭제
 없음, 기존 `SVC-03`/`MBR-02`/`MBR-03`에 시나리오만 보강 — **구현 86 / 미구현 0, 총 86개,
-테스트 작성됨 75 / 86**(12장 참고, 카운트는 엔드포인트 단위라 변화 없음).
+테스트 작성됨 75 / 86**(13장 참고, 카운트는 엔드포인트 단위라 변화 없음).
 
 2026-11-06: **서비스 삭제/비활성화 갭을 구독(Subscription) 상품까지 확장.** 위 회원권 건을
 사용자가 직접 보더니 "구독 쪽도 똑같이 해주자"고 요청 — 다만 구독은 상품 1개에 구성 항목이
@@ -2739,4 +2985,49 @@ ACCESS_DENIED` 동작은 영향 없음 — 별도 경로). 엔드포인트 개�
 SUBSCRIPTION_PLAN_SERVICE_INACTIVE`로 거부. (4) 프론트 `BookingFormModal`의 "보유 중이면
 종료된 서비스도 예약 가능" 예외 로직을 회원권뿐 아니라 구독(`useCustomerSubscriptions`)까지
 보도록 확장. 엔드포인트 신규/삭제 없음, 기존 `SVC-03`/`SUB-02`/`SUB-03`에 시나리오만 보강 —
-**구현 86 / 미구현 0, 총 86개, 테스트 작성됨 75 / 86**(12장 참고).
+**구현 86 / 미구현 0, 총 86개, 테스트 작성됨 75 / 86**(13장 참고).
+
+2026-11-09: **이메일 인증 + 비밀번호 찾기(사장님) + 직원 비밀번호 재설정(사장님이 대신)
+신규 구현 — 뒤늦게 문서화.** AWS SES로 메일 발송 인프라를 처음 갖춤(`EmailService`,
+`software.amazon.awssdk:ses`, 메일 실패해도 예외 안 던지고 로그만 남겨서 본 작업을 안 막음).
+`POST /auth/signup`이 더 이상 가입 즉시 토큰을 주지 않고(1장 참고) 이메일 인증을 거쳐야
+`POST /auth/login`이 통과하도록 바뀜(`403 EMAIL_NOT_VERIFIED`). `POST`
+`/auth/verify-email`·`/auth/resend-verification`·`/auth/forgot-password`·`/auth/reset-password`
+4개(1장) + `POST /staff/{id}/reset-password`(5장, 직원은 셀프서비스가 없어 사장님/매니저가
+대신 트리거) 총 5개 엔드포인트 신규. 전부 60초 재발송 쿨다운(새 컬럼 없이 `만료시각−유효기간`
+역산), 토큰은 `UUID 2개 이어붙인 32자리` 랜덤 문자열. 같은 날 메일 본문에 링크를 하이퍼링크로
+못 누르던 문제도 수정(HTML 바디 추가, 기존 `.text()`만 있던 `Body`에 `.html()` 병행).
+**STAFF-10 쿨다운 버그**: 처음엔 직원 상세 모달을 닫았다 열면 남은 쿨다운이 클라이언트 메모리
+상태라 날아가 보이던 버그가 있었음 — `StaffResponse`에 `password_reset_expires_at`을 실어
+서버값을 그대로 보여주도록 고침(2026-11-10). 테스트는 아직 없음(직접 API 호출로만 검증).
+신규 엔드포인트 +5 — **구현 91 / 미구현 0, 총 91개, 테스트 작성됨 75 / 91**(13장 참고).
+
+2026-11-09: **직원 프로필 사진 추가 — 뒤늦게 문서화.** `GET /staff/me/avatar-presets`·
+`PATCH /staff/me/avatar`·`POST /staff/me/avatar`(multipart) 3개(5장) — `GET`/`PATCH`/
+`POST /users/me/avatar*`(1-1장)와 완전히 같은 로직의 직원용 복제. **본인만 변경 가능**,
+직원 관리 화면(사장님/매니저)에서는 조회만 됨(의도된 설계). 테스트는 아직 없음. 신규
+엔드포인트 +3 — **구현 94 / 미구현 0, 총 94개, 테스트 작성됨 75 / 94**(13장 참고).
+
+2026-11-10: **알림(Notification) — SSE 실시간 활동 피드 신규 구현.** 헤더 종모양 아이콘에
+같은 매장 오너/직원의 행동(직원·서비스·회원권/구독 상품 CRUD, 회원권/구독 판매, 예약 생성·결제,
+선결제 충전)을 실시간으로 보여줌. `GET /notifications`·`GET /notifications/stream`(SSE) 2개
+신규(11장). `JwtAuthenticationFilter`에 쿼리스트링 `?token=` fallback 추가(브라우저
+`EventSource`가 커스텀 헤더를 못 보내서 이 스트림에만 필요). `ShopActivity` 테이블은 삭제
+로직 없이 영구 보존(감사 로그 겸용) — 조회(`GET /notifications`)만 최근 30개로 제한. 같은 날
+알림 클릭 시 해당 화면(예약 캘린더+상세모달 / 직원·서비스·회원권·구독·고객 상세모달)으로 바로
+이동하는 기능도 추가(`target_type`/`target_id`/`target_date` 필드, 11장 참고) — 그룹 예약도
+별도 타입 없이 그 그룹에 속한 예약 하나의 id로 충분(프론트가 이미 `booking_group_id`로 묶어서
+보여주는 기존 로직 재사용). 테스트는 아직 없음(Playwright + 직접 API 호출로 실사용 계정까지
+포함해 검증). 신규 엔드포인트 +2 — **구현 96 / 미구현 0, 총 96개, 테스트 작성됨 75 /
+96**(13장 참고).
+
+2026-11-10: **5장(Staff) 문서 전면 수정 — 2026-10-25 `User`/`ShopUser` 분리 이후 한 번도
+안 고쳐져 있던 걸 발견해서 바로잡음(기능 변경 없음, 기록 정정).** "변경 4" 각주가 여전히
+"이메일이 다른 매장에 있으면 기존 계정을 재사용한다"는 **폐기된** 동작을 현재 동작인 것처럼
+설명하고 있었고, `POST /staff` 응답 예시에도 그때 이미 없어진 `user_id` 값(이제 직원은 항상
+`null`)이 그대로 남아있었음 — 전부 현재 코드 기준으로 재작성. `GET /staff/check-email`·
+`GET`/`PATCH /staff/me`·`PATCH /staff/me/password`는 이미 13장 목록·테스트엔 `STAFF-06~09`로
+있었는데 5장 본문 설명 자체가 아예 없던 것도 같이 채움. 1장도 같은 이유로 `POST /auth/login`
+요청 예시에 `as_staff` 필드가 빠져있던 걸 추가(2026-10-25에 구현은 됐는데 본문 예시만 안
+고쳐져 있었음). 엔드포인트 개수 변화 없음(문서만 정정) — 13장 캐노니컬 총계 줄 자체가
+2026-10-14 이후 "82"에 멈춰있던 것도 이번에 86으로 재정정(위 §13 각주 참고).

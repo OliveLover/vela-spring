@@ -43,6 +43,7 @@ import com.olivelover.vela.domain.membership.entity.CustomerMembership;
 import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
@@ -116,6 +117,7 @@ class BookingServiceTest {
     @Mock private SubscriptionTransactionRepository subscriptionTransactionRepository;
     @Mock private ServiceRepository serviceRepository;
     @Mock private ShopUserRepository shopUserRepository;
+    @Mock private ShopActivityService shopActivityService;
 
     @InjectMocks
     private BookingService service;

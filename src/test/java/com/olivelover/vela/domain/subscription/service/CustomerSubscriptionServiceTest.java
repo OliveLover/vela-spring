@@ -5,6 +5,7 @@ import com.olivelover.vela.domain.booking.dto.ProcessRefundRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.subscription.dto.CustomerSubscriptionItemResponse;
@@ -74,6 +75,8 @@ class CustomerSubscriptionServiceTest {
     private SubscriptionPlanItemRepository subscriptionPlanItemRepository;
     @Mock
     private ShopUserRepository shopUserRepository;
+    @Mock
+    private ShopActivityService shopActivityService;
 
     private CustomerSubscriptionService service;
 
@@ -88,7 +91,7 @@ class CustomerSubscriptionServiceTest {
                 customerSubscriptionRepository, customerSubscriptionItemRepository,
                 subscriptionTransactionRepository, subscriptionRefundRepository,
                 customerRepository, subscriptionPlanRepository, subscriptionPlanItemRepository,
-                shopUserRepository
+                shopUserRepository, shopActivityService
         );
 
         shopId = UUID.randomUUID();
@@ -160,7 +163,7 @@ class CustomerSubscriptionServiceTest {
             when(subscriptionPlanItemRepository.findBySubscriptionPlanId(planId)).thenReturn(List.of(planItem1, planItem2));
             when(customerSubscriptionItemRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-            CustomerSubscriptionResponse response = service.purchase(shopId, customerId, request);
+            CustomerSubscriptionResponse response = service.purchase(shopId, customerId, request, actorUserId);
 
             assertThat(response.pricePaid()).isEqualTo(10000);
             assertThat(response.paymentMethod()).isEqualTo("CARD");
@@ -183,7 +186,7 @@ class CustomerSubscriptionServiceTest {
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
             when(subscriptionPlanItemRepository.findBySubscriptionPlanId(planId)).thenReturn(List.of());
 
-            CustomerSubscriptionResponse response = service.purchase(shopId, customerId, request);
+            CustomerSubscriptionResponse response = service.purchase(shopId, customerId, request, actorUserId);
 
             assertThat(response.paymentMethod()).isNull();
         }
@@ -196,7 +199,7 @@ class CustomerSubscriptionServiceTest {
                     UUID.randomUUID(), List.of(new PaymentLineItemRequest("CARD", 10000)), null);
             when(customerRepository.findById(customerId)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
@@ -212,7 +215,7 @@ class CustomerSubscriptionServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(foreignCustomer));
 
             // shop.id가 아닌 otherShopId로 요청 — 고객은 shop 소속인데 다른 매장에서 접근 시도
-            assertThatThrownBy(() -> service.purchase(otherShopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(otherShopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);
@@ -229,7 +232,7 @@ class CustomerSubscriptionServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
@@ -247,7 +250,7 @@ class CustomerSubscriptionServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(deletedPlan));
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
@@ -267,7 +270,7 @@ class CustomerSubscriptionServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(foreignPlan));
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_NOT_FOUND);
@@ -285,7 +288,7 @@ class CustomerSubscriptionServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(inactivePlan));
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SUBSCRIPTION_PLAN_INACTIVE);
@@ -303,7 +306,7 @@ class CustomerSubscriptionServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.INVALID_INPUT);

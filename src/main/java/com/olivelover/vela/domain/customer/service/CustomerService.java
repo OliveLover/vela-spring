@@ -13,6 +13,8 @@ import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.entity.CreditTransaction;
 import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -35,6 +37,7 @@ public class CustomerService {
     private final CreditTransactionRepository creditTransactionRepository;
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
+    private final ShopActivityService shopActivityService;
 
     public CustomerResponse createCustomer(UUID shopId, CreateCustomerRequest request, UUID actorShopUserId) {
         if (customerRepository.existsByShopIdAndPhone(shopId, request.phone())) {
@@ -120,7 +123,7 @@ public class CustomerService {
     // 수납 화면에서 예약과 무관하게 "지금 N원 선결제 충전" 처리 — 잔액에 더하고 장부에 남김.
     // 여러 결제수단으로 나눠 냈으면(카드+현금 등) 충전 금액은 그 합계, 장부의 method는 전부 같은
     // 수단일 때만 채우고 섞여 있으면 null(장부 한 줄로는 분할 결제수단을 다 못 담으므로)
-    public CustomerResponse addCredit(UUID shopId, UUID customerId, AddCreditRequest request) {
+    public CustomerResponse addCredit(UUID shopId, UUID customerId, AddCreditRequest request, UUID actorShopUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
 
@@ -141,6 +144,10 @@ public class CustomerService {
                 .method(method)
                 .checkoutId(request.checkoutId())
                 .build());
+
+        shopActivityService.record(shopId, actorShopUserId,
+                customer.getName() + "님에게 선결제 " + totalAmount + "원을 충전했어요",
+                ShopActivityTargetType.CUSTOMER, customer.getId());
 
         return CustomerResponse.from(customer);
     }

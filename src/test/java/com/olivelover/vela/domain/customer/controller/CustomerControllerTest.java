@@ -126,7 +126,7 @@ class CustomerControllerTest {
     @EnumSource(Role.class)
     void 구독_구매는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
-        when(customerSubscriptionService.purchase(eq(shopId), eq(customerId), any())).thenReturn(sampleResponse());
+        when(customerSubscriptionService.purchase(eq(shopId), eq(customerId), any(), any())).thenReturn(sampleResponse());
         PurchaseSubscriptionRequest request = new PurchaseSubscriptionRequest(
                 UUID.randomUUID(), List.of(new PaymentLineItemRequest("CARD", 10000)), null);
 
@@ -301,7 +301,7 @@ class CustomerControllerTest {
     @EnumSource(Role.class)
     void 선결제_충전은_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
-        when(customerService.addCredit(eq(shopId), eq(customerId), any())).thenReturn(sampleCustomerResponse());
+        when(customerService.addCredit(eq(shopId), eq(customerId), any(), any())).thenReturn(sampleCustomerResponse());
         AddCreditRequest request = new AddCreditRequest(List.of(new PaymentLineItemRequest("CARD", 10000)), null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/customers/" + customerId + "/credit")
@@ -373,7 +373,7 @@ class CustomerControllerTest {
     @EnumSource(Role.class)
     void 회원권_구매는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
-        when(customerMembershipService.purchase(eq(shopId), eq(customerId), any())).thenReturn(sampleMembershipResponse());
+        when(customerMembershipService.purchase(eq(shopId), eq(customerId), any(), any())).thenReturn(sampleMembershipResponse());
         PurchaseMembershipRequest request = new PurchaseMembershipRequest(
                 UUID.randomUUID(), List.of(new PaymentLineItemRequest("CARD", 100000)), null);
 

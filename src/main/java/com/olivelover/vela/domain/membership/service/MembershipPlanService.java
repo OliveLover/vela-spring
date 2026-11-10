@@ -6,6 +6,8 @@ import com.olivelover.vela.domain.membership.dto.UpdateMembershipPlanRequest;
 import com.olivelover.vela.domain.membership.entity.MembershipPlan;
 import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
@@ -30,6 +32,7 @@ public class MembershipPlanService {
     private final ShopRepository shopRepository;
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
+    private final ShopActivityService shopActivityService;
 
     public MembershipPlanResponse createPlan(UUID shopId, CreateMembershipPlanRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
@@ -51,6 +54,8 @@ public class MembershipPlanService {
                 .createdBy(actor)
                 .build();
         membershipPlanRepository.save(plan);
+        shopActivityService.record(shopId, actorShopUserId, "회원권 상품 \"" + plan.getName() + "\"을 추가했어요",
+                ShopActivityTargetType.MEMBERSHIP_PLAN, plan.getId());
 
         return MembershipPlanResponse.from(plan);
     }
@@ -76,6 +81,9 @@ public class MembershipPlanService {
 
         plan.update(request.name(), service, request.price(), request.grantedAmount(), request.grantedCount(),
                 request.validDays(), request.isActive(), actor);
+
+        shopActivityService.record(shopId, actorShopUserId, "회원권 상품 \"" + plan.getName() + "\"을 수정했어요",
+                ShopActivityTargetType.MEMBERSHIP_PLAN, plan.getId());
 
         return MembershipPlanResponse.from(plan);
     }

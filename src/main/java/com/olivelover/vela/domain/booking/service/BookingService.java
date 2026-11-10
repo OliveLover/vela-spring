@@ -49,6 +49,8 @@ import com.olivelover.vela.domain.membership.entity.MembershipTransaction;
 import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.repository.CustomerMembershipRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.subscription.entity.CustomerSubscriptionItem;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionItemType;
 import com.olivelover.vela.domain.subscription.entity.SubscriptionTransaction;
@@ -112,6 +114,7 @@ public class BookingService {
     private final SubscriptionTransactionRepository subscriptionTransactionRepository;
     private final ServiceRepository serviceRepository;
     private final ShopUserRepository shopUserRepository;
+    private final ShopActivityService shopActivityService;
 
     public BookingResponse createBooking(UUID shopId, CreateBookingRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
@@ -141,6 +144,9 @@ public class BookingService {
         BookingCreationResult created = createSingleBooking(shopId, shop, customer, request.serviceId(),
                 request.shopUserId(), request.date(), request.startTime(), request.note(), actor, group, consultation);
         recalculateUnpaidStats(customer);
+        shopActivityService.record(shopId, actorShopUserId, customer.getName() + "님 예약을 생성했어요",
+                ShopActivityTargetType.BOOKING, created.booking().getId(),
+                created.booking().getStartsAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate());
 
         return BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser());
     }
@@ -167,6 +173,9 @@ public class BookingService {
             responses.add(BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser()));
         }
         recalculateUnpaidStats(customer);
+        shopActivityService.record(shopId, actorShopUserId,
+                customer.getName() + "님 예약을 " + request.visits().size() + "건 생성했어요",
+                ShopActivityTargetType.BOOKING, responses.get(0).bookingId(), responses.get(0).date());
 
         return new BookingGroupResponse(group.getId(), responses, List.of());
     }
@@ -615,6 +624,12 @@ public class BookingService {
         adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
         recalculateUnpaidStats(customer);
 
+        shopActivityService.record(shopId, actorShopUserId, isFullReset
+                        ? customer.getName() + "님 예약 결제를 취소했어요"
+                        : customer.getName() + "님 예약 결제를 완료했어요",
+                ShopActivityTargetType.BOOKING, booking.getId(),
+                booking.getStartsAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate());
+
         return BookingResponse.from(booking, item, booking.getCustomer(), booking.getShopUser(), payments);
     }
 
@@ -857,6 +872,8 @@ public class BookingService {
             group.updateCreditDelta(0);
             logCreditChange(customer, null, creditBefore, "그룹 결제 삭제로 선결제 잔액 반영분 되돌림");
             recalculateUnpaidStats(customer);
+            shopActivityService.record(shopId, actorShopUserId, customer.getName() + "님 예약 결제를 취소했어요",
+                    ShopActivityTargetType.BOOKING, responses.get(0).bookingId(), responses.get(0).date());
             return new BookingGroupResponse(group.getId(), responses, List.of());
         }
 
@@ -1023,6 +1040,8 @@ public class BookingService {
                 .findByBookingGroupIdOrderByCreatedAtAsc(groupId).stream()
                 .map(PaymentLineItemResponse::from)
                 .toList();
+        shopActivityService.record(shopId, actorShopUserId, customer.getName() + "님 예약 결제를 완료했어요",
+                ShopActivityTargetType.BOOKING, responses.get(0).bookingId(), responses.get(0).date());
         return new BookingGroupResponse(group.getId(), responses, groupPayments);
     }
 

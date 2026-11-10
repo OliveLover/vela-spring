@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.subscription.service;
 
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.service.entity.Service;
 import com.olivelover.vela.domain.service.repository.ServiceRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
@@ -53,6 +54,8 @@ class SubscriptionPlanServiceTest {
     private ServiceRepository serviceRepository;
     @Mock
     private ShopUserRepository shopUserRepository;
+    @Mock
+    private ShopActivityService shopActivityService;
 
     private SubscriptionPlanService subscriptionPlanService;
 
@@ -64,7 +67,8 @@ class SubscriptionPlanServiceTest {
     @BeforeEach
     void setUp() {
         subscriptionPlanService = new SubscriptionPlanService(
-                subscriptionPlanRepository, subscriptionPlanItemRepository, shopRepository, serviceRepository, shopUserRepository
+                subscriptionPlanRepository, subscriptionPlanItemRepository, shopRepository, serviceRepository, shopUserRepository,
+                shopActivityService
         );
 
         shopId = UUID.randomUUID();

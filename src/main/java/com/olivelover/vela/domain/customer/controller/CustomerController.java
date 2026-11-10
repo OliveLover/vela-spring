@@ -105,7 +105,7 @@ public class CustomerController {
             @PathVariable UUID customerId,
             @Valid @RequestBody AddCreditRequest request
     ) {
-        CustomerResponse response = customerService.addCredit(principal.getShopId(), customerId, request);
+        CustomerResponse response = customerService.addCredit(principal.getShopId(), customerId, request, principal.getShopUserId());
         return ResponseEntity
                 .ok(ApiResponse.success(response));
     }
@@ -130,7 +130,7 @@ public class CustomerController {
             @Valid @RequestBody PurchaseMembershipRequest request
     ) {
         CustomerMembershipResponse response =
-                customerMembershipService.purchase(principal.getShopId(), customerId, request);
+                customerMembershipService.purchase(principal.getShopId(), customerId, request, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));
@@ -169,7 +169,7 @@ public class CustomerController {
             @Valid @RequestBody PurchaseSubscriptionRequest request
     ) {
         CustomerSubscriptionResponse response =
-                customerSubscriptionService.purchase(principal.getShopId(), customerId, request);
+                customerSubscriptionService.purchase(principal.getShopId(), customerId, request, principal.getShopUserId());
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(response));

@@ -19,6 +19,8 @@ import com.olivelover.vela.domain.membership.repository.CustomerMembershipReposi
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipRefundRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
@@ -44,8 +46,9 @@ public class CustomerMembershipService {
     private final CustomerRepository customerRepository;
     private final MembershipPlanRepository membershipPlanRepository;
     private final ShopUserRepository shopUserRepository;
+    private final ShopActivityService shopActivityService;
 
-    public CustomerMembershipResponse purchase(UUID shopId, UUID customerId, PurchaseMembershipRequest request) {
+    public CustomerMembershipResponse purchase(UUID shopId, UUID customerId, PurchaseMembershipRequest request, UUID actorShopUserId) {
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CUSTOMER_NOT_FOUND));
         if (!customer.getShop().getId().equals(shopId)) {
@@ -92,6 +95,10 @@ public class CustomerMembershipService {
                 .balanceAfter(membership.getRemainingValue())
                 .note("회원권 구매")
                 .build());
+
+        shopActivityService.record(shopId, actorShopUserId,
+                customer.getName() + "님에게 회원권 \"" + plan.getName() + "\"을 판매했어요",
+                ShopActivityTargetType.CUSTOMER, customer.getId());
 
         return CustomerMembershipResponse.from(membership);
     }

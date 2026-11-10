@@ -3,6 +3,7 @@ package com.olivelover.vela.domain.service.service;
 import com.olivelover.vela.domain.membership.entity.MembershipPlan;
 import com.olivelover.vela.domain.membership.entity.MembershipType;
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.service.dto.CreateServiceRequest;
 import com.olivelover.vela.domain.service.dto.ServiceResponse;
 import com.olivelover.vela.domain.service.dto.UpdateServiceRequest;
@@ -55,6 +56,8 @@ class ServiceServiceTest {
     private MembershipPlanRepository membershipPlanRepository;
     @Mock
     private SubscriptionPlanItemRepository subscriptionPlanItemRepository;
+    @Mock
+    private ShopActivityService shopActivityService;
 
     private ServiceService serviceService;
 
@@ -66,7 +69,8 @@ class ServiceServiceTest {
     @BeforeEach
     void setUp() {
         serviceService = new ServiceService(
-                serviceRepository, shopRepository, shopUserRepository, membershipPlanRepository, subscriptionPlanItemRepository
+                serviceRepository, shopRepository, shopUserRepository, membershipPlanRepository, subscriptionPlanItemRepository,
+                shopActivityService
         );
 
         shopId = UUID.randomUUID();

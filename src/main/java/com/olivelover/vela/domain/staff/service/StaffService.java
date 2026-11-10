@@ -1,6 +1,8 @@
 package com.olivelover.vela.domain.staff.service;
 
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -58,6 +60,7 @@ public class StaffService {
     private final S3PhotoUrlService s3PhotoUrlService;
     private final EmailService emailService;
     private final AppProperties appProperties;
+    private final ShopActivityService shopActivityService;
 
     // 직원(ShopUser)은 더 이상 User를 거치지 않고 자기 email을 직접 가지므로, "이 매장에 이미
     // 있는 이메일인가"만 보면 됨(2026-10-24, User/ShopUser 완전 분리 — 예전엔 User 테이블까지
@@ -90,6 +93,8 @@ public class StaffService {
                 .createdBy(actor)
                 .build();
         shopUserRepository.save(shopUser);
+        shopActivityService.record(shopId, actorShopUserId, "직원 \"" + shopUser.getName() + "\"님을 추가했어요",
+                ShopActivityTargetType.STAFF, shopUser.getId());
 
         return toResponse(shopUser);
     }
@@ -132,6 +137,9 @@ public class StaffService {
         } else if (!request.isActive() && shopUser.isActive()) {
             shopUser.deactivate();
         }
+
+        shopActivityService.record(shopId, actorShopUserId, "직원 \"" + shopUser.getName() + "\"님 정보를 수정했어요",
+                ShopActivityTargetType.STAFF, shopUser.getId());
 
         return toResponse(shopUser);
     }

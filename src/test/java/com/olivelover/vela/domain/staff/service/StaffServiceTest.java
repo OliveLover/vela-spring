@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.staff.service;
 
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -58,6 +59,7 @@ class StaffServiceTest {
     @Mock private S3Properties s3Properties;
     @Mock private S3PhotoUrlService s3PhotoUrlService;
     @Mock private EmailService emailService;
+    @Mock private ShopActivityService shopActivityService;
 
     // 단순 설정값 레코드라 목(mock) 없이 그대로 생성해서 씀
     private final AppProperties appProperties = new AppProperties("http://localhost:5173");
@@ -73,7 +75,7 @@ class StaffServiceTest {
     void setUp() {
         staffService = new StaffService(
                 shopRepository, shopUserRepository, refreshTokenRepository, passwordEncoder,
-                s3Client, s3Properties, s3PhotoUrlService, emailService, appProperties
+                s3Client, s3Properties, s3PhotoUrlService, emailService, appProperties, shopActivityService
         );
 
         shopId = UUID.randomUUID();

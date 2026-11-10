@@ -9,6 +9,7 @@ import com.olivelover.vela.domain.customer.entity.CreditTransaction;
 import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CreditTransactionRepository;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.booking.dto.PaymentLineItemRequest;
 import com.olivelover.vela.domain.booking.entity.PaymentMethod;
 import com.olivelover.vela.domain.shop.entity.Shop;
@@ -47,6 +48,7 @@ class CustomerServiceTest {
     @Mock private CreditTransactionRepository creditTransactionRepository;
     @Mock private ShopRepository shopRepository;
     @Mock private ShopUserRepository shopUserRepository;
+    @Mock private ShopActivityService shopActivityService;
 
     private CustomerService customerService;
 
@@ -58,7 +60,9 @@ class CustomerServiceTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        customerService = new CustomerService(customerRepository, creditTransactionRepository, shopRepository, shopUserRepository);
+        customerService = new CustomerService(
+                customerRepository, creditTransactionRepository, shopRepository, shopUserRepository, shopActivityService
+        );
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();
@@ -259,7 +263,7 @@ class CustomerServiceTest {
                     List.of(new PaymentLineItemRequest("CARD", 10000)), null);
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
 
-            CustomerResponse result = customerService.addCredit(shopId, customerId, request);
+            CustomerResponse result = customerService.addCredit(shopId, customerId, request, actorUserId);
 
             assertThat(result.creditAmount()).isEqualTo(10000);
             verify(creditTransactionRepository).save(any());
@@ -274,7 +278,7 @@ class CustomerServiceTest {
                     List.of(new PaymentLineItemRequest("CARD", 10000)), null);
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
 
-            assertThatThrownBy(() -> customerService.addCredit(otherShopId, customerId, request))
+            assertThatThrownBy(() -> customerService.addCredit(otherShopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);

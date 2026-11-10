@@ -1,6 +1,8 @@
 package com.olivelover.vela.domain.service.service;
 
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
+import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.service.dto.CreateServiceRequest;
 import com.olivelover.vela.domain.service.dto.ServiceResponse;
 import com.olivelover.vela.domain.service.dto.UpdateServiceRequest;
@@ -33,6 +35,7 @@ public class ServiceService {
     private final ShopUserRepository shopUserRepository;
     private final MembershipPlanRepository membershipPlanRepository;
     private final SubscriptionPlanItemRepository subscriptionPlanItemRepository;
+    private final ShopActivityService shopActivityService;
 
     public ServiceResponse createService(UUID shopId, CreateServiceRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
@@ -47,6 +50,8 @@ public class ServiceService {
                 .createdBy(actor)
                 .build();
         serviceRepository.save(service);
+        shopActivityService.record(shopId, actorShopUserId, "서비스 \"" + service.getName() + "\"를 추가했어요",
+                ShopActivityTargetType.SERVICE, service.getId());
 
         return ServiceResponse.from(service);
     }
@@ -78,6 +83,9 @@ public class ServiceService {
                     .forEach(item -> affectedPlans.put(item.getSubscriptionPlan().getId(), item.getSubscriptionPlan()));
             affectedPlans.values().forEach(plan -> plan.deactivateDueToServiceChange(actor));
         }
+
+        shopActivityService.record(shopId, actorShopUserId, "서비스 \"" + service.getName() + "\"를 수정했어요",
+                ShopActivityTargetType.SERVICE, service.getId());
 
         return ServiceResponse.from(service);
     }

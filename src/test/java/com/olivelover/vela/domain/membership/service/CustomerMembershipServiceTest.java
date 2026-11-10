@@ -20,6 +20,7 @@ import com.olivelover.vela.domain.membership.repository.CustomerMembershipReposi
 import com.olivelover.vela.domain.membership.repository.MembershipPlanRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipRefundRepository;
 import com.olivelover.vela.domain.membership.repository.MembershipTransactionRepository;
+import com.olivelover.vela.domain.notification.service.ShopActivityService;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.user.entity.Role;
@@ -66,6 +67,8 @@ class CustomerMembershipServiceTest {
     private MembershipPlanRepository membershipPlanRepository;
     @Mock
     private ShopUserRepository shopUserRepository;
+    @Mock
+    private ShopActivityService shopActivityService;
 
     private CustomerMembershipService service;
 
@@ -78,7 +81,7 @@ class CustomerMembershipServiceTest {
     void setUp() {
         service = new CustomerMembershipService(
                 customerMembershipRepository, membershipTransactionRepository, membershipRefundRepository,
-                customerRepository, membershipPlanRepository, shopUserRepository
+                customerRepository, membershipPlanRepository, shopUserRepository, shopActivityService
         );
 
         shopId = UUID.randomUUID();
@@ -229,7 +232,7 @@ class CustomerMembershipServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
 
-            CustomerMembershipResponse response = service.purchase(shopId, customerId, request);
+            CustomerMembershipResponse response = service.purchase(shopId, customerId, request, actorUserId);
 
             assertThat(response.remainingAmount()).isEqualTo(100000);
             assertThat(response.pricePaid()).isEqualTo(100000);
@@ -249,7 +252,7 @@ class CustomerMembershipServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.INVALID_INPUT);
@@ -268,7 +271,7 @@ class CustomerMembershipServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(membershipPlanRepository.findById(planId)).thenReturn(Optional.of(plan));
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_INACTIVE);
@@ -285,7 +288,7 @@ class CustomerMembershipServiceTest {
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(membershipPlanRepository.findById(planId)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.purchase(shopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(shopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.MEMBERSHIP_PLAN_NOT_FOUND);
@@ -301,7 +304,7 @@ class CustomerMembershipServiceTest {
                     planId, List.of(new PaymentLineItemRequest("CARD", 100000)), null);
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
 
-            assertThatThrownBy(() -> service.purchase(otherShopId, customerId, request))
+            assertThatThrownBy(() -> service.purchase(otherShopId, customerId, request, actorUserId))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.CUSTOMER_NOT_FOUND);

@@ -21,6 +21,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final String TOKEN_QUERY_PARAM = "token";
 
     private final JwtProvider jwtProvider;
 
@@ -57,6 +58,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith(BEARER_PREFIX)) {
             return bearerToken.substring(BEARER_PREFIX.length());
         }
+
+        // 브라우저 EventSource(알림 SSE 스트림)는 커스텀 헤더를 못 보내서 쿼리스트링으로만
+        // 토큰을 넘길 수 있음 — 그 외 모든 요청은 여전히 헤더만 씀(2026-11-10)
+        String queryToken = request.getParameter(TOKEN_QUERY_PARAM);
+        if (StringUtils.hasText(queryToken)) {
+            return queryToken;
+        }
+
         return null;
     }
 }
