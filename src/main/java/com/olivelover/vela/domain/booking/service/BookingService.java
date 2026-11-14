@@ -69,6 +69,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -142,7 +143,7 @@ public class BookingService {
         // 같이 고쳐뒀음(BookingResponse.from 영수증번호, listPaymentHistoryForShop, refundBooking)
         BookingGroup group = createGroupShell(shop, customer, actor);
         BookingCreationResult created = createSingleBooking(shopId, shop, customer, request.serviceId(),
-                request.shopUserId(), request.date(), request.startTime(), request.note(), actor, group, consultation);
+                request.shopUserId(), request.date(), request.startTime(), request.endTime(), request.note(), actor, group, consultation);
         recalculateUnpaidStats(customer);
         shopActivityService.record(shopId, actorShopUserId, customer.getName() + "님 예약을 생성했어요",
                 ShopActivityTargetType.BOOKING, created.booking().getId(),
@@ -169,7 +170,7 @@ public class BookingService {
         List<BookingResponse> responses = new ArrayList<>();
         for (CreateBookingGroupVisitRequest visit : request.visits()) {
             BookingCreationResult created = createSingleBooking(shopId, shop, customer, visit.serviceId(),
-                    visit.shopUserId(), visit.date(), visit.startTime(), visit.note(), actor, group, null);
+                    visit.shopUserId(), visit.date(), visit.startTime(), visit.endTime(), visit.note(), actor, group, null);
             responses.add(BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser()));
         }
         recalculateUnpaidStats(customer);
@@ -207,10 +208,29 @@ public class BookingService {
         return group;
     }
 
+    private record EndTimeResult(OffsetDateTime endsAt, int durationMinutes) {
+    }
+
+    // endTime이 없으면(기존 동작) 서비스 기본 소요시간으로 자동 계산, 있으면 그 시간을 그대로
+    // 종료시간으로 씀 — 직원이 "이 손님은 좀 더/덜 걸릴 것 같다"고 직접 조정할 수 있게
+    // 함(2026-11-14). createSingleBooking()/updateBooking() 양쪽에서 재사용
+    private EndTimeResult resolveEndsAt(LocalDate date, LocalTime startTime, LocalTime endTime,
+                                         OffsetDateTime startsAt, int serviceDurationMinutes) {
+        if (endTime == null) {
+            return new EndTimeResult(startsAt.plusMinutes(serviceDurationMinutes), serviceDurationMinutes);
+        }
+        if (!endTime.isAfter(startTime)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "종료 시간은 시작 시간보다 늦어야 해요.");
+        }
+        OffsetDateTime endsAt = toOffsetDateTime(date.atTime(endTime));
+        int durationMinutes = (int) Duration.between(startsAt, endsAt).toMinutes();
+        return new EndTimeResult(endsAt, durationMinutes);
+    }
+
     // 예약 하나(서비스 1건) 생성의 공통 로직 — 단건 생성(createBooking)과 그룹 생성(createBookingGroup)
     // 양쪽에서 재사용. group이 null이면 기존 단건 예약과 완전히 동일하게 동작
     private BookingCreationResult createSingleBooking(UUID shopId, Shop shop, Customer customer, UUID serviceId,
-                                                        UUID shopUserId, LocalDate date, LocalTime startTime,
+                                                        UUID shopUserId, LocalDate date, LocalTime startTime, LocalTime endTime,
                                                         String note, ShopUser actor, BookingGroup group, Consultation consultation) {
         Service service = serviceRepository.findById(serviceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SERVICE_NOT_FOUND));
@@ -228,7 +248,8 @@ public class BookingService {
         }
 
         OffsetDateTime startsAt = toOffsetDateTime(date.atTime(startTime));
-        OffsetDateTime endsAt = startsAt.plusMinutes(service.getDurationMinutes());
+        EndTimeResult endResult = resolveEndsAt(date, startTime, endTime, startsAt, service.getDurationMinutes());
+        OffsetDateTime endsAt = endResult.endsAt();
 
         if (shopUser != null) {
             Optional<Booking> conflict = bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
@@ -272,7 +293,7 @@ public class BookingService {
                 .service(service)
                 .name(service.getName())
                 .priceAtBooking(service.getPrice())
-                .durationMinutes(service.getDurationMinutes())
+                .durationMinutes(endResult.durationMinutes())
                 .build();
         bookingItemRepository.save(item);
 
@@ -462,7 +483,8 @@ public class BookingService {
         }
 
         OffsetDateTime startsAt = toOffsetDateTime(request.date().atTime(request.startTime()));
-        OffsetDateTime endsAt = startsAt.plusMinutes(service.getDurationMinutes());
+        EndTimeResult endResult = resolveEndsAt(request.date(), request.startTime(), request.endTime(), startsAt, service.getDurationMinutes());
+        OffsetDateTime endsAt = endResult.endsAt();
 
         if (shopUser != null) {
             Optional<Booking> conflict = bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThanAndIdNot(
@@ -506,7 +528,7 @@ public class BookingService {
         PaymentStatus paymentStatus = toPaymentStatus(status, billedAmount, effectiveCovered);
 
         booking.update(shopUser, startsAt, endsAt, status, paymentStatus, totalAmount, paidAmount, request.note(), actor);
-        item.update(service, service.getName(), service.getPrice(), service.getDurationMinutes());
+        item.update(service, service.getName(), service.getPrice(), endResult.durationMinutes());
         adjustCustomerStatusCounters(booking.getCustomer(), previousStatus, status);
         recalculateUnpaidStats(booking.getCustomer());
 

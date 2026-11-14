@@ -88,7 +88,7 @@ class BookingGroupControllerTest {
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
         when(bookingService.createBookingGroup(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleGroupResponse());
         CreateBookingGroupRequest request = new CreateBookingGroupRequest(UUID.randomUUID(), List.of(
-                new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null)
+                new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null)
         ));
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/booking-groups")

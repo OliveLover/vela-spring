@@ -83,7 +83,7 @@ class BookingControllerTest {
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
         when(bookingService.createBooking(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateBookingRequest request = new CreateBookingRequest(
-                UUID.randomUUID(), null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), "메모", null);
+                UUID.randomUUID(), null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, "메모", null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/bookings")
                         .with(as(role))
@@ -97,7 +97,7 @@ class BookingControllerTest {
     @Test
     void 생성시_고객을_안_고르면_400() throws Exception {
         CreateBookingRequest request = new CreateBookingRequest(
-                null, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null);
+                null, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null, null);
 
         mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/bookings")
                         .with(as(Role.OWNER))
@@ -157,7 +157,7 @@ class BookingControllerTest {
         UUID bookingId = UUID.randomUUID();
         when(bookingService.updateBooking(eq(shopId), eq(bookingId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         UpdateBookingRequest request = new UpdateBookingRequest(
-                null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), "confirmed", "메모", 20000, 10000);
+                null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", "메모", 20000, 10000);
 
         mockMvc.perform(MockMvcRequestBuilders.patch("/api/v1/bookings/" + bookingId)
                         .with(as(role))

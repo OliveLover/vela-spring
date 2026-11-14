@@ -19,6 +19,9 @@ public record UpdateBookingRequest(
         @NotNull(message = "시작 시간을 선택해주세요.")
         LocalTime startTime,
 
+        // 생략하면 서비스의 기본 소요시간으로 자동 계산(기존 동작 그대로) — CreateBookingRequest와 동일(2026-11-14)
+        LocalTime endTime,
+
         // 프론트가 아직 예약상태/결제상태를 하나로 합친 옛 모델을 씀: confirmed|paid|unpaid|cancelled|noshow
         @NotNull(message = "상태를 선택해주세요.")
         String status,

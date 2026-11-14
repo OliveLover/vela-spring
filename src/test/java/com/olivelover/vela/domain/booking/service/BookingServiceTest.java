@@ -261,7 +261,7 @@ class BookingServiceTest {
             Customer customer = customerOf(customerId, shop);
             Service serviceEntity = serviceOf(serviceId, shop, 20000, 30);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, serviceId, LocalDate.now().plusDays(1), LocalTime.of(10, 0), "메모", null);
+                    customerId, null, serviceId, LocalDate.now().plusDays(1), LocalTime.of(10, 0), null, "메모", null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -277,7 +277,7 @@ class BookingServiceTest {
         @Test
         void 매장이_없으면_SHOP_NOT_FOUND() {
             CreateBookingRequest request = new CreateBookingRequest(
-                    UUID.randomUUID(), null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    UUID.randomUUID(), null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.createBooking(shopId, request, actorUserId))
@@ -291,7 +291,7 @@ class BookingServiceTest {
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.empty());
 
@@ -307,7 +307,7 @@ class BookingServiceTest {
             UUID customerId = UUID.randomUUID();
             Customer customer = customerOf(customerId, shop);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(otherShopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
 
@@ -329,7 +329,7 @@ class BookingServiceTest {
                     .startsAt(OffsetDateTime.now()).endsAt(OffsetDateTime.now().plusMinutes(30)).note(null).createdBy(null)
                     .build();
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, consultationId);
+                    customerId, null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null, consultationId);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(consultationRepository.findById(consultationId)).thenReturn(Optional.of(consultation));
@@ -347,7 +347,7 @@ class BookingServiceTest {
             UUID serviceId = UUID.randomUUID();
             Customer customer = customerOf(customerId, shop);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.empty());
@@ -367,7 +367,7 @@ class BookingServiceTest {
             Customer customer = customerOf(customerId, shop);
             Service serviceEntity = serviceOf(serviceId, otherShop, 20000, 30);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -389,7 +389,7 @@ class BookingServiceTest {
             Service serviceEntity = serviceOf(serviceId, shop, 20000, 30);
             ShopUser otherShopStaff = shopUserOf(shopUserId, otherShop);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, shopUserId, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, shopUserId, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -413,7 +413,7 @@ class BookingServiceTest {
             ShopUser shopUser = shopUserOf(shopUserId, shop);
             Booking conflict = bookingOf(UUID.randomUUID(), customer, null);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, shopUserId, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, shopUserId, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -437,7 +437,7 @@ class BookingServiceTest {
             Service serviceEntity = serviceOf(serviceId, shop, 20000, 30);
             Booking conflict = bookingOf(UUID.randomUUID(), customer, null);
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -462,7 +462,7 @@ class BookingServiceTest {
                     .startsAt(OffsetDateTime.now()).endsAt(OffsetDateTime.now().plusMinutes(30)).note(null).createdBy(null)
                     .build();
             CreateBookingRequest request = new CreateBookingRequest(
-                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null);
+                    customerId, null, serviceId, LocalDate.now(), LocalTime.of(10, 0), null, null, null);
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -473,6 +473,46 @@ class BookingServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.BOOKING_TIME_CONFLICT);
+        }
+
+        // BKG-04-S12
+        @Test
+        void 종료시간을_직접_지정하면_서비스_기본_소요시간_대신_그_시간을_쓴다() {
+            UUID customerId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Customer customer = customerOf(customerId, shop);
+            // 서비스 기본 소요시간은 30분이지만, 직원이 45분으로 직접 늘려서 예약
+            Service serviceEntity = serviceOf(serviceId, shop, 20000, 30);
+            CreateBookingRequest request = new CreateBookingRequest(
+                    customerId, null, serviceId, LocalDate.now().plusDays(1),
+                    LocalTime.of(10, 0), LocalTime.of(10, 45), null, null);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
+            when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
+
+            BookingResponse response = service.createBooking(shopId, request, actorUserId);
+
+            assertThat(response.endTime()).isEqualTo(LocalTime.of(10, 45));
+        }
+
+        // BKG-04-S13
+        @Test
+        void 종료시간이_시작시간보다_늦지_않으면_INVALID_INPUT() {
+            UUID customerId = UUID.randomUUID();
+            UUID serviceId = UUID.randomUUID();
+            Customer customer = customerOf(customerId, shop);
+            Service serviceEntity = serviceOf(serviceId, shop, 20000, 30);
+            CreateBookingRequest request = new CreateBookingRequest(
+                    customerId, null, serviceId, LocalDate.now().plusDays(1),
+                    LocalTime.of(10, 0), LocalTime.of(10, 0), null, null);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
+            when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
+
+            assertThatThrownBy(() -> service.createBooking(shopId, request, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.INVALID_INPUT);
         }
     }
 
@@ -774,7 +814,7 @@ class BookingServiceTest {
             BookingItem item = itemOf(booking);
             Service serviceEntity = serviceOf(serviceId, shop, 30000, 40);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, serviceId, LocalDate.now().plusDays(1), LocalTime.of(14, 0), "confirmed", "수정메모", 30000, 10000);
+                    null, serviceId, LocalDate.now().plusDays(1), LocalTime.of(14, 0), null, "confirmed", "수정메모", 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -793,7 +833,7 @@ class BookingServiceTest {
             Booking booking = bookingOf(bookingId, customer, null);
             ReflectionTestUtils.setField(booking, "paymentStatus", PaymentStatus.REFUNDED);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
 
             assertThatThrownBy(() -> service.updateBooking(shopId, bookingId, request, actorUserId))
@@ -807,7 +847,7 @@ class BookingServiceTest {
         void 예약이_없으면_BOOKING_NOT_FOUND() {
             UUID bookingId = UUID.randomUUID();
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.updateBooking(shopId, bookingId, request, actorUserId))
@@ -823,7 +863,7 @@ class BookingServiceTest {
             Customer customer = customerOf(UUID.randomUUID(), shop);
             Booking booking = bookingOf(bookingId, customer, null);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
 
             assertThatThrownBy(() -> service.updateBooking(otherShopId, bookingId, request, actorUserId))
@@ -841,7 +881,7 @@ class BookingServiceTest {
             Booking booking = bookingOf(bookingId, customer, null);
             BookingItem item = itemOf(booking);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.empty());
@@ -865,7 +905,7 @@ class BookingServiceTest {
             ShopUser shopUser = shopUserOf(shopUserId, shop);
             Booking conflict = bookingOf(UUID.randomUUID(), customer, null);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    shopUserId, serviceId, LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    shopUserId, serviceId, LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -891,7 +931,7 @@ class BookingServiceTest {
             Service serviceEntity = serviceOf(serviceId, shop, 30000, 40);
             Booking conflict = bookingOf(UUID.randomUUID(), customer, null);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -918,7 +958,7 @@ class BookingServiceTest {
                     .startsAt(OffsetDateTime.now()).endsAt(OffsetDateTime.now().plusMinutes(30)).note(null).createdBy(null)
                     .build();
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "confirmed", null, 30000, 10000);
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), null, "confirmed", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -942,7 +982,7 @@ class BookingServiceTest {
             BookingItem item = itemOf(booking);
             Service serviceEntity = serviceOf(serviceId, shop, 30000, 40);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "cancelled", null, 30000, 10000);
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), null, "cancelled", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -963,7 +1003,7 @@ class BookingServiceTest {
             BookingItem item = itemOf(booking);
             Service serviceEntity = serviceOf(serviceId, shop, 30000, 40);
             UpdateBookingRequest request = new UpdateBookingRequest(
-                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), "cancelled", null, 30000, 10000);
+                    null, serviceId, LocalDate.now(), LocalTime.of(14, 0), null, "cancelled", null, 30000, 10000);
             when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
             when(bookingItemRepository.findByBookingId(bookingId)).thenReturn(Optional.of(item));
             when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(serviceEntity));
@@ -1526,8 +1566,8 @@ class BookingServiceTest {
             Service service1 = serviceOf(serviceId1, shop, 20000, 30);
             Service service2 = serviceOf(serviceId2, shop, 30000, 40);
             CreateBookingGroupRequest request = new CreateBookingGroupRequest(customerId, List.of(
-                    new CreateBookingGroupVisitRequest(null, serviceId1, LocalDate.now(), LocalTime.of(10, 0), null),
-                    new CreateBookingGroupVisitRequest(null, serviceId2, LocalDate.now(), LocalTime.of(11, 0), null)
+                    new CreateBookingGroupVisitRequest(null, serviceId1, LocalDate.now(), LocalTime.of(10, 0), null, null),
+                    new CreateBookingGroupVisitRequest(null, serviceId2, LocalDate.now(), LocalTime.of(11, 0), null, null)
             ));
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
@@ -1544,7 +1584,7 @@ class BookingServiceTest {
         void 고객이_없으면_CUSTOMER_NOT_FOUND() {
             UUID customerId = UUID.randomUUID();
             CreateBookingGroupRequest request = new CreateBookingGroupRequest(customerId, List.of(
-                    new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null)
+                    new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null)
             ));
             when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.empty());
@@ -1561,7 +1601,7 @@ class BookingServiceTest {
             UUID customerId = UUID.randomUUID();
             Customer customer = customerOf(customerId, shop);
             CreateBookingGroupRequest request = new CreateBookingGroupRequest(customerId, List.of(
-                    new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null)
+                    new CreateBookingGroupVisitRequest(null, UUID.randomUUID(), LocalDate.now(), LocalTime.of(10, 0), null, null)
             ));
             when(shopRepository.findById(otherShopId)).thenReturn(Optional.of(shop));
             when(customerRepository.findById(customerId)).thenReturn(Optional.of(customer));
