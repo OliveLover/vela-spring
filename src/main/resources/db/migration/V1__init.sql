@@ -1,6 +1,7 @@
 -- ================================================================
--- 초기 스키마 (2026-10-25 재squash — 직전 V1 + shop_users/refresh_tokens 분리
--- 재설계였던 V2__shop_user_self_contained_identity.sql을 합침)
+-- 초기 스키마 (2026-11-15 재squash — 직전 V1 + V2~V6(직원 프로필 사진, 이메일 인증/
+-- 비밀번호 찾기, 직원 비밀번호 재설정, 알림(SSE) 활동 로그)를 합침. 운영 배포 직전 마지막
+-- 스쿼시 — 이 시점부터는 V2, V3...으로 계속 이어감(더 이상 안 합침).
 -- 데이터 없는 새 DB에만 적용하는 걸 전제로 함 — 기존 DB에 이미 마이그레이션이 적용돼 있다면
 -- 이 파일을 적용하면 안 됨(Flyway가 체크섬 불일치로 거부함). 신규/초기화된 DB 전용.
 -- ================================================================
@@ -21,6 +22,12 @@ CREATE TABLE users (
     is_active          BOOLEAN      NOT NULL DEFAULT TRUE,
     -- 프로필 사진(마이페이지) — S3 키만 저장, 조회 때마다 presigned URL 재발급
     profile_image_key  TEXT,
+    -- 이메일 인증 + 비밀번호 찾기 — 사장님(User) 전용, 직원은 이메일 인증 개념 없음
+    email_verified                 BOOLEAN      NOT NULL DEFAULT FALSE,
+    email_verification_token       VARCHAR(255),
+    email_verification_expires_at  TIMESTAMPTZ,
+    password_reset_token           VARCHAR(255),
+    password_reset_expires_at      TIMESTAMPTZ,
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
@@ -73,6 +80,12 @@ CREATE TABLE shop_users (
     left_at     TIMESTAMPTZ,
     -- is_active(퇴사/재입사 토글)와 별개로 실제 삭제 여부. true면 is_active와 무관하게 목록에서 항상 숨김
     is_deleted  BOOLEAN     NOT NULL DEFAULT FALSE,
+    -- 프로필 사진(본인만 변경 가능) — User와 같은 패턴
+    profile_image_key TEXT,
+    -- 직원은 셀프서비스 이메일 인증이 없어, 사장님/매니저가 대신 재설정 메일을 트리거함 —
+    -- User의 비밀번호 재설정과 같은 토큰 메커니즘 재사용
+    password_reset_token      VARCHAR(255),
+    password_reset_expires_at TIMESTAMPTZ,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     -- 등록자/수정자(자기 자신 테이블 참조, V15)
@@ -578,3 +591,23 @@ CREATE TABLE booking_number_counters (
     last_seq     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (shop_id, booking_date)
 );
+
+-- ================================================================
+-- Shop Activities (헤더 종모양 알림 피드) — 같은 매장 내 오너/직원이 한 행동을 "누가 뭘
+-- 언제"로 기록하는 감사 로그 겸용 테이블. 삭제 로직 없이 영구 보존(조회만 최근 30개로 제한).
+-- target_type/target_id/target_date는 알림 클릭 시 해당 화면으로 이동시키기 위한 정보(nullable)
+-- ================================================================
+CREATE TABLE shop_activities (
+    id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    shop_id              UUID        NOT NULL REFERENCES shops (id) ON DELETE CASCADE,
+    actor_shop_user_id   UUID        REFERENCES shop_users (id),
+    actor_name           VARCHAR(50) NOT NULL,
+    message              VARCHAR(255) NOT NULL,
+    target_type          VARCHAR(30),
+    target_id            UUID,
+    target_date          DATE,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_shop_activities_shop_created ON shop_activities (shop_id, created_at DESC);

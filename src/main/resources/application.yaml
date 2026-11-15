@@ -2,7 +2,8 @@ spring:
   application:
     name: vela
   profiles:
-    active: dev
+    # 로컬 개발은 기본값(dev) 그대로 쓰고, 운영 배포 시엔 SPRING_PROFILES_ACTIVE=prod 환경변수로 전환
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
     property-naming-strategy: SNAKE_CASE
   jpa:
