@@ -24,7 +24,9 @@ jobs:
           java-version: "25"
 
       - name: Build jar
-        run: ./gradlew bootJar
+        run: |
+          chmod +x gradlew
+          ./gradlew bootJar
 
       - name: Write SSH key
         run: |
