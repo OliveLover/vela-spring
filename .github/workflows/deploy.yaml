@@ -11,7 +11,7 @@ jobs:
 
     env:
       LIGHTSAIL_HOST: 43.203.50.136
-      LIGHTSAIL_USER: ubuntu
+      LIGHTSAIL_USER: deploy
 
     steps:
       - name: Checkout

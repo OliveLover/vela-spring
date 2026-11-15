@@ -2,6 +2,7 @@ package com.olivelover.vela.global.config;
 
 import com.olivelover.vela.global.security.JwtAuthenticationEntryPoint;
 import com.olivelover.vela.global.security.JwtAuthenticationFilter;
+import com.olivelover.vela.global.security.OriginVerifyFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,6 +29,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    private final OriginVerifyFilter originVerifyFilter;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -53,7 +55,8 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class);
+                        UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(originVerifyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
