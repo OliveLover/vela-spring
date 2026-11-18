@@ -38,7 +38,8 @@ jwt:
 # 도메인으로 덮어씀(지금까지 로컬 개발 주소만 있어서 운영에서 "Invalid CORS request"로 막혔었음)
 app:
   frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
-  cors-allowed-origins: http://localhost:5173
+  # 192.168.*.* 와일드카드는 휴대폰으로 LAN의 로컬 dev 서버(vite --host)에 접속해 테스트할 때 씀
+  cors-allowed-origins: http://localhost:5173,http://192.168.*.*:5173
 
 # SES 발신 주소 — 비밀값 아님(S3 버킷 이름과 동일한 이유로 여기 둠). SES 콘솔에서 이 주소(또는
 # 도메인)를 미리 인증해둬야 실제 메일이 나감

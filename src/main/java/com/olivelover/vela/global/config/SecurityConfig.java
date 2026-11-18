@@ -73,7 +73,11 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(corsAllowedOrigins);
+        // setAllowedOrigins는 정확히 일치해야만 허용되는데, dev 프로필에서 와일드카드로 LAN IP
+        // 전체를 허용(휴대폰으로 로컬 서버 접속 테스트용)해야 해서 패턴 매칭을 지원하는
+        // setAllowedOriginPatterns로 교체 — 와일드카드가 없는 문자열(운영 도메인 등)은 기존과
+        // 동일하게 정확히 일치할 때만 허용되므로 운영 동작은 그대로임
+        config.setAllowedOriginPatterns(corsAllowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
