@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.dashboard.controller;
 
 import com.olivelover.vela.domain.dashboard.dto.DashboardResponse;
+import com.olivelover.vela.domain.dashboard.dto.RangeStatsResponse;
 import com.olivelover.vela.domain.dashboard.dto.StaffDashboardResponse;
 import com.olivelover.vela.domain.dashboard.service.DashboardService;
 import com.olivelover.vela.global.common.ApiResponse;
@@ -34,6 +35,18 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {
         return ResponseEntity.ok(ApiResponse.success(dashboardService.getDashboard(principal.getShopId(), granularity, date)));
+    }
+
+    // 대시보드 "기간 조회" — 달력에서 임의로 지정한 시작~종료일 범위의 매출/미수금/방문자수/
+    // 서비스 비율만 돌려줌(day/month/year 탭과 무관한 별도 애드혹 조회)
+    @GetMapping("/range")
+    @PreAuthorize("hasRole('OWNER') or hasRole('MANAGER')")
+    public ResponseEntity<ApiResponse<RangeStatsResponse>> getRangeStats(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(dashboardService.getRangeStats(principal.getShopId(), from, to)));
     }
 
     @GetMapping("/staff")

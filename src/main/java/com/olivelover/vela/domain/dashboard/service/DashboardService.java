@@ -2,10 +2,14 @@ package com.olivelover.vela.domain.dashboard.service;
 
 import com.olivelover.vela.domain.booking.dto.BookingResponse;
 import com.olivelover.vela.domain.booking.entity.Booking;
+import com.olivelover.vela.domain.booking.entity.BookingGroupPayment;
 import com.olivelover.vela.domain.booking.entity.BookingItem;
+import com.olivelover.vela.domain.booking.entity.BookingPayment;
 import com.olivelover.vela.domain.booking.entity.BookingStatus;
 import com.olivelover.vela.domain.booking.entity.PaymentStatus;
+import com.olivelover.vela.domain.booking.repository.BookingGroupPaymentRepository;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
+import com.olivelover.vela.domain.booking.repository.BookingPaymentRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.consultation.dto.ConsultationResponse;
 import com.olivelover.vela.domain.consultation.entity.Consultation;
@@ -14,9 +18,13 @@ import com.olivelover.vela.domain.customer.entity.Customer;
 import com.olivelover.vela.domain.customer.repository.CustomerRepository;
 import com.olivelover.vela.domain.dashboard.dto.DailyStatusCountsResponse;
 import com.olivelover.vela.domain.dashboard.dto.DashboardResponse;
+import com.olivelover.vela.domain.dashboard.dto.DayCountPointResponse;
 import com.olivelover.vela.domain.dashboard.dto.DayRevenuePointResponse;
+import com.olivelover.vela.domain.dashboard.dto.MonthCountPointResponse;
 import com.olivelover.vela.domain.dashboard.dto.MonthRevenuePointResponse;
 import com.olivelover.vela.domain.dashboard.dto.MonthlySalesPointResponse;
+import com.olivelover.vela.domain.dashboard.dto.PaymentMethodTotalResponse;
+import com.olivelover.vela.domain.dashboard.dto.RangeStatsResponse;
 import com.olivelover.vela.domain.dashboard.dto.ServicePopularityResponse;
 import com.olivelover.vela.domain.dashboard.dto.StaffDashboardResponse;
 import com.olivelover.vela.domain.dashboard.dto.StaffTodayBookingResponse;
@@ -37,6 +45,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -52,10 +61,11 @@ import java.util.stream.Collectors;
 public class DashboardService {
 
     private static final int MONTHLY_SALES_MONTHS = 6;
-    private static final int TOP_SERVICE_COUNT = 5;
 
     private final BookingRepository bookingRepository;
     private final BookingItemRepository bookingItemRepository;
+    private final BookingPaymentRepository bookingPaymentRepository;
+    private final BookingGroupPaymentRepository bookingGroupPaymentRepository;
     private final CustomerRepository customerRepository;
     private final ConsultationRepository consultationRepository;
     private final ShopUserRepository shopUserRepository;
@@ -101,19 +111,19 @@ public class DashboardService {
         }
 
         // 서비스 인기도는 granularity에 따라 범위가 달라짐 — 일별 탭은 그 날, 월별 탭(도넛
-        // 그래프)은 그 달(사용자가 넘긴 과거 달일 수도 있음), 연별 탭은 안 씀(그냥 이번 달로 둠)
+        // 그래프)은 그 달, 연별 탭(파이 그래프)은 그 해(전부 사용자가 넘긴 과거 구간일 수 있음)
         OffsetDateTime servicePopularityStart;
         OffsetDateTime servicePopularityEnd;
         if ("month".equals(granularity)) {
             YearMonth refMonth = YearMonth.from(refDate);
             servicePopularityStart = monthStart(refMonth, zone);
             servicePopularityEnd = monthStart(refMonth.plusMonths(1), zone);
-        } else if ("day".equals(granularity)) {
+        } else if ("year".equals(granularity)) {
+            servicePopularityStart = monthStart(YearMonth.of(refDate.getYear(), 1), zone);
+            servicePopularityEnd = monthStart(YearMonth.of(refDate.getYear() + 1, 1), zone);
+        } else {
             servicePopularityStart = refDate.atStartOfDay(zone).toOffsetDateTime();
             servicePopularityEnd = servicePopularityStart.plusDays(1);
-        } else {
-            servicePopularityStart = monthStart(thisMonth, zone);
-            servicePopularityEnd = monthStart(thisMonth.plusMonths(1), zone);
         }
         List<ServicePopularityResponse> servicePopularity = computeServicePopularity(
                 shopId, servicePopularityStart, servicePopularityEnd);
@@ -170,14 +180,50 @@ public class DashboardService {
         Integer dailyProgressPercent = null;
         Integer dayRevenue = null;
         List<DayRevenuePointResponse> dailyRevenueTrend = null;
+        List<DayCountPointResponse> dailyVisitedCustomerTrend = null;
         List<MonthRevenuePointResponse> monthlyRevenueTrend = null;
         Integer yearRevenue = null;
+        Integer yearBookingCount = null;
+        Integer yearNewCustomerCount = null;
+        List<PaymentMethodTotalResponse> yearPaymentMethodTotals = null;
+        Integer yearConsultationCount = null;
+        Integer yearCancelledCount = null;
+        Integer yearNoshowCount = null;
+        Integer yearVisitedCustomerCount = null;
+        List<MonthCountPointResponse> monthlyVisitedCustomerTrend = null;
+        Integer monthStatBookingCount = null;
+        Integer monthStatNewCustomerCount = null;
+        List<PaymentMethodTotalResponse> monthStatPaymentMethodTotals = null;
+        Integer monthStatConsultationCount = null;
+        Integer monthStatCancelledCount = null;
+        Integer monthStatNoshowCount = null;
+        Integer monthStatVisitedCustomerCount = null;
+        Integer monthStatRevenue = null;
 
         if ("month".equals(granularity)) {
             dailyRevenueTrend = computeDailyRevenueTrend(shopId, refDate, zone);
+            dailyVisitedCustomerTrend = computeDailyVisitedCustomerTrend(shopId, refDate, zone);
+            MonthStats monthStats = computeMonthStats(shopId, YearMonth.from(refDate), zone);
+            monthStatBookingCount = monthStats.bookingCount();
+            monthStatNewCustomerCount = monthStats.newCustomerCount();
+            monthStatPaymentMethodTotals = monthStats.paymentMethodTotals();
+            monthStatConsultationCount = monthStats.consultationCount();
+            monthStatCancelledCount = monthStats.cancelledCount();
+            monthStatNoshowCount = monthStats.noshowCount();
+            monthStatVisitedCustomerCount = monthStats.visitedCustomerCount();
+            monthStatRevenue = monthStats.revenue();
         } else if ("year".equals(granularity)) {
             monthlyRevenueTrend = computeMonthlyRevenueTrend(shopId, refDate, zone);
-            yearRevenue = monthlyRevenueTrend.stream().mapToInt(MonthRevenuePointResponse::thisAmount).sum();
+            yearRevenue = monthlyRevenueTrend.stream().mapToInt(MonthRevenuePointResponse::amount).sum();
+            YearStats yearStats = computeYearStats(shopId, refDate.getYear(), zone);
+            yearBookingCount = yearStats.bookingCount();
+            yearNewCustomerCount = yearStats.newCustomerCount();
+            yearPaymentMethodTotals = yearStats.paymentMethodTotals();
+            yearConsultationCount = yearStats.consultationCount();
+            yearCancelledCount = yearStats.cancelledCount();
+            yearNoshowCount = yearStats.noshowCount();
+            yearVisitedCustomerCount = yearStats.visitedCustomerCount();
+            monthlyVisitedCustomerTrend = computeMonthlyVisitedCustomerTrend(shopId, refDate, zone);
         } else {
             DayStats dayStats = computeDayStats(shopId, refDate, zone);
             dailyStatusCounts = dayStats.statusCounts();
@@ -193,8 +239,66 @@ public class DashboardService {
                 monthlySales, servicePopularity, staffToday, consultationToday, unpaidCustomers,
                 granularity, refDate.toString(),
                 dailyStatusCounts, dailyProgressPercent, dayRevenue,
-                dailyRevenueTrend, monthlyRevenueTrend, yearRevenue
+                dailyRevenueTrend, dailyVisitedCustomerTrend, monthlyRevenueTrend, yearRevenue,
+                yearBookingCount, yearNewCustomerCount, yearPaymentMethodTotals,
+                yearConsultationCount, yearCancelledCount, yearNoshowCount, yearVisitedCustomerCount,
+                monthlyVisitedCustomerTrend,
+                monthStatBookingCount, monthStatNewCustomerCount, monthStatPaymentMethodTotals,
+                monthStatConsultationCount, monthStatCancelledCount, monthStatNoshowCount,
+                monthStatVisitedCustomerCount, monthStatRevenue
         );
+    }
+
+    // 대시보드 "기간 조회"(달력에서 범위 지정, 2026-11-20) — day/month/year 탭과 완전히 별개로
+    // 동작하는 애드혹 조회. 범위 안 예약은 startsAt 기준으로 긁어와 방문 고객수/미수금을 구하고,
+    // 매출은 다른 탭들과 같은 방식대로 paymentConfirmedAt 기준 결제내역을 따로 조회해서 합산
+    public RangeStatsResponse getRangeStats(UUID shopId, LocalDate from, LocalDate to) {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate start = from.isAfter(to) ? to : from;
+        LocalDate end = from.isAfter(to) ? from : to;
+        OffsetDateTime rangeStart = start.atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime rangeEnd = end.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
+
+        // computeMonthStats/computeYearStats와 같은 패턴 — 이번엔 달/연 단위가 아니라 임의의
+        // 범위라서 별도 메서드로 안 빼고 이 메서드 안에서 그대로 계산함(달력에서 고른 범위가
+        // 대시보드 상단 요약카드 전체를 대체하게 된 2026-11-20 변경)
+        List<Booking> rangeBookings = bookingRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, rangeStart, rangeEnd);
+        int bookingCount = (int) rangeBookings.stream().filter(b -> b.getStatus() != BookingStatus.CANCELLED).count();
+        int cancelledCount = (int) rangeBookings.stream().filter(b -> b.getStatus() == BookingStatus.CANCELLED).count();
+        int noshowCount = (int) rangeBookings.stream().filter(b -> b.getStatus() == BookingStatus.NO_SHOW).count();
+        int visitedCustomerCount = (int) rangeBookings.stream()
+                .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
+                .map(b -> b.getCustomer().getId())
+                .distinct()
+                .count();
+        // recalculateUnpaidStats()와 같은 정의 — 아직 결제 확인(체크아웃) 전인 예약은 미수금이
+        // 아니라 "예정된 매출"이라 뺌(안 그러면 아직 시술도 안 한 확정 예약까지 미수금으로 잡혀서
+        // Customer.unpaidAmount 합계와 안 맞게 됨)
+        int unpaidAmount = rangeBookings.stream()
+                .filter(b -> b.getStatus() != BookingStatus.CANCELLED && b.getPaymentConfirmedAt() != null)
+                .mapToInt(Booking::getUnpaidAmount)
+                .sum();
+
+        int consultationCount = (int) consultationRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, rangeStart, rangeEnd).stream()
+                .filter(c -> c.getStatus() != BookingStatus.CANCELLED)
+                .count();
+
+        int newCustomerCount = (int) customerRepository.countByShopIdAndCreatedAtBetween(shopId, rangeStart, rangeEnd);
+
+        List<Booking> rangePaidBookings = bookingRepository
+                .findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId).stream()
+                .filter(b -> !b.getPaymentConfirmedAt().isBefore(rangeStart) && b.getPaymentConfirmedAt().isBefore(rangeEnd))
+                .toList();
+        int revenue = rangePaidBookings.stream().mapToInt(Booking::getPaidAmount).sum();
+        List<PaymentMethodTotalResponse> paymentMethodTotals = computePaymentMethodTotals(rangePaidBookings);
+
+        List<ServicePopularityResponse> servicePopularity = computeServicePopularity(shopId, rangeStart, rangeEnd);
+
+        return new RangeStatsResponse(start.toString(), end.toString(),
+                bookingCount, newCustomerCount, consultationCount, cancelledCount, noshowCount,
+                visitedCustomerCount, revenue, unpaidAmount, paymentMethodTotals, servicePopularity);
     }
 
     // STAFF용 축소 대시보드(2026-10-19) — 매장 전체 매출/미수금처럼 민감한 집계는 아예 응답에
@@ -269,13 +373,14 @@ public class DashboardService {
         return month.atDay(1).atStartOfDay(zone).toOffsetDateTime();
     }
 
+    // 전부 내려주고(개수 제한 없음), 몇 개까지 보여주고 나머지를 "기타"로 묶을지는 화면마다
+    // 다를 수 있어서(일별/월별 리스트는 상위 5개, 연별 파이는 상위 6개+기타 등) 프론트에서 자름
     private List<ServicePopularityResponse> computeServicePopularity(UUID shopId, OffsetDateTime start, OffsetDateTime end) {
         List<BookingItem> items = bookingItemRepository.findByBookingShopIdAndBookingStartsAtBetween(shopId, start, end);
         return items.stream()
                 .collect(Collectors.groupingBy(BookingItem::getName, Collectors.counting()))
                 .entrySet().stream()
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                .limit(TOP_SERVICE_COUNT)
                 .map(e -> new ServicePopularityResponse(e.getKey(), e.getValue().intValue()))
                 .toList();
     }
@@ -353,11 +458,49 @@ public class DashboardService {
         return trend;
     }
 
-    // 연별 탭 — 올해/작년 월별 매출 비교(그룹 막대그래프용), 항상 1~12월 고정
+    // 월별 탭 — 이번 달/지난달 일별 방문 고객수 추이(꺾은선 그래프용, 중복 제거·취소 제외).
+    // computeDailyRevenueTrend와 같은 패턴(윈도우 한 번만 조회 후 일자별로 자름)
+    private List<DayCountPointResponse> computeDailyVisitedCustomerTrend(UUID shopId, LocalDate refDate, ZoneId zone) {
+        YearMonth thisMonth = YearMonth.from(refDate);
+        YearMonth lastMonth = thisMonth.minusMonths(1);
+        OffsetDateTime windowStart = monthStart(lastMonth, zone);
+        OffsetDateTime windowEnd = monthStart(thisMonth.plusMonths(1), zone);
+
+        List<Booking> windowBookings = bookingRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, windowStart, windowEnd).stream()
+                .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
+                .toList();
+
+        int thisMonthDays = thisMonth.lengthOfMonth();
+        int lastMonthDays = lastMonth.lengthOfMonth();
+        int maxDays = Math.max(thisMonthDays, lastMonthDays);
+
+        List<DayCountPointResponse> trend = new ArrayList<>();
+        for (int day = 1; day <= maxDays; day++) {
+            Integer thisCount = day <= thisMonthDays
+                    ? countVisitedCustomersOnDay(windowBookings, thisMonth.atDay(day), zone) : null;
+            Integer lastCount = day <= lastMonthDays
+                    ? countVisitedCustomersOnDay(windowBookings, lastMonth.atDay(day), zone) : null;
+            trend.add(new DayCountPointResponse(day, thisCount, lastCount));
+        }
+        return trend;
+    }
+
+    private int countVisitedCustomersOnDay(List<Booking> bookings, LocalDate day, ZoneId zone) {
+        OffsetDateTime start = day.atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime end = start.plusDays(1);
+        return (int) bookings.stream()
+                .filter(b -> !b.getStartsAt().isBefore(start) && b.getStartsAt().isBefore(end))
+                .map(b -> b.getCustomer().getId())
+                .distinct()
+                .count();
+    }
+
+    // 연별 탭 — referenceDate가 속한 연도의 월별 매출(1~12월 고정). 여러 연도를 겹쳐 보는 건
+    // 프론트가 연도마다 이 메서드를 각각 호출(=요청을 각각 보냄)해서 합치는 방식으로 처리함
     private List<MonthRevenuePointResponse> computeMonthlyRevenueTrend(UUID shopId, LocalDate refDate, ZoneId zone) {
-        int thisYear = refDate.getYear();
-        int lastYear = thisYear - 1;
-        OffsetDateTime windowStart = monthStart(YearMonth.of(lastYear, 1), zone);
+        int year = refDate.getYear();
+        OffsetDateTime windowStart = monthStart(YearMonth.of(year, 1), zone);
 
         List<Booking> windowPaidBookings = bookingRepository
                 .findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId).stream()
@@ -366,11 +509,149 @@ public class DashboardService {
 
         List<MonthRevenuePointResponse> trend = new ArrayList<>();
         for (int month = 1; month <= 12; month++) {
-            int thisAmount = sumPaidAmountInMonth(windowPaidBookings, YearMonth.of(thisYear, month), zone);
-            int lastAmount = sumPaidAmountInMonth(windowPaidBookings, YearMonth.of(lastYear, month), zone);
-            trend.add(new MonthRevenuePointResponse(month, thisAmount, lastAmount));
+            int amount = sumPaidAmountInMonth(windowPaidBookings, YearMonth.of(year, month), zone);
+            trend.add(new MonthRevenuePointResponse(month, amount));
         }
         return trend;
+    }
+
+    // 연별 탭 — referenceDate가 속한 연도의 월별 방문 고객수(중복 제거, 취소 제외, 1~12월 고정).
+    // computeMonthlyRevenueTrend와 같은 패턴 — 여러 연도를 겹쳐 보는 건 프론트가 연도마다 각각 호출
+    private List<MonthCountPointResponse> computeMonthlyVisitedCustomerTrend(UUID shopId, LocalDate refDate, ZoneId zone) {
+        int year = refDate.getYear();
+        OffsetDateTime yearStart = monthStart(YearMonth.of(year, 1), zone);
+        OffsetDateTime yearEnd = monthStart(YearMonth.of(year + 1, 1), zone);
+
+        List<Booking> yearBookings = bookingRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, yearStart, yearEnd).stream()
+                .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
+                .toList();
+
+        List<MonthCountPointResponse> trend = new ArrayList<>();
+        for (int month = 1; month <= 12; month++) {
+            int finalMonth = month;
+            long count = yearBookings.stream()
+                    .filter(b -> b.getStartsAt().atZoneSameInstant(zone).getMonthValue() == finalMonth)
+                    .map(b -> b.getCustomer().getId())
+                    .distinct()
+                    .count();
+            trend.add(new MonthCountPointResponse(month, (int) count));
+        }
+        return trend;
+    }
+
+    private record YearStats(
+            int bookingCount, int newCustomerCount, List<PaymentMethodTotalResponse> paymentMethodTotals,
+            int consultationCount, int cancelledCount, int noshowCount, int visitedCustomerCount
+    ) {
+    }
+
+    // 연별 탭 요약카드용 — 그 해 총 예약/상담 건수(취소 제외), 취소/노쇼 건수, 신규 고객 수,
+    // 방문 고객 수(중복 제거 — 신규 고객 수와는 다름, 예전에 가입한 고객이 이 해에 재방문한 것도
+    // 포함됨), 결제수단별 매출 집계. 상단 요약카드(오늘 예약/이번 달 매출 등)는 탭과 무관하게
+    // 항상 "지금" 기준이라 연별 탭에는 안 맞아서, 연별 탭만 이 값들로 따로 요약카드를 보여줌(2026-11-18)
+    private YearStats computeYearStats(UUID shopId, int year, ZoneId zone) {
+        OffsetDateTime yearStart = monthStart(YearMonth.of(year, 1), zone);
+        OffsetDateTime yearEnd = monthStart(YearMonth.of(year + 1, 1), zone);
+
+        List<Booking> yearBookings = bookingRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, yearStart, yearEnd);
+        int bookingCount = (int) yearBookings.stream().filter(b -> b.getStatus() != BookingStatus.CANCELLED).count();
+        int cancelledCount = (int) yearBookings.stream().filter(b -> b.getStatus() == BookingStatus.CANCELLED).count();
+        int noshowCount = (int) yearBookings.stream().filter(b -> b.getStatus() == BookingStatus.NO_SHOW).count();
+        int visitedCustomerCount = (int) yearBookings.stream()
+                .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
+                .map(b -> b.getCustomer().getId())
+                .distinct()
+                .count();
+
+        int consultationCount = (int) consultationRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, yearStart, yearEnd).stream()
+                .filter(c -> c.getStatus() != BookingStatus.CANCELLED)
+                .count();
+
+        int newCustomerCount = (int) customerRepository.countByShopIdAndCreatedAtBetween(shopId, yearStart, yearEnd);
+
+        List<Booking> yearPaidBookings = bookingRepository
+                .findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId).stream()
+                .filter(b -> !b.getPaymentConfirmedAt().isBefore(yearStart) && b.getPaymentConfirmedAt().isBefore(yearEnd))
+                .toList();
+        List<PaymentMethodTotalResponse> paymentMethodTotals = computePaymentMethodTotals(yearPaidBookings);
+
+        return new YearStats(bookingCount, newCustomerCount, paymentMethodTotals,
+                consultationCount, cancelledCount, noshowCount, visitedCustomerCount);
+    }
+
+    private record MonthStats(
+            int bookingCount, int newCustomerCount, List<PaymentMethodTotalResponse> paymentMethodTotals,
+            int consultationCount, int cancelledCount, int noshowCount, int visitedCustomerCount, int revenue
+    ) {
+    }
+
+    // 월별 탭 요약카드용 — computeYearStats와 완전히 같은 패턴을 그 달 범위로 좁혀서 계산(연별 탭
+    // 로직은 안 건드리고 별도 메서드로 둠 — 이미 검증된 연별 집계 코드 재사용 없이 복붙한 건
+    // 리스크 최소화를 위한 의도적 선택). revenue는 그 달에 실제 결제 확인된 금액 합(연별 탭의
+    // yearRevenue와 같은 계산 방식, 여기선 그냥 이 메서드 안에서 같이 구함)
+    private MonthStats computeMonthStats(UUID shopId, YearMonth refMonth, ZoneId zone) {
+        OffsetDateTime start = monthStart(refMonth, zone);
+        OffsetDateTime end = monthStart(refMonth.plusMonths(1), zone);
+
+        List<Booking> monthBookings = bookingRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, start, end);
+        int bookingCount = (int) monthBookings.stream().filter(b -> b.getStatus() != BookingStatus.CANCELLED).count();
+        int cancelledCount = (int) monthBookings.stream().filter(b -> b.getStatus() == BookingStatus.CANCELLED).count();
+        int noshowCount = (int) monthBookings.stream().filter(b -> b.getStatus() == BookingStatus.NO_SHOW).count();
+        int visitedCustomerCount = (int) monthBookings.stream()
+                .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
+                .map(b -> b.getCustomer().getId())
+                .distinct()
+                .count();
+
+        int consultationCount = (int) consultationRepository
+                .findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, start, end).stream()
+                .filter(c -> c.getStatus() != BookingStatus.CANCELLED)
+                .count();
+
+        int newCustomerCount = (int) customerRepository.countByShopIdAndCreatedAtBetween(shopId, start, end);
+
+        List<Booking> monthPaidBookings = bookingRepository
+                .findByShopIdAndPaymentConfirmedAtIsNotNullOrderByPaymentConfirmedAtDesc(shopId).stream()
+                .filter(b -> !b.getPaymentConfirmedAt().isBefore(start) && b.getPaymentConfirmedAt().isBefore(end))
+                .toList();
+        List<PaymentMethodTotalResponse> paymentMethodTotals = computePaymentMethodTotals(monthPaidBookings);
+        int revenue = monthPaidBookings.stream().mapToInt(Booking::getPaidAmount).sum();
+
+        return new MonthStats(bookingCount, newCustomerCount, paymentMethodTotals,
+                consultationCount, cancelledCount, noshowCount, visitedCustomerCount, revenue);
+    }
+
+    // 결제수단별(카드/현금/계좌이체) 매출 집계 — 단건(묶음 크기 1)은 BookingPayment, 그룹(2+)은
+    // BookingGroupPayment에 저장되는 설계라(4단계 계획) 둘 다 조회해서 더함. 한 예약의 결제 내역은
+    // 설계상 둘 중 한쪽에만 있으므로(겹치지 않음) 이중 계산 걱정 없이 그냥 둘 다 더하면 됨
+    private List<PaymentMethodTotalResponse> computePaymentMethodTotals(List<Booking> paidBookings) {
+        List<UUID> bookingIds = paidBookings.stream().map(Booking::getId).toList();
+        List<UUID> groupIds = paidBookings.stream()
+                .filter(b -> b.getBookingGroup() != null)
+                .map(b -> b.getBookingGroup().getId())
+                .distinct()
+                .toList();
+
+        List<BookingPayment> bookingPayments = bookingIds.isEmpty()
+                ? List.of() : bookingPaymentRepository.findByBookingIdInOrderByCreatedAtAsc(bookingIds);
+        List<BookingGroupPayment> groupPayments = groupIds.isEmpty()
+                ? List.of() : bookingGroupPaymentRepository.findByBookingGroupIdIn(groupIds);
+
+        Map<String, Integer> totals = new HashMap<>();
+        for (BookingPayment p : bookingPayments) {
+            totals.merge(p.getMethod().name(), p.getAmount(), Integer::sum);
+        }
+        for (BookingGroupPayment p : groupPayments) {
+            totals.merge(p.getMethod().name(), p.getAmount(), Integer::sum);
+        }
+        return totals.entrySet().stream()
+                .map(e -> new PaymentMethodTotalResponse(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparing(PaymentMethodTotalResponse::method))
+                .toList();
     }
 
     private int sumPaidAmountOnDay(List<Booking> bookings, LocalDate day, ZoneId zone) {
