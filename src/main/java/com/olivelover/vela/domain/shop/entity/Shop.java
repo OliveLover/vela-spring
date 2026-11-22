@@ -54,6 +54,16 @@ public class Shop extends BaseTimeEntity {
     @Column(name = "business_document_key")
     private String businessDocumentKey;
 
+    // SUPER_ADMIN "매장 관리" 화면 전용 추가 필드(2026-11-22) — 상호명/업태/종목
+    @Column(name = "business_name", length = 100)
+    private String businessName;
+
+    @Column(name = "business_type", length = 100)
+    private String businessType;
+
+    @Column(name = "business_item", length = 100)
+    private String businessItem;
+
     @Builder
     private Shop(User owner, String name, String slug) {
         this.owner = owner;
@@ -76,5 +86,31 @@ public class Shop extends BaseTimeEntity {
 
     public void updateBusinessDocument(String key) {
         this.businessDocumentKey = key;
+    }
+
+    // SUPER_ADMIN 전용 전체 수정 — 기존 updateInfo/updateBusinessInfo(오너 본인 설정 화면용)는
+    // 그대로 두고, 관리자 화면이 다루는 필드 전체(상호명/업태/종목 포함)를 한 번에 반영
+    public void rename(String name) {
+        this.name = name;
+    }
+
+    public void activate() {
+        this.isActive = true;
+    }
+
+    public void deactivate() {
+        this.isActive = false;
+    }
+
+    public void updateAdminBusinessDetails(
+            String registrationNumber, String businessName, String representativeName,
+            String businessType, String businessItem, String address
+    ) {
+        this.businessRegistrationNumber = registrationNumber;
+        this.businessName = businessName;
+        this.businessOwnerName = representativeName;
+        this.businessType = businessType;
+        this.businessItem = businessItem;
+        this.businessAddress = address;
     }
 }

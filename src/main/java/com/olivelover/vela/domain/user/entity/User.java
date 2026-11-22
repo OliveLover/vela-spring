@@ -100,6 +100,14 @@ public class User extends BaseTimeEntity {
         this.role = role;
     }
 
+    public void activate() {
+        this.isActive = true;
+    }
+
+    public void deactivate() {
+        this.isActive = false;
+    }
+
     public void changeProfileImage(String profileImageKey) {
         this.profileImageKey = profileImageKey;
     }

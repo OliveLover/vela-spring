@@ -27,24 +27,25 @@ public class Tutorial extends BaseTimeEntity {
     @Column(name = "title", nullable = false, length = 200)
     private String title;
 
-    @Column(name = "content", nullable = false, columnDefinition = "TEXT")
-    private String content;
+    // 가이드 투어 스텝 목록(JSON 배열 문자열, [{selector,title,content}, ...]) — (de)직렬화는 서비스 레이어에서 처리
+    @Column(name = "steps", nullable = false, columnDefinition = "TEXT")
+    private String steps;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "updated_by")
     private User updatedBy;
 
     @Builder
-    private Tutorial(String routePath, String title, String content, User updatedBy) {
+    private Tutorial(String routePath, String title, String steps, User updatedBy) {
         this.routePath = routePath;
         this.title = title;
-        this.content = content;
+        this.steps = steps;
         this.updatedBy = updatedBy;
     }
 
-    public void update(String title, String content, User updatedBy) {
+    public void update(String title, String steps, User updatedBy) {
         this.title = title;
-        this.content = content;
+        this.steps = steps;
         this.updatedBy = updatedBy;
     }
 }
