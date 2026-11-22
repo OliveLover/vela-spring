@@ -53,9 +53,11 @@ public class SecurityConfig {
                                 "/api/v1/auth/verify-email",
                                 "/api/v1/auth/resend-verification",
                                 "/api/v1/auth/forgot-password",
-                                "/api/v1/auth/reset-password").permitAll()
+                                "/api/v1/auth/reset-password",
+                                "/api/v1/admin/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET,
-                                "/api/v1/auth/check-email").permitAll()
+                                "/api/v1/auth/check-email",
+                                "/api/v1/settings/maintenance").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter,

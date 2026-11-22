@@ -35,6 +35,8 @@ public enum ErrorCode {
     CUSTOMER_NOT_FOUND(HttpStatus.NOT_FOUND, "고객을 찾을 수 없습니다."),
     BOOKING_NOT_FOUND(HttpStatus.NOT_FOUND, "예약을 찾을 수 없습니다."),
     CONSULTATION_NOT_FOUND(HttpStatus.NOT_FOUND, "상담을 찾을 수 없습니다."),
+    CHANGELOG_ENTRY_NOT_FOUND(HttpStatus.NOT_FOUND, "변경 로그 항목을 찾을 수 없습니다."),
+    TUTORIAL_NOT_FOUND(HttpStatus.NOT_FOUND, "튜토리얼을 찾을 수 없습니다."),
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 내역을 찾을 수 없습니다."),
     PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다."),
     MEMBERSHIP_PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "회원권 상품을 찾을 수 없습니다."),

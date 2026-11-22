@@ -64,6 +64,15 @@ public class User extends BaseTimeEntity {
     @Column(name = "password_reset_expires_at")
     private OffsetDateTime passwordResetExpiresAt;
 
+    // SUPER_ADMIN 전용 TOTP(구글 OTP 앱) 비밀키 — 개발자가 1회성으로 직접 발급해 채워 넣음
+    // (셀프서비스 설정 화면 없음, 관리자 계정이 1명뿐이라서). OWNER/MANAGER/STAFF는 항상 null
+    @Column(name = "totp_secret", length = 64)
+    private String totpSecret;
+
+    // 헤더의 버전 변경 로그 뱃지 계산용 — 이 시각 이후 올라온 항목 수만큼 안 읽은 것으로 표시
+    @Column(name = "last_seen_changelog_at")
+    private OffsetDateTime lastSeenChangelogAt;
+
     @Builder
     private User(String email, String password, String name, String phone, Role role) {
         this.email = email;
@@ -114,5 +123,9 @@ public class User extends BaseTimeEntity {
     public void clearPasswordResetToken() {
         this.passwordResetToken = null;
         this.passwordResetExpiresAt = null;
+    }
+
+    public void markChangelogSeen(OffsetDateTime seenAt) {
+        this.lastSeenChangelogAt = seenAt;
     }
 }

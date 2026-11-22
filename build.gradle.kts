@@ -33,6 +33,8 @@ dependencies {
 	implementation("io.jsonwebtoken:jjwt-api:0.12.6")
 	runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")
 	runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.6")
+	// SUPER_ADMIN 로그인 2FA(TOTP, 구글 OTP 앱 방식) — 외부 API 호출 없이 서버에서 직접 검증
+	implementation("dev.samstevens.totp:totp:1.7.1")
 
 	// Storage (S3) — 동의서/시술 이미지 업로드용(2026-10-13)
 	implementation(platform("software.amazon.awssdk:bom:2.28.11"))

@@ -226,6 +226,11 @@ public class AuthService {
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
+        // SUPER_ADMIN은 이 탭으로 로그인할 수 없음 — OTP 없이 비밀번호만으로 들어오는 경로를
+        // 완전히 막아서 /admin/auth/login(2FA 필수)만이 유일한 진입점이 되게 함(2026-11-22)
+        if (user.getRole() == Role.SUPER_ADMIN) {
+            throw new BusinessException(ErrorCode.LOGIN_FAILED);
+        }
         // 이메일 인증 전엔 로그인 자체를 막음(2026-11-09) — 비밀번호까지 확인한 뒤에 걸러야
         // "이 이메일이 가입돼 있는지" 여부가 LOGIN_FAILED와 구분되어 새나가지 않음
         if (!user.isEmailVerified()) {
