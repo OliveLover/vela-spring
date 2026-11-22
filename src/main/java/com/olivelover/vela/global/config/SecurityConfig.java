@@ -57,7 +57,8 @@ public class SecurityConfig {
                                 "/api/v1/admin/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/auth/check-email",
-                                "/api/v1/settings/maintenance").permitAll()
+                                "/api/v1/settings/maintenance",
+                                "/api/v1/changelog/images/*").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter,
