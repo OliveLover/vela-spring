@@ -26,6 +26,8 @@ public enum ErrorCode {
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     FORBIDDEN_SHOP_ACCESS(HttpStatus.FORBIDDEN, "해당 매장에 접근할 수 없습니다."),
     EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "이메일 인증이 필요합니다. 받은 메일함을 확인해주세요."),
+    ACCOUNT_DEACTIVATED(HttpStatus.FORBIDDEN, "비활성화된 계정입니다. 운영팀에 문의해주세요."),
+    SHOP_DEACTIVATED(HttpStatus.FORBIDDEN, "비활성화된 매장입니다. 운영팀에 문의해주세요."),
 
     // 404
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),

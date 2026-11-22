@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.admin.controller;
 
 import com.olivelover.vela.domain.admin.dto.AdminShopResponse;
+import com.olivelover.vela.domain.admin.dto.AdminShopStaffResponse;
 import com.olivelover.vela.domain.admin.dto.PaginatedShopsResponse;
 import com.olivelover.vela.domain.admin.dto.UpdateShopRequest;
 import com.olivelover.vela.domain.admin.service.AdminShopService;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -37,5 +39,10 @@ public class AdminShopController {
             @Valid @RequestBody UpdateShopRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.success(adminShopService.update(shopId, request)));
+    }
+
+    @GetMapping("/{shopId}/staff")
+    public ResponseEntity<ApiResponse<List<AdminShopStaffResponse>>> listStaff(@PathVariable UUID shopId) {
+        return ResponseEntity.ok(ApiResponse.success(adminShopService.listStaff(shopId)));
     }
 }

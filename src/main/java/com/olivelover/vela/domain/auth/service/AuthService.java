@@ -236,8 +236,15 @@ public class AuthService {
         if (!user.isEmailVerified()) {
             throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
         }
+        // SUPER_ADMIN이 매장/사용자 관리 화면에서 비활성화한 계정은 로그인 자체를 막음(2026-11-22)
+        if (!user.isActive()) {
+            throw new BusinessException(ErrorCode.ACCOUNT_DEACTIVATED);
+        }
         Shop shop = shopRepository.findByOwnerId(user.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+        if (!shop.isActive()) {
+            throw new BusinessException(ErrorCode.SHOP_DEACTIVATED);
+        }
         ShopUser shopUser = shopUserRepository.findByUserIdAndShopId(user.getId(), shop.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
 
@@ -247,6 +254,10 @@ public class AuthService {
     private LoginResponse loginAsStaff(LoginRequest request) {
         Shop shop = shopRepository.findBySlug(request.shopSlug())
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+        // SUPER_ADMIN이 매장 관리 화면에서 비활성화한 매장은 소속 직원 전부 로그인을 막음(2026-11-22)
+        if (!shop.isActive()) {
+            throw new BusinessException(ErrorCode.SHOP_DEACTIVATED);
+        }
         ShopUser shopUser = shopUserRepository.findByShopIdAndEmail(shop.getId(), request.email())
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
         if (!passwordEncoder.matches(request.password(), shopUser.getPassword())) {
@@ -322,6 +333,20 @@ public class AuthService {
 
         UUID userId = shopUser.getUser() != null ? shopUser.getUser().getId() : null;
         Shop shop = shopUser.getShop();
+
+        // 매장/사용자 비활성화가 이미 발급된 리프레시 토큰에도 적용되게(2026-11-22) — SUPER_ADMIN은
+        // 자기 소속 더미 매장(Vela Admin)을 실수로 비활성화해도 스스로 잠기지 않도록 예외
+        if (shopUser.getRole() != Role.SUPER_ADMIN) {
+            if (!shop.isActive()) {
+                throw new BusinessException(ErrorCode.SHOP_DEACTIVATED);
+            }
+            if (userId != null) {
+                User user = userRepository.findById(userId).orElse(null);
+                if (user != null && !user.isActive()) {
+                    throw new BusinessException(ErrorCode.ACCOUNT_DEACTIVATED);
+                }
+            }
+        }
 
         stored.revoke();
 
