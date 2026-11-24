@@ -100,29 +100,35 @@ public record BookingResponse(
         // 빈 배열이고, 고객별 예약 이력 조회(GET /customers/{id}/bookings)에서만 채워짐.
         // 그룹 합산 행(fromGroup)은 서비스별 사진 개념이 없어 항상 빈 배열
         List<BookingPhotoResponse> beforePhotos,
-        List<BookingPhotoResponse> afterPhotos
+        List<BookingPhotoResponse> afterPhotos,
+        // 담당자 프로필 사진(2026-11-24) — 대시보드/캘린더 카드에서 이니셜 대신 실제 사진을 보여주기
+        // 위함. presign은 BookingService에서 미리 계산해서 넘겨줌(이 DTO는 정적 팩토리라 S3 빈을
+        // 직접 못 씀, BookingPhotoResponse와 동일한 패턴). 담당자 미지정/그룹 합산 행이면 null
+        String staffPictureUrl
 ) {
-    public static BookingResponse from(Booking booking, BookingItem item, Customer customer, ShopUser shopUser) {
-        return from(booking, item, customer, shopUser, List.of());
+    public static BookingResponse from(Booking booking, BookingItem item, Customer customer, ShopUser shopUser, String staffPictureUrl) {
+        return from(booking, item, customer, shopUser, List.of(), staffPictureUrl);
     }
 
     public static BookingResponse from(
-            Booking booking, BookingItem item, Customer customer, ShopUser shopUser, List<BookingPayment> payments
+            Booking booking, BookingItem item, Customer customer, ShopUser shopUser, List<BookingPayment> payments,
+            String staffPictureUrl
     ) {
-        return from(booking, item, customer, shopUser, payments, List.of());
+        return from(booking, item, customer, shopUser, payments, List.of(), staffPictureUrl);
     }
 
     public static BookingResponse from(
             Booking booking, BookingItem item, Customer customer, ShopUser shopUser,
-            List<BookingPayment> payments, List<BookingRefund> refunds
+            List<BookingPayment> payments, List<BookingRefund> refunds, String staffPictureUrl
     ) {
-        return from(booking, item, customer, shopUser, payments, refunds, List.of(), List.of());
+        return from(booking, item, customer, shopUser, payments, refunds, List.of(), List.of(), staffPictureUrl);
     }
 
     public static BookingResponse from(
             Booking booking, BookingItem item, Customer customer, ShopUser shopUser,
             List<BookingPayment> payments, List<BookingRefund> refunds,
-            List<BookingPhotoResponse> beforePhotos, List<BookingPhotoResponse> afterPhotos
+            List<BookingPhotoResponse> beforePhotos, List<BookingPhotoResponse> afterPhotos,
+            String staffPictureUrl
     ) {
         OffsetDateTime localStartsAt = toLocalZone(booking.getStartsAt());
         OffsetDateTime localEndsAt = toLocalZone(booking.getEndsAt());
@@ -171,7 +177,8 @@ public record BookingResponse(
                 List.of(),
                 booking.getConsultation() != null ? booking.getConsultation().getId() : null,
                 beforePhotos,
-                afterPhotos
+                afterPhotos,
+                staffPictureUrl
         );
     }
 
@@ -258,7 +265,8 @@ public record BookingResponse(
                 bookings.stream().map(Booking::getId).toList(),
                 null,
                 List.of(),
-                List.of()
+                List.of(),
+                null
         );
     }
 

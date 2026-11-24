@@ -102,6 +102,7 @@ public class UserService {
         User user = findUser(userId);
         deleteOldCustomAvatar(user);
         user.changeProfileImage(key);
+        syncProfileImageToShopUser(userId, key);
         return toResponse(user);
     }
 
@@ -125,7 +126,16 @@ public class UserService {
         }
 
         user.changeProfileImage(s3Key);
+        syncProfileImageToShopUser(userId, s3Key);
         return toResponse(user);
+    }
+
+    // OWNER 본인의 ShopUser 행은 User를 그대로 미러링한 표시 전용 사본이라(updateMe()의
+    // 이름/연락처 동기화와 동일한 이유), 여기서도 같이 바꿔야 직원 관리 모달·대시보드 등
+    // ShopUser 기준으로 사진을 보여주는 화면에 반영됨(2026-11-24 발견된 누락분)
+    private void syncProfileImageToShopUser(UUID userId, String profileImageKey) {
+        shopUserRepository.findByUserId(userId)
+                .ifPresent(shopUser -> shopUser.changeProfileImage(profileImageKey));
     }
 
     // 직접 업로드한 이전 사진(profile-image/{userId}/...)만 정리 — 기본 제공 이미지는 다른

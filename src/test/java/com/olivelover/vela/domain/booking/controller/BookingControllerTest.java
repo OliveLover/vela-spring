@@ -69,7 +69,7 @@ class BookingControllerTest {
                 "confirmed", "메모", 20000, 0, 0, 20000,
                 List.of(), List.of(), null, 0, null, 0, 0,
                 "사장", null, null, null, null, null, null, null,
-                false, List.of(), null, List.of(), List.of()
+                false, List.of(), null, List.of(), List.of(), null
         );
     }
 

@@ -149,7 +149,8 @@ public class BookingService {
                 ShopActivityTargetType.BOOKING, created.booking().getId(),
                 created.booking().getStartsAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate());
 
-        return BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser());
+        return BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser(),
+                pictureUrlOf(created.booking().getShopUser()));
     }
 
     // 한 고객이 한 번 방문해서 시간/서비스/담당자가 각각 다른 여러 건을 한 번에 예약할 때 씀(2026-10-07)
@@ -171,7 +172,8 @@ public class BookingService {
         for (CreateBookingGroupVisitRequest visit : request.visits()) {
             BookingCreationResult created = createSingleBooking(shopId, shop, customer, visit.serviceId(),
                     visit.shopUserId(), visit.date(), visit.startTime(), visit.endTime(), visit.note(), actor, group, null);
-            responses.add(BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser()));
+            responses.add(BookingResponse.from(created.booking(), created.item(), customer, created.booking().getShopUser(),
+                    pictureUrlOf(created.booking().getShopUser())));
         }
         recalculateUnpaidStats(customer);
         shopActivityService.record(shopId, actorShopUserId,
@@ -317,7 +319,7 @@ public class BookingService {
         return bookings.stream()
                 .map(b -> {
                     BookingItem item = itemByBookingId.get(b.getId());
-                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser());
+                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser(), pictureUrlOf(b.getShopUser()));
                 })
                 .toList();
     }
@@ -338,7 +340,7 @@ public class BookingService {
         return bookings.stream()
                 .map(b -> {
                     BookingItem item = itemByBookingId.get(b.getId());
-                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser());
+                    return BookingResponse.from(b, item, b.getCustomer(), b.getShopUser(), pictureUrlOf(b.getShopUser()));
                 })
                 .toList();
     }
@@ -395,7 +397,7 @@ public class BookingService {
         for (Booking b : ungrouped) {
             BookingItem item = itemByBookingId.get(b.getId());
             List<BookingPayment> payments = paymentsByBookingId.getOrDefault(b.getId(), List.of());
-            responses.add(BookingResponse.from(b, item, b.getCustomer(), b.getShopUser(), payments));
+            responses.add(BookingResponse.from(b, item, b.getCustomer(), b.getShopUser(), payments, pictureUrlOf(b.getShopUser())));
         }
         for (Map.Entry<UUID, List<Booking>> entry : groupedByGroupId.entrySet()) {
             List<Booking> groupBookings = entry.getValue().stream()
@@ -453,7 +455,7 @@ public class BookingService {
                             .filter(p -> p.getType() == PhotoType.AFTER)
                             .map(p -> BookingPhotoResponse.from(p, s3PhotoUrlService.presignGetUrl(p.getS3Key())))
                             .toList();
-                    return BookingResponse.from(b, item, customer, b.getShopUser(), List.of(), List.of(), beforePhotos, afterPhotos);
+                    return BookingResponse.from(b, item, customer, b.getShopUser(), List.of(), List.of(), beforePhotos, afterPhotos, pictureUrlOf(b.getShopUser()));
                 })
                 .toList();
     }
@@ -532,7 +534,7 @@ public class BookingService {
         adjustCustomerStatusCounters(booking.getCustomer(), previousStatus, status);
         recalculateUnpaidStats(booking.getCustomer());
 
-        return BookingResponse.from(booking, item, booking.getCustomer(), shopUser);
+        return BookingResponse.from(booking, item, booking.getCustomer(), shopUser, pictureUrlOf(shopUser));
     }
 
     // 카드/현금 등으로 나눠 결제한 내역을 추가하고 총 결제액을 다시 계산 (일정/담당자/예약상태는 건드리지 않음)
@@ -652,7 +654,7 @@ public class BookingService {
                 ShopActivityTargetType.BOOKING, booking.getId(),
                 booking.getStartsAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate());
 
-        return BookingResponse.from(booking, item, booking.getCustomer(), booking.getShopUser(), payments);
+        return BookingResponse.from(booking, item, booking.getCustomer(), booking.getShopUser(), payments, pictureUrlOf(booking.getShopUser()));
     }
 
     // 예약 결제 환불(2026-10-10) — 서비스는 이미 제공된 거라 방문 횟수/회원권/구독 사용 이력은
@@ -731,7 +733,7 @@ public class BookingService {
         recalculateUnpaidStats(customer);
 
         List<BookingRefund> refunds = bookingRefundRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
-        return BookingResponse.from(booking, item, customer, booking.getShopUser(), payments, refunds);
+        return BookingResponse.from(booking, item, customer, booking.getShopUser(), payments, refunds, pictureUrlOf(booking.getShopUser()));
     }
 
     // 그룹(묶음 크기 2+) 전체 환불(2026-10-11) — "서비스 하나만 부분 환불"은 지원 안 하고, 그룹에
@@ -818,7 +820,7 @@ public class BookingService {
                         bookings.stream().map(Booking::getId).toList()).stream()
                 .collect(Collectors.toMap(bi -> bi.getBooking().getId(), bi -> bi));
         List<BookingResponse> responses = bookings.stream()
-                .map(b -> BookingResponse.from(b, itemByBookingId.get(b.getId()), customer, b.getShopUser()))
+                .map(b -> BookingResponse.from(b, itemByBookingId.get(b.getId()), customer, b.getShopUser(), pictureUrlOf(b.getShopUser())))
                 .toList();
         List<PaymentLineItemResponse> groupPayments = payments.stream().map(PaymentLineItemResponse::from).toList();
         return new BookingGroupResponse(group.getId(), responses, groupPayments);
@@ -888,7 +890,7 @@ public class BookingService {
                 boolean wasConfirmed = booking.getPaymentConfirmedAt() != null;
                 booking.resetPaymentConfirmation(booking.getTotalAmount(), discountAmount, 0, PaymentStatus.UNPAID, request.note(), actor);
                 adjustVisitCounter(customer, wasConfirmed, false);
-                responses.add(BookingResponse.from(booking, items.get(i), customer, booking.getShopUser(), List.of()));
+                responses.add(BookingResponse.from(booking, items.get(i), customer, booking.getShopUser(), List.of(), pictureUrlOf(booking.getShopUser())));
             }
             bookingGroupPaymentRepository.deleteByBookingGroupId(groupId);
             group.updateCreditDelta(0);
@@ -1052,7 +1054,7 @@ public class BookingService {
                     paymentStatus, visitRequests.get(i).note(), actor);
             adjustVisitCounter(customer, wasConfirmed, booking.getPaymentConfirmedAt() != null);
 
-            responses.add(BookingResponse.from(booking, item, customer, booking.getShopUser(), List.of()));
+            responses.add(BookingResponse.from(booking, item, customer, booking.getShopUser(), List.of(), pictureUrlOf(booking.getShopUser())));
         }
 
         logCreditChange(customer, null, creditBefore, null);
@@ -1385,6 +1387,13 @@ public class BookingService {
             case "in_progress" -> BookingStatus.IN_PROGRESS;
             default -> BookingStatus.CONFIRMED;
         };
+    }
+
+    // 대시보드/캘린더 카드에서 담당자 이니셜 대신 실제 사진을 보여주기 위한 presign(2026-11-24)
+    private String pictureUrlOf(ShopUser shopUser) {
+        return shopUser != null && shopUser.getProfileImageKey() != null
+                ? s3PhotoUrlService.presignGetUrl(shopUser.getProfileImageKey())
+                : null;
     }
 
     private PaymentStatus toPaymentStatus(BookingStatus status, int totalAmount, int paidAmount) {

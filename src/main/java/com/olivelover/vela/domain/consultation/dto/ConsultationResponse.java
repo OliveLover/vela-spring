@@ -31,9 +31,12 @@ public record ConsultationResponse(
         String status,
         String note,
         String createdByName,
-        String updatedByName
+        String updatedByName,
+        // 담당자 프로필 사진(2026-11-24) — Booking과 동일한 패턴, presign은 ConsultationService에서
+        // 미리 계산해서 넘겨줌
+        String staffPictureUrl
 ) {
-    public static ConsultationResponse from(Consultation consultation, Customer customer, ShopUser shopUser) {
+    public static ConsultationResponse from(Consultation consultation, Customer customer, ShopUser shopUser, String staffPictureUrl) {
         OffsetDateTime localStartsAt = toLocalZone(consultation.getStartsAt());
         OffsetDateTime localEndsAt = toLocalZone(consultation.getEndsAt());
         return new ConsultationResponse(
@@ -52,7 +55,8 @@ public record ConsultationResponse(
                 toFrontendStatus(consultation.getStatus()),
                 consultation.getNote(),
                 consultation.getCreatedBy() != null ? consultation.getCreatedBy().getName() : null,
-                consultation.getUpdatedBy() != null ? consultation.getUpdatedBy().getName() : null
+                consultation.getUpdatedBy() != null ? consultation.getUpdatedBy().getName() : null,
+                staffPictureUrl
         );
     }
 

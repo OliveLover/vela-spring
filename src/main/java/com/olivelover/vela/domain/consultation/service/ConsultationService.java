@@ -16,6 +16,7 @@ import com.olivelover.vela.domain.shop.repository.ShopRepository;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
+import com.olivelover.vela.global.s3.S3PhotoUrlService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +46,15 @@ public class ConsultationService {
     private final ShopRepository shopRepository;
     private final CustomerRepository customerRepository;
     private final ShopUserRepository shopUserRepository;
+    private final S3PhotoUrlService s3PhotoUrlService;
+
+    // 캘린더/대시보드 카드에서 담당자 이니셜 대신 실제 사진을 보여주기 위한 presign(2026-11-24,
+    // BookingService.pictureUrlOf()와 동일한 패턴)
+    private String pictureUrlOf(ShopUser shopUser) {
+        return shopUser != null && shopUser.getProfileImageKey() != null
+                ? s3PhotoUrlService.presignGetUrl(shopUser.getProfileImageKey())
+                : null;
+    }
 
     public ConsultationResponse createConsultation(UUID shopId, CreateConsultationRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
@@ -78,7 +88,7 @@ public class ConsultationService {
                 .build();
         consultationRepository.save(consultation);
 
-        return ConsultationResponse.from(consultation, customer, shopUser);
+        return ConsultationResponse.from(consultation, customer, shopUser, pictureUrlOf(shopUser));
     }
 
     @Transactional(readOnly = true)
@@ -88,7 +98,7 @@ public class ConsultationService {
 
         List<Consultation> consultations = consultationRepository.findByShopIdAndStartsAtBetweenOrderByStartsAtAscIdAsc(shopId, rangeStart, rangeEnd);
         return consultations.stream()
-                .map(c -> ConsultationResponse.from(c, c.getCustomer(), c.getShopUser()))
+                .map(c -> ConsultationResponse.from(c, c.getCustomer(), c.getShopUser(), pictureUrlOf(c.getShopUser())))
                 .toList();
     }
 
@@ -109,7 +119,7 @@ public class ConsultationService {
         BookingStatus status = toConsultationStatus(request.status());
         consultation.update(shopUser, startsAt, endsAt, status, request.note(), actor);
 
-        return ConsultationResponse.from(consultation, consultation.getCustomer(), shopUser);
+        return ConsultationResponse.from(consultation, consultation.getCustomer(), shopUser, pictureUrlOf(shopUser));
     }
 
     public void deleteConsultation(UUID shopId, UUID consultationId) {

@@ -17,6 +17,7 @@ import com.olivelover.vela.domain.user.entity.Role;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.global.exception.BusinessException;
 import com.olivelover.vela.global.exception.ErrorCode;
+import com.olivelover.vela.global.s3.S3PhotoUrlService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,7 @@ class ConsultationServiceTest {
     @Mock private ShopRepository shopRepository;
     @Mock private CustomerRepository customerRepository;
     @Mock private ShopUserRepository shopUserRepository;
+    @Mock private S3PhotoUrlService s3PhotoUrlService;
 
     private ConsultationService service;
 
@@ -59,7 +61,7 @@ class ConsultationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ConsultationService(consultationRepository, bookingRepository, shopRepository, customerRepository, shopUserRepository);
+        service = new ConsultationService(consultationRepository, bookingRepository, shopRepository, customerRepository, shopUserRepository, s3PhotoUrlService);
 
         shopId = UUID.randomUUID();
         otherShopId = UUID.randomUUID();

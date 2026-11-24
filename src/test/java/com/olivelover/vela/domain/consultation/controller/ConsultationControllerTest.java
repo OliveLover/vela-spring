@@ -61,7 +61,7 @@ class ConsultationControllerTest {
         return new ConsultationResponse(
                 UUID.randomUUID(), UUID.randomUUID(), "고객", "010-0000-0000", null, Gender.FEMALE,
                 null, null, null, LocalDate.now(), LocalTime.of(10, 0), LocalTime.of(10, 30),
-                "confirmed", "메모", "사장", null
+                "confirmed", "메모", "사장", null, null
         );
     }
 
