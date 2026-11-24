@@ -9,6 +9,7 @@ import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPhotoRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
 import com.olivelover.vela.domain.customer.entity.Customer;
+import com.olivelover.vela.domain.plan.entity.Plan;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.domain.user.entity.Role;
@@ -146,6 +147,60 @@ class BookingPhotoServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.BOOKING_NOT_FOUND);
+        }
+
+        // BKGRP-07-S06
+        @Test
+        void 플랜이_배정돼있는데_최대업로드장수가_비어있으면_PLAN_PHOTO_LIMIT_EXCEEDED() {
+            // max_photo_per_session이 null인 건 max_staff와 반대로 "업로드 불가"를 의미함
+            // (프론트 폼 힌트에 이미 그렇게 설명돼 있던 것을 실제로 구현, 2026-11-23)
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            UUID groupId = UUID.randomUUID();
+            BookingGroup group = groupOf(groupId, shop);
+            MockMultipartFile file = new MockMultipartFile("file", "before.jpg", "image/jpeg", "fake-bytes".getBytes());
+            when(bookingGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+
+            assertThatThrownBy(() -> service.uploadPhoto(shopId, groupId, "before", file, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.PLAN_PHOTO_LIMIT_EXCEEDED);
+        }
+
+        // BKGRP-07-S07
+        @Test
+        void 전후_타입별_최대장수를_넘으면_PLAN_PHOTO_LIMIT_EXCEEDED() {
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).maxPhotoPerSession(3).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            UUID groupId = UUID.randomUUID();
+            BookingGroup group = groupOf(groupId, shop);
+            MockMultipartFile file = new MockMultipartFile("file", "before.jpg", "image/jpeg", "fake-bytes".getBytes());
+            when(bookingGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+            when(bookingPhotoRepository.countByBookingGroupIdAndType(groupId, PhotoType.BEFORE)).thenReturn(3L);
+
+            assertThatThrownBy(() -> service.uploadPhoto(shopId, groupId, "before", file, actorUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.PLAN_PHOTO_LIMIT_EXCEEDED);
+        }
+
+        // BKGRP-07-S08
+        @Test
+        void 최대장수_이내면_업로드된다() throws Exception {
+            // 다운그레이드 전에 이미 한도를 넘겨 올려둔 사진은 그대로 유지되고(삭제 안 함),
+            // 이 체크는 "새로 올리는 시점"에만 걸림 — 기존 개수가 그대로 반환돼도 한도 미만이면 통과
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).maxPhotoPerSession(3).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            UUID groupId = UUID.randomUUID();
+            BookingGroup group = groupOf(groupId, shop);
+            MockMultipartFile file = new MockMultipartFile("file", "before.jpg", "image/jpeg", "fake-bytes".getBytes());
+            when(bookingGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+            when(bookingPhotoRepository.countByBookingGroupIdAndType(groupId, PhotoType.BEFORE)).thenReturn(2L);
+            when(s3PhotoUrlService.presignGetUrl(any())).thenReturn("https://example.com/presigned");
+
+            BookingPhotoResponse response = service.uploadPhoto(shopId, groupId, "before", file, actorUserId);
+
+            assertThat(response.type()).isEqualTo("BEFORE");
         }
     }
 

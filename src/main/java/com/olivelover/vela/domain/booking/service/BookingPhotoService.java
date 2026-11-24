@@ -11,6 +11,7 @@ import com.olivelover.vela.domain.booking.repository.BookingGroupRepository;
 import com.olivelover.vela.domain.booking.repository.BookingItemRepository;
 import com.olivelover.vela.domain.booking.repository.BookingPhotoRepository;
 import com.olivelover.vela.domain.booking.repository.BookingRepository;
+import com.olivelover.vela.domain.plan.entity.Plan;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopUserRepository;
 import com.olivelover.vela.global.config.S3Properties;
@@ -59,6 +60,7 @@ public class BookingPhotoService {
         ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         PhotoType photoType = toPhotoType(type);
+        assertPhotoLimitNotExceeded(group, photoType);
 
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType)) {
@@ -173,6 +175,23 @@ public class BookingPhotoService {
                 })
                 .sorted(Comparator.comparing(PhotoGalleryEntryResponse::date).reversed())
                 .toList();
+    }
+
+    // 플랜이 아예 없는 매장(아직 전부)은 제한 없음(기존 동작 그대로 유지) — 플랜이 배정돼
+    // 있는데 max_photo_per_session이 비어있으면 "업로드 불가"를 의미함(max_staff의 "비우면
+    // 무제한"과는 반대 — 프론트 폼 힌트에 이미 이렇게 설명돼 있던 걸 실제로 구현, 2026-11-23)
+    private void assertPhotoLimitNotExceeded(BookingGroup group, PhotoType photoType) {
+        Plan plan = group.getShop().getPlan();
+        if (plan == null) return;
+
+        Integer maxPhoto = plan.getMaxPhotoPerSession();
+        if (maxPhoto == null) {
+            throw new BusinessException(ErrorCode.PLAN_PHOTO_LIMIT_EXCEEDED, "현재 플랜에서는 시술 사진을 업로드할 수 없어요.");
+        }
+        long existingCount = bookingPhotoRepository.countByBookingGroupIdAndType(group.getId(), photoType);
+        if (existingCount >= maxPhoto) {
+            throw new BusinessException(ErrorCode.PLAN_PHOTO_LIMIT_EXCEEDED, "플랜 최대 업로드 장수(%d장)를 초과했어요.".formatted(maxPhoto));
+        }
     }
 
     private BookingGroup findOwnedGroup(UUID shopId, UUID groupId) {

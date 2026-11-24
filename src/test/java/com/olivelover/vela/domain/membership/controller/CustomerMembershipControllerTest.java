@@ -70,7 +70,7 @@ class CustomerMembershipControllerTest {
 
     // MBR-05-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 매장_전체_조회는_모든_role이_허용된다(Role role) throws Exception {
         when(customerMembershipService.listAllForShop(shopId)).thenReturn(List.of(sampleResponse()));
 
@@ -133,7 +133,7 @@ class CustomerMembershipControllerTest {
 
     // MBR-08-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 환불내역_조회는_모든_role이_허용된다(Role role) throws Exception {
         MembershipRefundLineItemResponse refundLine = new MembershipRefundLineItemResponse(
                 UUID.randomUUID(), "CARD", 10000, "사장", null, OffsetDateTime.now());

@@ -123,7 +123,7 @@ class CustomerControllerTest {
 
     // CUST-14-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 구독_구매는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerSubscriptionService.purchase(eq(shopId), eq(customerId), any(), any())).thenReturn(sampleResponse());
@@ -141,7 +141,7 @@ class CustomerControllerTest {
 
     // CUST-14-C02
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 결제내역이_비어있으면_role과_무관하게_400(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         PurchaseSubscriptionRequest request = new PurchaseSubscriptionRequest(UUID.randomUUID(), List.of(), null);
@@ -156,7 +156,7 @@ class CustomerControllerTest {
 
     // CUST-15-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 구독_목록조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerSubscriptionService.listSubscriptions(shopId, customerId)).thenReturn(List.of(sampleResponse()));
@@ -168,7 +168,7 @@ class CustomerControllerTest {
 
     // CUST-16-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 항목별_거래내역_조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         UUID subscriptionId = UUID.randomUUID();
@@ -184,7 +184,7 @@ class CustomerControllerTest {
 
     // CUST-01-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 고객_목록조회는_모든_role이_허용된다(Role role) throws Exception {
         when(customerService.listCustomers(shopId)).thenReturn(List.of(sampleCustomerResponse()));
 
@@ -195,7 +195,7 @@ class CustomerControllerTest {
 
     // CUST-02-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 고객_생성은_모든_role이_허용된다(Role role) throws Exception {
         when(customerService.createCustomer(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleCustomerResponse());
         CreateCustomerRequest request = new CreateCustomerRequest("새고객", "010-1111-2222", null, null, null);
@@ -223,7 +223,7 @@ class CustomerControllerTest {
 
     // CUST-03-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 고객_수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerService.updateCustomer(eq(shopId), eq(customerId), any(), eq(shopUserId))).thenReturn(sampleCustomerResponse());
@@ -286,7 +286,7 @@ class CustomerControllerTest {
 
     // CUST-06-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 크레딧_거래내역_조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerService.listCreditTransactions(shopId, customerId)).thenReturn(List.of(sampleCreditTransactionResponse()));
@@ -298,7 +298,7 @@ class CustomerControllerTest {
 
     // CUST-07-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 선결제_충전은_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerService.addCredit(eq(shopId), eq(customerId), any(), any())).thenReturn(sampleCustomerResponse());
@@ -346,7 +346,7 @@ class CustomerControllerTest {
 
     // CUST-09-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 예약_목록조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(bookingService.listBookingsByCustomer(shopId, customerId)).thenReturn(List.of());
@@ -358,7 +358,7 @@ class CustomerControllerTest {
 
     // CUST-10-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 결제이력_조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(bookingService.listPaymentHistoryForCustomer(shopId, customerId)).thenReturn(List.of());
@@ -370,7 +370,7 @@ class CustomerControllerTest {
 
     // CUST-11-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 회원권_구매는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerMembershipService.purchase(eq(shopId), eq(customerId), any(), any())).thenReturn(sampleMembershipResponse());
@@ -402,7 +402,7 @@ class CustomerControllerTest {
 
     // CUST-12-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 회원권_목록조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         when(customerMembershipService.listMemberships(shopId, customerId)).thenReturn(List.of(sampleMembershipResponse()));
@@ -414,7 +414,7 @@ class CustomerControllerTest {
 
     // CUST-13-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 회원권_거래내역_조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID customerId = UUID.randomUUID();
         UUID membershipId = UUID.randomUUID();

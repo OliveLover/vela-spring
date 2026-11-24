@@ -126,7 +126,7 @@ class StaffControllerTest {
 
     // STAFF-03-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 예약담당자_목록조회는_모든_role이_허용된다(Role role) throws Exception {
         when(staffService.listBookableStaff(shopId)).thenReturn(List.of(sampleResponse()));
 

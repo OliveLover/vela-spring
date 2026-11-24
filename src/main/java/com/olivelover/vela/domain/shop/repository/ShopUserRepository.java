@@ -1,6 +1,7 @@
 package com.olivelover.vela.domain.shop.repository;
 
 import com.olivelover.vela.domain.shop.entity.ShopUser;
+import com.olivelover.vela.domain.user.entity.Role;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -25,4 +26,10 @@ public interface ShopUserRepository extends JpaRepository<ShopUser, UUID> {
     List<ShopUser> findByShopIdAndIsDeletedFalse(UUID shopId);
 
     Optional<ShopUser> findByPasswordResetToken(String token);
+
+    // 플랜 최대 직원 수(max_staff) 체크용 — OWNER는 "직원" 집계에서 제외(2026-11-23)
+    long countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(UUID shopId, Role role);
+
+    // 플랜 다운그레이드로 정원을 넘었을 때 일괄 비활성화 대상 조회용
+    List<ShopUser> findByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(UUID shopId, Role role);
 }

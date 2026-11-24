@@ -6,10 +6,12 @@ import com.olivelover.vela.domain.admin.dto.PaginatedShopsResponse;
 import com.olivelover.vela.domain.admin.dto.UpdateShopRequest;
 import com.olivelover.vela.domain.admin.service.AdminShopService;
 import com.olivelover.vela.global.common.ApiResponse;
+import com.olivelover.vela.global.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -36,9 +38,10 @@ public class AdminShopController {
     @PatchMapping("/{shopId}")
     public ResponseEntity<ApiResponse<AdminShopResponse>> update(
             @PathVariable UUID shopId,
-            @Valid @RequestBody UpdateShopRequest request
+            @Valid @RequestBody UpdateShopRequest request,
+            @AuthenticationPrincipal CustomUserDetails principal
     ) {
-        return ResponseEntity.ok(ApiResponse.success(adminShopService.update(shopId, request)));
+        return ResponseEntity.ok(ApiResponse.success(adminShopService.update(shopId, request, principal.getShopUserId())));
     }
 
     @GetMapping("/{shopId}/staff")

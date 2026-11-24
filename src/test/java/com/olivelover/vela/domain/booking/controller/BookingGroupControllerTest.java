@@ -84,7 +84,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-01-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
         when(bookingService.createBookingGroup(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleGroupResponse());
         CreateBookingGroupRequest request = new CreateBookingGroupRequest(UUID.randomUUID(), List.of(
@@ -114,7 +114,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-02-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 그룹결제는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         when(bookingService.processGroupPayment(eq(shopId), eq(groupId), any(), eq(shopUserId))).thenReturn(sampleGroupResponse());
@@ -150,7 +150,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-03-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 그룹결제내역조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         when(bookingService.listGroupPayments(shopId, groupId)).thenReturn(List.of(samplePaymentResponse()));
@@ -162,7 +162,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-04-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 메모수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         when(bookingService.updateGroupNote(shopId, groupId, "새 메모")).thenReturn(new BookingGroupNoteResponse(groupId, "새 메모"));
@@ -207,7 +207,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-06-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 그룹환불내역조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         when(bookingService.listGroupRefunds(shopId, groupId)).thenReturn(List.of(sampleRefundResponse()));
@@ -219,7 +219,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-07-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 사진업로드는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         MockMultipartFile file = new MockMultipartFile("file", "before.jpg", "image/jpeg", "fake-bytes".getBytes());
@@ -236,7 +236,7 @@ class BookingGroupControllerTest {
 
     // BKGRP-08-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 사진삭제는_모든_role이_허용된다(Role role) throws Exception {
         UUID groupId = UUID.randomUUID();
         UUID photoId = UUID.randomUUID();

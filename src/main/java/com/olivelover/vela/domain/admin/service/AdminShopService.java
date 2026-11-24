@@ -4,6 +4,7 @@ import com.olivelover.vela.domain.admin.dto.AdminShopResponse;
 import com.olivelover.vela.domain.admin.dto.AdminShopStaffResponse;
 import com.olivelover.vela.domain.admin.dto.PaginatedShopsResponse;
 import com.olivelover.vela.domain.admin.dto.UpdateShopRequest;
+import com.olivelover.vela.domain.plan.service.ShopPlanAssignmentService;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -40,6 +41,7 @@ public class AdminShopService {
 
     private final ShopRepository shopRepository;
     private final ShopUserRepository shopUserRepository;
+    private final ShopPlanAssignmentService shopPlanAssignmentService;
     private final S3PhotoUrlService s3PhotoUrlService;
 
     @Transactional(readOnly = true)
@@ -54,7 +56,7 @@ public class AdminShopService {
         );
     }
 
-    public AdminShopResponse update(UUID shopId, UpdateShopRequest request) {
+    public AdminShopResponse update(UUID shopId, UpdateShopRequest request, UUID actorShopUserId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SHOP_NOT_FOUND));
         shop.rename(request.name());
@@ -71,6 +73,12 @@ public class AdminShopService {
                 request.businessItem(),
                 request.businessAddress()
         );
+
+        // 플랜 배정 + (다운그레이드로 정원 초과 시) 직원 전원 비활성화/알림까지 "구독 관리"
+        // 화면(AdminSubscriptionService)과 공유하는 로직 — 두 화면이 서로 다르게 동작하지
+        // 않도록 한 곳에만 둠(2026-11-23)
+        shopPlanAssignmentService.assign(shop, request.planId(), actorShopUserId);
+
         return toResponse(shop);
     }
 

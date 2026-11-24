@@ -9,7 +9,7 @@ public record AdminShopResponse(
         UUID shopId,
         String name,
         String slug,
-        // 구독/플랜 도메인과 아직 안 엮여있어 항상 null — 플랜 관리를 나중에 붙이면 채움
+        UUID planId,
         String planName,
         String ownerName,
         String businessNumber,
@@ -27,7 +27,8 @@ public record AdminShopResponse(
                 shop.getId(),
                 shop.getName(),
                 shop.getSlug(),
-                null,
+                shop.getPlan() != null ? shop.getPlan().getId() : null,
+                shop.getPlan() != null ? shop.getPlan().getName() : null,
                 shop.getOwner().getName(),
                 shop.getBusinessRegistrationNumber(),
                 shop.getBusinessName(),

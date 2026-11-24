@@ -2,6 +2,7 @@ package com.olivelover.vela.domain.staff.service;
 
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
 import com.olivelover.vela.domain.notification.service.ShopActivityService;
+import com.olivelover.vela.domain.plan.entity.Plan;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -182,6 +183,39 @@ class StaffServiceTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.SHOP_NOT_FOUND);
         }
+
+        // STAFF-01-S05
+        @Test
+        void 플랜_최대_직원수를_넘으면_PLAN_STAFF_LIMIT_EXCEEDED() {
+            // 새로 만드는 직원은 항상 active=true로 시작하므로 생성 시점에도 정원 체크가 걸려야 함
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).maxStaff(2).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.STAFF);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
+            when(shopUserRepository.countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shopId, Role.OWNER)).thenReturn(2L);
+
+            assertThatThrownBy(() -> staffService.createStaff(shopId, request, actorShopUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.PLAN_STAFF_LIMIT_EXCEEDED);
+            verify(shopUserRepository, never()).save(any());
+        }
+
+        // STAFF-01-S06
+        @Test
+        void 플랜_정원_이내면_생성된다() {
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).maxStaff(3).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            CreateStaffRequest request = new CreateStaffRequest("new@vela.test", "password1234", "새직원", "010-1111-2222", Role.STAFF);
+            when(shopRepository.findById(shopId)).thenReturn(Optional.of(shop));
+            when(shopUserRepository.existsByShopIdAndEmail(shopId, "new@vela.test")).thenReturn(false);
+            when(shopUserRepository.countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shopId, Role.OWNER)).thenReturn(2L);
+            when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
+
+            StaffResponse response = staffService.createStaff(shopId, request, actorShopUserId);
+
+            assertThat(response.name()).isEqualTo("새직원");
+        }
     }
 
     @Nested
@@ -298,6 +332,42 @@ class StaffServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.STAFF_NOT_FOUND);
+        }
+
+        // STAFF-04-S07
+        @Test
+        void 플랜_다운그레이드로_정원을_넘었으면_재활성화시_PLAN_STAFF_LIMIT_EXCEEDED() {
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).maxStaff(2).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            UUID shopUserId = UUID.randomUUID();
+            ShopUser shopUser = shopUserOf(shopUserId, shop, "staff@vela.test", "직원", Role.STAFF);
+            shopUser.deactivate();
+            UpdateStaffRequest request = new UpdateStaffRequest("직원", "010-0000-0000", Role.STAFF, true);
+            when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shopId, Role.OWNER)).thenReturn(2L);
+
+            assertThatThrownBy(() -> staffService.updateStaff(shopId, shopUserId, request, actorShopUserId))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.PLAN_STAFF_LIMIT_EXCEEDED);
+            assertThat(shopUser.isActive()).isFalse();
+        }
+
+        // STAFF-04-S08
+        @Test
+        void 플랜_정원_이내면_재활성화된다() {
+            Plan plan = Plan.builder().name("테스트 플랜").sortOrder(1).price(0).annualPrice(0).maxStaff(3).isActive(true).build();
+            ReflectionTestUtils.setField(shop, "plan", plan);
+            UUID shopUserId = UUID.randomUUID();
+            ShopUser shopUser = shopUserOf(shopUserId, shop, "staff@vela.test", "직원", Role.STAFF);
+            shopUser.deactivate();
+            UpdateStaffRequest request = new UpdateStaffRequest("직원", "010-0000-0000", Role.STAFF, true);
+            when(shopUserRepository.findById(shopUserId)).thenReturn(Optional.of(shopUser));
+            when(shopUserRepository.countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shopId, Role.OWNER)).thenReturn(2L);
+
+            StaffResponse response = staffService.updateStaff(shopId, shopUserId, request, actorShopUserId);
+
+            assertThat(response.isActive()).isTrue();
         }
     }
 

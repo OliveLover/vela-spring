@@ -40,8 +40,9 @@ sequenceDiagram
     participant UserRepo as UserRepository
     participant ShopRepo as ShopRepository
     participant ShopUserRepo as ShopUserRepository
-    participant Jwt as JwtProvider
-    participant RTRepo as RefreshTokenRepository
+    participant PlanRepo as PlanRepository
+    participant SubRepo as ShopSubscriptionRepository
+    participant Email as EmailService
 
     C->>Ctrl: POST /auth/signup {email, password, name, phone, shopName}
     Ctrl->>S: signup(request)
@@ -53,29 +54,38 @@ sequenceDiagram
     else 신규 이메일
         UserRepo-->>S: false
         S->>S: User.builder()<br/>role=OWNER, 비밀번호 암호화
+        S->>S: issueEmailVerificationToken(token, now+24h)
         S->>UserRepo: save(user)
         loop 중복 안 날 때까지
             S->>ShopRepo: existsBySlug(랜덤 slug)
         end
         S->>ShopRepo: save(shop)
         S->>ShopUserRepo: save(ownerShopUser)<br/>role=OWNER, email/name/phone은 user를 그대로 미러링
-        S->>Jwt: createAccessToken(ownerShopUser.id, shop.id, OWNER, user.id)
-        S->>Jwt: createRefreshToken(ownerShopUser.id)
-        S->>RTRepo: save(refreshToken)<br/>shopUser = ownerShopUser
-        S-->>Ctrl: SignupResponse
-        Ctrl-->>C: 201 + accessToken/refreshToken
+        S->>PlanRepo: findByIsDefaultTrue()
+        alt 기본 플랜 있음
+            PlanRepo-->>S: defaultPlan
+            S->>S: shop.assignPlan(defaultPlan)
+        else 기본 플랜 없음
+            Note over S: defaultPlan = null
+        end
+        S->>SubRepo: save(ShopSubscription)<br/>status = 기본 플랜 있으면 ACTIVE, 없으면 TRIALING
+        S->>Email: sendVerificationEmail(email, verifyUrl)
+        S-->>Ctrl: SignupResponse(토큰 없음)
+        Ctrl-->>C: 201
     end
 ```
 
-**주목할 점**: 가입 = 매장 1개 + 그 매장의 OWNER용 `ShopUser` 1개가 한 트랜잭션에서 같이 만들어짐.
-`users` 테이블엔 이제 **매장 소유자만** 들어감(직원은 `StaffService.createStaff()`가 더 이상
-`User`를 안 만듦) — 그래서 `existsByEmail` 하나로 "진짜 중복"을 가릴 수 있음(2026-10-25,
-예전엔 "다른 매장 직원으로만 있던 계정 재사용" 분기가 있었는데 그 대상 자체가 사라짐).
+**주목할 점**: 가입 = 매장 1개 + 그 매장의 OWNER용 `ShopUser` 1개 + `ShopSubscription` 1개가 한
+트랜잭션에서 같이 만들어짐 — 가입 시점부터 "구독 관리" 화면에 모든 매장이 빠짐없이 나타남
+(2026-11-24). 관리자가 플랜 관리에서 `is_default`로 지정해둔 플랜이 있으면 그 플랜을 즉시
+배정하고 상태를 `ACTIVE`로, 없으면 플랜 없이 `TRIALING`으로 시작함. 플랜 배정 자체는
+`ShopPlanAssignmentService`를 거치지 않고 `shop.assignPlan()`을 직접 호출함 — 가입 시점엔
+기존 직원이 하나도 없어 "정원 초과 캐스케이드"(11-1장 참고)가 의미 없기 때문.
 `ownerShopUser`의 email/name/phone은 `user`를 그대로 **미러링한 표시 전용 사본** —
 `listBookableStaff()`/감사이력 표시(`createdByName` 등)가 OWNER/직원 구분 없이 항상 `ShopUser`
-필드만 읽으면 되게 하기 위함(로그인은 여전히 `User`로). JWT 주체(subject)는 `ownerShopUser.id`
-(모든 세션에 항상 존재), `userId`는 OWNER 세션에서만 채워지는 별도 nullable 클레임(`/users/me`
-전용).
+필드만 읽으면 되게 하기 위함(로그인은 여전히 `User`로). 이메일 인증 전엔 로그인 자체를 막기로
+해서(2026-11-09) 가입 시점엔 JWT를 발급하지 않고, 인증 메일만 보낸 뒤 "인증 메일을 보냈어요"
+응답만 돌려줌.
 
 ### `GET /auth/check-email` `AUTH-02` ✅
 
@@ -125,16 +135,31 @@ sequenceDiagram
             alt 비밀번호 불일치
                 S-->>C: LOGIN_FAILED (401)
             else 인증 성공
-                S->>ShopRepo: findByOwnerId(user.id)
-                alt 소유 매장 없음
-                    ShopRepo-->>S: empty
+                alt user.role == SUPER_ADMIN
+                    Note over S: SUPER_ADMIN은 이 탭으로 로그인 불가(2026-11-22)<br/>OTP 필수인 /admin/auth/login만 유일한 진입점
                     S-->>C: LOGIN_FAILED (401)
                 else
-                    ShopRepo-->>S: shop
-                    S->>ShopUserRepo: findByUserIdAndShopId(user.id, shop.id)
-                    ShopUserRepo-->>S: shopUser
-                    Note over S,ShopUserRepo: 본인 ShopUser(=signup() 때 같이 만들어진 행)를 찾음
-                    S->>S: effectiveRole = OWNER, userId 클레임 채움
+                    alt !user.isActive
+                        Note over S: SUPER_ADMIN이 매장/사용자 관리에서<br/>비활성화한 계정(2026-11-22)
+                        S-->>C: ACCOUNT_DEACTIVATED (403)
+                    else
+                        S->>ShopRepo: findByOwnerId(user.id)
+                        alt 소유 매장 없음
+                            ShopRepo-->>S: empty
+                            S-->>C: LOGIN_FAILED (401)
+                        else
+                            ShopRepo-->>S: shop
+                            alt !shop.isActive
+                                Note over S: SUPER_ADMIN이 매장 관리에서 비활성화한 매장(2026-11-22)
+                                S-->>C: SHOP_DEACTIVATED (403)
+                            else
+                                S->>ShopUserRepo: findByUserIdAndShopId(user.id, shop.id)
+                                ShopUserRepo-->>S: shopUser
+                                Note over S,ShopUserRepo: 본인 ShopUser(=signup() 때 같이 만들어진 행)를 찾음
+                                S->>S: effectiveRole = OWNER, userId 클레임 채움
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -148,18 +173,23 @@ sequenceDiagram
                 S-->>C: LOGIN_FAILED (401)
             else
                 ShopRepo-->>S: shop
-                S->>ShopUserRepo: findByShopIdAndEmail(shop.id, email)
-                Note over S,UserRepo: User는 한 번도 안 거침(여기선 UserRepo 호출 자체가 없음) —<br/>ShopUser 자신의 email/password로 직접 인증(2026-10-25)
-                alt 이 매장에 그 이메일 없음
-                    ShopUserRepo-->>S: empty
-                    S-->>C: LOGIN_FAILED (401)
+                alt !shop.isActive
+                    Note over S: SUPER_ADMIN이 매장 관리에서 비활성화한 매장(2026-11-22)<br/>비밀번호 확인보다 먼저 막음 — 매장 slug는 이미 URL에 공개돼 있어 정보누출 위험 없음
+                    S-->>C: SHOP_DEACTIVATED (403)
                 else
-                    ShopUserRepo-->>S: shopUser
-                    S->>S: passwordEncoder.matches(password, shopUser.password)
-                    alt 비밀번호 불일치 또는 비활성
+                    S->>ShopUserRepo: findByShopIdAndEmail(shop.id, email)
+                    Note over S,UserRepo: User는 한 번도 안 거침(여기선 UserRepo 호출 자체가 없음) —<br/>ShopUser 자신의 email/password로 직접 인증(2026-10-25)
+                    alt 이 매장에 그 이메일 없음
+                        ShopUserRepo-->>S: empty
                         S-->>C: LOGIN_FAILED (401)
                     else
-                        S->>S: effectiveRole = shopUser.role, userId = null
+                        ShopUserRepo-->>S: shopUser
+                        S->>S: passwordEncoder.matches(password, shopUser.password)
+                        alt 비밀번호 불일치 또는 비활성
+                            S-->>C: LOGIN_FAILED (401)
+                        else
+                            S->>S: effectiveRole = shopUser.role, userId = null
+                        end
                     end
                 end
             end
@@ -180,6 +210,16 @@ role과 매장 role이 다를 수 있다"는 혼동이 반복됐는데(다른 �
 항상 `shopUser.id`, `userId` 클레임은 사장님 세션에서만 채워짐. 실패 사유(이메일 없음/비밀번호
 틀림/매장코드 없음/소속 아님/비활성)는 전부 LOGIN_FAILED 하나로 뭉뚱그려 응답 — 공격자가 "이메일은
 맞고 비밀번호만 틀렸다" 같은 걸 못 알아내게 하기 위함.
+
+**매장/계정 비활성화 로그인 차단(2026-11-22 추가)**: SUPER_ADMIN이 `/admin/shops`·`/admin/users`
+화면에서 매장이나 계정을 비활성화하면, 그 로그인 시도는 (LOGIN_FAILED와는 별개로) 명확한
+`ACCOUNT_DEACTIVATED`/`SHOP_DEACTIVATED`(403)로 거부됨 — 보안상 숨길 이유가 없는 사유라
+뭉뚱그리지 않음. `loginAsOwner`는 비밀번호 확인 **다음**에 계정→매장 순으로 체크하고,
+`loginAsStaff`는 매장 slug가 이미 URL에 공개돼 있어 정보누출 위험이 없으므로 비밀번호 확인
+**전**에 매장 비활성화를 먼저 체크함(직원 개인의 `ShopUser.isActive` 비활성화는 여전히 기존처럼
+`LOGIN_FAILED`로 뭉뚱그림 — 직원 계정 하나하나의 활성 여부까지 새나가면 안 되므로). 같은 커밋에서
+SUPER_ADMIN 전용 분기(`user.role == SUPER_ADMIN`이면 이 탭 자체를 거부)도 추가 — OTP 2차 인증이
+필수인 `/admin/auth/login`(§12)만이 SUPER_ADMIN의 유일한 로그인 경로가 되게 함.
 
 **`asStaff` 필드가 따로 필요한 이유(2026-10-25 추가)**: 예전엔 `shopSlug`가 비어있는지만 보고
 사장님/직원을 구분했는데, 이러면 "직원 탭인데 매장 코드를 깜빡 안 적은 요청"이 프론트 검증을
@@ -226,12 +266,33 @@ sequenceDiagram
                     Note over S: 2026-10-25 추가 — 예전엔 비활성/삭제된 직원의<br/>리프레시 토큰이 만료 전까지 계속 유효하던 갭이 있었음
                 else
                     S->>S: userId = shopUser.user?.id (OWNER면 값, 직원이면 null)<br/>shop = shopUser.shop
-                    S->>S: stored.revoke()
-                    S->>Jwt: createAccessToken(shopUser.id, shop.id, shopUser.role, userId)
-                    S->>Jwt: createRefreshToken(shopUser.id)
-                    S->>RTRepo: save(newRefreshToken)<br/>shopUser = shopUser
-                    S-->>Ctrl: ReissueResponse(newAccessToken, newRefreshToken)
-                    Ctrl-->>C: 200
+                    alt shopUser.role == SUPER_ADMIN
+                        Note over S: SUPER_ADMIN은 자기 소속 더미 매장(Vela Admin)을<br/>실수로 비활성화해도 스스로 안 잠기도록 아래 두 체크를 건너뜀(2026-11-22)
+                        S->>S: stored.revoke()
+                        S->>Jwt: createAccessToken(shopUser.id, shop.id, shopUser.role, userId)
+                        S->>Jwt: createRefreshToken(shopUser.id)
+                        S->>RTRepo: save(newRefreshToken)<br/>shopUser = shopUser
+                        S-->>Ctrl: ReissueResponse(newAccessToken, newRefreshToken)
+                        Ctrl-->>C: 200
+                    else
+                        alt !shop.isActive
+                            Note over S: 이미 발급된 리프레시 토큰에도<br/>매장 비활성화가 적용됨(2026-11-22)
+                            S-->>C: SHOP_DEACTIVATED (403)
+                        else
+                            alt userId != null and !user.isActive
+                                S->>S: userRepository.findById(userId)
+                                Note over S: OWNER 세션에서만 체크(직원은 userId가 null) —<br/>계정 비활성화도 이미 발급된 토큰에 적용됨(2026-11-22)
+                                S-->>C: ACCOUNT_DEACTIVATED (403)
+                            else
+                                S->>S: stored.revoke()
+                                S->>Jwt: createAccessToken(shopUser.id, shop.id, shopUser.role, userId)
+                                S->>Jwt: createRefreshToken(shopUser.id)
+                                S->>RTRepo: save(newRefreshToken)<br/>shopUser = shopUser
+                                S-->>Ctrl: ReissueResponse(newAccessToken, newRefreshToken)
+                                Ctrl-->>C: 200
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -246,6 +307,13 @@ sequenceDiagram
 "전역 role과 매장 role이 다를 수 있다"는 이유로 `shopUserRepository.findByUserIdAndShopId`를
 또 호출해서 재조회했는데, 이제 재조회할 "두 번째 신원" 자체가 없어져서 그 호출이 통째로
 사라짐(권한 상승 버그 클래스가 구조적으로 불가능해짐).
+
+**매장/계정 비활성화가 이미 발급된 토큰에도 적용됨(2026-11-22 추가)**: 로그인 시점 체크(`AUTH-03`)
+와 똑같은 두 체크(`SHOP_DEACTIVATED`/`ACCOUNT_DEACTIVATED`)를 재발급 시점에도 추가 — 안 그러면
+SUPER_ADMIN이 방금 비활성화한 직원/매장이 액세스 토큰 만료 전까지는 리프레시로 계속 새 토큰을
+받아 로그인 상태를 유지할 수 있는 갭이 있었음. 단, `shopUser.role == SUPER_ADMIN`이면 이 두 체크를
+통째로 건너뜀 — SUPER_ADMIN 전용 더미 매장(Vela Admin)을 실수로 비활성화해도 본인이 스스로
+잠기지 않게 하기 위한 예외.
 
 ### `POST /auth/logout` `AUTH-05` ✅
 
@@ -465,9 +533,21 @@ sequenceDiagram
     opt businessDocumentKey 있음
         S->>S: presignGetUrl + 확장자로 pdf/image 타입 판별
     end
+    alt shop.plan != null
+        S->>S: planName = plan.name,<br/>maxStaff/maxPhotoPerSession = plan의 값(개별 null 가능)
+    else 플랜 없음
+        S->>S: planName = null, 두 한도 모두 null(무제한)
+    end
     S-->>Ctrl: ShopSettingsResponse
     Ctrl-->>C: 200
 ```
+
+**주목할 점**: `planName`/`maxStaff`/`maxPhotoPerSession`은 2026-11-24 신규 — OWNER/MANAGER/STAFF가
+자기 매장의 플랜 한도를 알 수 있는 유일한 경로(그전엔 SUPER_ADMIN 관리자 화면에서만 보였음).
+`maxStaff`/`maxPhotoPerSession`이 null인 두 경우(① 플랜 자체가 없음 ② 플랜은 있는데 그 필드만
+null)를 구분해야 해서 `planName`의 존재 여부를 먼저 확인함 — 프론트(`StaffPage.tsx`/
+`TreatmentHistoryModal.tsx`/`BookingPhotosModal.tsx`)도 이 순서 그대로 `!settings.plan_name`을
+먼저 체크한 뒤에만 한도 숫자를 사용.
 
 ### `PATCH /shop/settings` (OWNER) / `PATCH /shop/settings/business` (OWNER) `SHOP-02` ✅ `SHOP-03` ✅
 
@@ -1069,14 +1149,20 @@ sequenceDiagram
         alt 이미 이 매장에 같은 이메일
             S-->>C: EMAIL_DUPLICATED (409)
         else
-            S->>ShopUserRepo: findById(actorShopUserId)
-            ShopUserRepo-->>S: shopUser 또는 null
-            Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
-            S->>Enc: encode(password)
-            S->>ShopUserRepo: save(ShopUser(shop, email, password, name, phone, role, createdBy))
-            Note over S,ShopUserRepo: user는 설정 안 함(null) — User를 아예 안 만듦
-            S-->>Ctrl: StaffResponse
-            Ctrl-->>C: 201
+            S->>S: assertStaffLimitNotExceeded(shop)
+            Note over S: shop.plan == null 이거나 maxStaff == null이면 무제한.<br/>아니면 현재 활성 직원 수(OWNER 제외) >= maxStaff면 거부
+            alt 정원 초과
+                S-->>C: PLAN_STAFF_LIMIT_EXCEEDED (409)
+            else
+                S->>ShopUserRepo: findById(actorShopUserId)
+                ShopUserRepo-->>S: shopUser 또는 null
+                Note over S,ShopUserRepo: createdBy 감사 기록용(실패해도 null로 진행)
+                S->>Enc: encode(password)
+                S->>ShopUserRepo: save(ShopUser(shop, email, password, name, phone, role, createdBy))
+                Note over S,ShopUserRepo: user는 설정 안 함(null) — User를 아예 안 만듦
+                S-->>Ctrl: StaffResponse
+                Ctrl-->>C: 201
+            end
         end
     end
 ```
@@ -1085,7 +1171,8 @@ sequenceDiagram
 있으면 중복으로 막을지"를 가르는 2단 분기였는데, 이제 `User`를 아예 안 만들기 때문에 그 분기
 자체가 사라짐. `ShopUser`가 `email`/`password`/`name`/`phone`을 전부 자기 컬럼으로 직접 가지는
 완전히 독립된 매장별 계정이 됨 — 같은 사람이 여러 매장에서 일해도 매장마다 비밀번호가 다를 수
-있고, 한쪽을 고쳐도 다른 쪽엔 영향 없음.
+있고, 한쪽을 고쳐도 다른 쪽엔 영향 없음. `assertStaffLimitNotExceeded`는 2026-11-24 신규 — 플랜의
+`maxStaff`를 초과해서 신규 직원을 등록하는 걸 막음(OWNER는 정원 계산에서 제외).
 
 ### `GET /staff` (OWNER, MANAGER) / `GET /staff/bookable` (all) `STAFF-02` ✅ `STAFF-03` ✅
 
@@ -1138,8 +1225,16 @@ sequenceDiagram
             Note over S,Repo: updatedBy 감사 기록용(실패해도 null로 진행)
             S->>S: shopUser.changeRole(role)<br/>shopUser.changeName(name)<br/>shopUser.updatePhone(phone)<br/>shopUser.markUpdatedBy(actor)
             Note over S: 2026-10-25 — 이제 ShopUser 자신의 필드만 바꾸면 됨.<br/>예전엔 shopUser.user.changeName()처럼 공유 User를 고쳐서<br/>같은 사람이 소속된 다른 매장 이름까지 같이 바뀌는 숨은<br/>버그가 있었는데, 공유되는 User가 없어져서 구조적으로 사라짐
-            alt isActive 바뀜
-                S->>S: shopUser.activate() 또는 deactivate()
+            alt isActive == true AND 현재 비활성
+                S->>S: assertStaffLimitNotExceeded(shopUser.shop)
+                Note over S: 플랜 다운그레이드로 전원 비활성화된 뒤 한 명씩<br/>다시 켤 때, 새 플랜 정원까지만 허용되게 막음(2026-11-24)
+                alt 정원 초과
+                    S-->>C: PLAN_STAFF_LIMIT_EXCEEDED (409)
+                else
+                    S->>S: shopUser.activate()
+                end
+            else isActive == false AND 현재 활성
+                S->>S: shopUser.deactivate()
             end
             S-->>Ctrl: StaffResponse
             Ctrl-->>C: 200
@@ -1869,6 +1964,18 @@ sequenceDiagram
         S->>GroupRepo: findById + 매장 소속 확인 (BOOKING_NOT_FOUND)
         S->>ShopUserRepo: findById(actorShopUserId)
         ShopUserRepo-->>S: actor 또는 null
+        S->>S: assertPhotoLimitNotExceeded(group, type)
+        alt group.shop.plan == null
+            Note over S: 플랜 없음 → 무제한 통과
+        else maxPhotoPerSession == null
+            S-->>C: PLAN_PHOTO_LIMIT_EXCEEDED (409)
+            Note over S: 플랜은 있는데 이 필드만 null = 업로드 자체가 불가
+        else
+            S->>PhotoRepo: countByBookingGroupIdAndType(groupId, type)
+            alt 기존 장수 >= maxPhotoPerSession
+                S-->>C: PLAN_PHOTO_LIMIT_EXCEEDED (409)
+            end
+        end
         alt type이 before/after가 아님 OR contentType이 jpg/png/webp가 아님
             S-->>C: INVALID_INPUT (400)
         else
@@ -1897,6 +2004,9 @@ sequenceDiagram
 **주목할 점**: 사진은 예약(Booking)이 아니라 **그룹(방문) 단위**로 저장됨(2026-10-14 변경) — 한
 방문에 서비스가 여러 개여도 전/후 사진은 보통 한 번씩만 찍으므로, 같은 그룹에 속한 예약들은 전부
 같은 사진을 공유해서 보여줌(`GET /customers/{id}/bookings` 응답 참고, 4장).
+`assertPhotoLimitNotExceeded`는 2026-11-24 신규 — `maxPhotoPerSession`의 null 의미가
+`maxStaff`와 **정반대**임에 주의: 플랜 자체가 없으면 무제한이지만, 플랜은 있는데 이 필드만
+null이면 "업로드 자체가 불가"(0장)임. 한도는 전/후(`before`/`after`) **각각 따로** 셈.
 
 ---
 
@@ -2171,13 +2281,13 @@ sequenceDiagram
     alt type == AMOUNT
         alt grantedAmount == null
             S-->>C: INVALID_INPUT (400)
-        else alt grantedCount != null
+        else grantedCount != null
             S-->>C: INVALID_INPUT (400) "충전 횟수를 입력할 수 없습니다"
         end
     else type == COUNT
         alt grantedCount == null
             S-->>C: INVALID_INPUT (400)
-        else alt grantedAmount != null
+        else grantedAmount != null
             S-->>C: INVALID_INPUT (400) "충전 금액을 입력할 수 없습니다"
         end
     end
@@ -2628,3 +2738,936 @@ sequenceDiagram
 /subscriptions`와 같은 평탄화 모양으로) 반환함. 환불 금액 자체는 구독 레벨(`subscription.
 pricePaid`/`markRefunded`)에서 한 번만 검증·기록되고, 잔여 소멸만 그 구독에 속한 **모든
 항목에 걸쳐 반복**됨 — AMOUNT 이월 항목이든 COUNT 항목이든 구분 없이 전부 0으로.
+
+---
+
+## 11. Admin (관리자)
+
+> **2026-11-22 신규.** SUPER_ADMIN 전용 콘솔 — 사장님/직원 로그인(`AuthController`/`AuthService`)
+> 과 완전히 독립된 코드 경로(`AdminAuthController`/`AdminAuthService`)로 의도적으로 분리함. 같은
+> 코드를 공유하면 ① 일반 로그인 쪽이 털렸을 때 관리자 계정까지 같이 위험해지고 ② 비밀번호 하나만
+> 새도 바로 들어가게 된다는 우려 때문. SUPER_ADMIN 계정도 내부적으로 매장 1개(slug=`__admin__`)
+> + `ShopUser` 1개를 가짐(1회성 마이그레이션으로 생성) — JWT 파이프라인(`shopUserId`/`shopId`
+> non-nullable)을 전혀 안 건드리고 그대로 통과시키기 위한 기술적 앵커일 뿐, 이 더미 매장엔 실제
+> 예약/고객 데이터가 전혀 안 쌓임.
+
+### `POST /admin/auth/login` `ADM-AUTH-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminAuthController
+    participant S as AdminAuthService
+    participant UserRepo as UserRepository
+    participant Totp as AdminTotpVerifier
+    participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant Jwt as JwtProvider
+    participant RTRepo as RefreshTokenRepository
+
+    C->>Ctrl: POST /admin/auth/login {email, password, totpCode}
+    Ctrl->>S: login(request)
+    S->>UserRepo: findByEmail(email)
+    alt 없음 또는 role != SUPER_ADMIN
+        Note over S,UserRepo: role이 아닌 User는 이메일이 맞아도 여기서 바로 거부 —<br/>사장님 계정으로 이 엔드포인트에 못 들어옴
+        S-->>C: LOGIN_FAILED (401)
+    else SUPER_ADMIN 맞음
+        UserRepo-->>S: user
+        S->>S: passwordEncoder.matches(password, user.password)
+        alt 비밀번호 불일치
+            S-->>C: LOGIN_FAILED (401)
+        else
+            S->>Totp: verify(user.totpSecret, totpCode)
+            alt TOTP 불일치
+                Totp-->>S: false
+                S-->>C: LOGIN_FAILED (401)
+            else
+                Totp-->>S: true
+                S->>ShopRepo: findByOwnerId(user.id)
+                S->>ShopUserRepo: findByUserIdAndShopId(user.id, shop.id)
+                Note over S,ShopUserRepo: 1회성 마이그레이션으로 만들어둔<br/>더미 Shop/ShopUser를 그대로 찾음
+                S->>Jwt: createAccessToken(shopUser.id, shop.id, SUPER_ADMIN, user.id)
+                S->>Jwt: createRefreshToken(shopUser.id)
+                S->>RTRepo: save(refreshToken)
+                S-->>Ctrl: LoginResponse
+                Ctrl-->>C: 200
+            end
+        end
+    end
+```
+
+**주목할 점**: 비밀번호와 TOTP 코드가 **둘 다** 맞아야 토큰이 발급됨 — 외부 API 호출 없이 서버가
+직접 RFC 6238 알고리즘으로 계산/검증함(`AdminTotpVerifier`, `dev.samstevens.totp` 라이브러리
+래핑). 응답 모양은 `/auth/login`(`AUTH-03`)과 완전히 같은 `LoginResponse` — 발급된 토큰은 기존
+`JwtAuthenticationFilter`/`CustomUserDetails`를 1바이트도 안 바꾸고 그대로 통과함(`role=SUPER_ADMIN`
+JWT 클레임만 다름). `AuthService.loginAsOwner()`는 반대로 `user.role == SUPER_ADMIN`이면
+거부하도록 막아놔서(`AUTH-03` 참고), 이 로그인 경로가 SUPER_ADMIN의 유일한 진입점이 됨.
+
+### `GET /settings/maintenance` `ADM-SET-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminSettingsController
+    participant S as AdminSettingsService
+    participant Repo as AdminSettingRepository
+
+    C->>Ctrl: GET /settings/maintenance
+    Note over Ctrl: 인증 불필요(public) — 점검 중엔<br/>로그인 화면 자체도 이 값을 봐야 함
+    Ctrl->>S: getMaintenanceStatus()
+    S->>Repo: findByKey("maintenance_mode")
+    alt 설정 행 자체가 없음
+        Repo-->>S: empty
+        S-->>C: INTERNAL_ERROR (500)
+    else
+        Repo-->>S: setting
+        S->>S: objectMapper.readValue(setting.value, MaintenanceStatusResponse)
+        alt JSON 파싱 실패(데이터 오염 등)
+            S->>S: 기본값 {enabled:false, message:""}
+        else
+            S->>S: 파싱된 값 그대로
+        end
+        S-->>Ctrl: MaintenanceStatusResponse
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 저장된 값이 깨져 있어도(수동 DB 수정 실수 등) 절대 500을 내지 않고 "점검 꺼짐"으로
+안전하게 떨어짐 — 이 값이 로그인 화면/앱 최상단 가드가 매 진입마다 읽는 경로라, 파싱 실패로
+사이트 전체가 막히는 사고를 막기 위함. 반대로 설정 **행 자체**(키 `maintenance_mode`)가 없으면
+시드가 안 된 비정상 상태로 보고 `INTERNAL_ERROR`(마이그레이션이 초기값을 항상 심어두므로 운영
+중에는 사실상 발생 안 함).
+
+### `PUT /admin/settings/maintenance` `ADM-SET-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminSettingsController
+    participant S as AdminSettingsService
+    participant Repo as AdminSettingRepository
+    participant UserRepo as UserRepository
+
+    C->>Ctrl: PUT /admin/settings/maintenance {enabled, message}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: updateMaintenanceStatus(request, principal.userId)
+    S->>Repo: findByKey("maintenance_mode")
+    Repo-->>S: setting
+    S->>S: value = objectMapper.writeValueAsString({enabled, message})
+    S->>UserRepo: findById(actorUserId)
+    S->>Repo: setting.update(value, updatedBy)
+    S-->>Ctrl: MaintenanceStatusResponse(enabled, message)
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: `admin_settings`의 `maintenance_mode` 행 하나를 그대로 덮어씀(히스토리 테이블
+없음 — 변경 이력은 공지사항(`CHLG-*`)이 대신하는 설계). `GET`은 완전 공개, `PUT`만 SUPER_ADMIN
+전용이라는 비대칭 권한이 이 엔드포인트 쌍의 핵심.
+
+### `GET /changelog` `CHLG-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant Repo as ChangelogEntryRepository
+
+    C->>Ctrl: GET /changelog
+    Note over Ctrl: all(+SUPER_ADMIN) — 헤더 알림 아이콘이 호출
+    Ctrl->>S: list()
+    S->>Repo: findAll()
+    Repo-->>S: List<ChangelogEntry>
+    S->>S: sort by TYPE_SORT_PRIORITY(URGENT=0, NOTICE=1, UPDATE=2)<br/>then releasedAt 역순
+    S-->>Ctrl: List<ChangelogEntryResponse>
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: **긴급 > 공지 > 업데이트** 순서, 같은 유형 안에서는 게시일 최신순(2026-11-22 정렬
+기준 확정). `is_active=false`인 항목도 이 목록엔 그대로 포함됨(관리자 화면에서 다시 켤 수 있어야
+해서) — 사용자용 헤더 뱃지/목록에서의 필터링은 프론트 책임.
+
+### `POST /admin/changelog` `CHLG-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant UserRepo as UserRepository
+    participant Repo as ChangelogEntryRepository
+
+    C->>Ctrl: POST /admin/changelog {type, version?, title, description, releasedAt, isActive}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: create(request, principal.userId)
+    S->>UserRepo: findById(actorUserId)
+    S->>S: normalizeVersion(type, version)
+    alt type == UPDATE and version 공백
+        S-->>C: INVALID_INPUT (400, "버전을 입력해주세요.")
+    else
+        Note over S: type != UPDATE면 version을 무조건 null로 고정<br/>(프론트가 실수로 값을 보내도 데이터는 깨끗하게 유지)
+        S->>Repo: save(ChangelogEntry)
+        S-->>Ctrl: ChangelogEntryResponse
+        Ctrl-->>C: 201
+    end
+```
+
+**주목할 점**: `version`은 `type=UPDATE`일 때만 의미가 있고 필수 — 그 외 타입은 뭘 보내도 항상
+`null`로 저장됨.
+
+### `PUT /admin/changelog/{id}` `CHLG-03` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant Repo as ChangelogEntryRepository
+    participant S3 as S3Client
+
+    C->>Ctrl: PUT /admin/changelog/{id} {type, version?, title, description, releasedAt, isActive}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: update(entryId, request)
+    S->>Repo: findById(entryId)
+    alt 없음
+        S-->>C: CHANGELOG_ENTRY_NOT_FOUND (404)
+    else
+        Repo-->>S: entry
+        S->>S: oldImages = extractImageFilenames(entry.description)<br/>(정규식 /changelog/images/{uuid}.{ext})
+        S->>S: entry.update(...) — description도 새 값으로 교체
+        S->>S: newImages = extractImageFilenames(entry.description)
+        S->>S: toDelete = oldImages − newImages
+        loop toDelete의 각 파일
+            S->>S3: deleteObject(changelog-images/{filename})
+        end
+        S-->>Ctrl: ChangelogEntryResponse
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 이미지 레지스트리 테이블 없이 **본문 HTML 자체를 출처**로 삼아 고아 이미지를
+정리함 — 수정 전/후 본문에서 이미지 파일명을 정규식으로 추출해 집합 차이(old−new)만 S3에서
+지움. 데이터 볼륨이 작은 공지사항 특성상 이 정도로 충분하다는 판단.
+
+### `DELETE /admin/changelog/{id}` `CHLG-04` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant Repo as ChangelogEntryRepository
+    participant S3 as S3Client
+
+    C->>Ctrl: DELETE /admin/changelog/{id}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: delete(entryId)
+    S->>Repo: findById(entryId)
+    alt 없음
+        S-->>C: CHANGELOG_ENTRY_NOT_FOUND (404)
+    else
+        Repo-->>S: entry
+        S->>S: images = extractImageFilenames(entry.description)
+        loop images의 각 파일
+            S->>S3: deleteObject(changelog-images/{filename})
+        end
+        S->>Repo: delete(entry)
+        Ctrl-->>C: 204
+    end
+```
+
+**주목할 점**: `CHLG-03`과 같은 추출 로직을 재사용 — 삭제 시엔 `newFilenames`를 빈 집합으로 넘기는
+셈이라 본문에 있던 이미지가 전부 삭제 대상이 됨.
+
+### `POST /changelog/seen` `CHLG-05` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant UserRepo as UserRepository
+
+    C->>Ctrl: POST /changelog/seen
+    Ctrl->>S: markSeen(principal.userId)
+    alt userId == null (STAFF 세션)
+        Note over S: User/ShopUser 분리로 STAFF는 userId 클레임이 없음 —<br/>조용히 무시(예외 없음)
+        S-->>Ctrl: void
+    else
+        S->>UserRepo: findById(actorUserId)
+        UserRepo-->>S: user
+        S->>S: user.markChangelogSeen(now())
+        S-->>Ctrl: void
+    end
+    Ctrl-->>C: 204
+```
+
+**주목할 점**: STAFF 세션이 호출해도 500/400 없이 그냥 무시됨 — 실제로는 프론트가 STAFF에게
+변경로그 뱃지 자체를 안 보여줘서 이 엔드포인트를 호출할 일이 없지만, 방어적으로 한 번 더 막아둠.
+
+### `POST /admin/changelog/images` (multipart) `CHLG-06` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant S3 as S3Client
+
+    C->>Ctrl: POST /admin/changelog/images (multipart file)
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")<br/>리치 텍스트 에디터의 이미지 버튼/드래그앤드롭/붙여넣기가 호출
+    Ctrl->>S: uploadImage(file)
+    S->>S: contentType 검증(jpeg/png/webp/gif만)
+    alt 허용 안 되는 타입
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>S: filename = {uuid}.{ext}
+        S->>S3: putObject(changelog-images/{filename})
+        S-->>Ctrl: UploadChangelogImageResponse(filename)
+        Ctrl-->>C: 201
+    end
+```
+
+**주목할 점**: 비공개 버킷에 `changelog-images/{uuid}.{ext}` 키로 저장하고 **파일명만** 돌려줌 —
+에디터는 이 파일명으로 `/changelog/images/{filename}`(`CHLG-07`) 경로를 본문에 `<img src>`로 바로
+박아 넣음.
+
+### `GET /changelog/images/{filename}` `CHLG-07` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client (브라우저 img 태그)
+    participant Ctrl as ChangelogController
+    participant S as ChangelogService
+    participant S3 as S3PhotoUrlService
+
+    C->>Ctrl: GET /changelog/images/{filename}
+    Note over Ctrl: 완전 공개 — <img src>는 Authorization 헤더를 못 보냄
+    Ctrl->>S: presignImageUrl(filename)
+    S->>S: filename이 uuid.ext 형식인지 정규식 검증
+    alt 형식 불일치(경로 조작 시도 등)
+        S-->>C: PHOTO_NOT_FOUND (404)
+    else
+        S->>S3: presignGetUrl(changelog-images/{filename})
+        S3-->>S: signedUrl (1시간 유효)
+        S-->>Ctrl: signedUrl
+        Ctrl-->>C: 302 Redirect
+    end
+```
+
+**주목할 점**: presign 자체는 순수 로컬 HMAC 서명이라 호출마다 네트워크 비용이 없음 — 매번 새로
+서명해서 302 리다이렉트만 해주는 얇은 레이어. 실제 객체는 여전히 비공개 버킷에 남아있고, 엄격한
+파일명 패턴 검증이 이 공개 엔드포인트가 고정 prefix 밖의 임의 키에 접근하는 걸 막아줌.
+
+### `GET /tutorials` `TUT-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as TutorialController
+    participant S as TutorialService
+    participant Repo as TutorialRepository
+
+    C->>Ctrl: GET /tutorials?routePath=...
+    Note over Ctrl: all(+SUPER_ADMIN) — 각 화면 헤더의 "도움말" 버튼이 현재 경로로 호출
+    Ctrl->>S: findByRoutePath(routePath)
+    S->>Repo: findByRoutePath(routePath)
+    alt 등록된 투어 없음
+        Repo-->>S: empty
+        S-->>C: 204 No Content
+    else
+        Repo-->>S: tutorial
+        S->>S: parseSteps(tutorial.steps) — JSON 문자열 → 배열
+        alt JSON 파싱 실패(레거시/오염 데이터)
+            S->>S: List.of()로 안전하게 떨어짐
+        end
+        S-->>Ctrl: TutorialResponse(steps 배열 포함)
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: `steps`는 DB엔 JSON 문자열 한 컬럼으로 저장되고 응답에서만 배열로 펼쳐짐. 프론트는
+`driver.js`로 각 스텝의 `selector`를 순서대로 스포트라이트+툴팁 표시함 — 이 앱은 CSS Modules를
+써서 실제 클래스명에 빌드 해시가 붙으므로, 관리자가 셀렉터를 등록할 땐 `[class*="로컬이름_"]`
+형태(포함 매칭)를 써야 운영 빌드에서도 읽힘.
+
+### `PUT /admin/tutorials` `TUT-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as TutorialController
+    participant S as TutorialService
+    participant UserRepo as UserRepository
+    participant Repo as TutorialRepository
+
+    C->>Ctrl: PUT /admin/tutorials {routePath, title, steps[]}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: upsert(request, principal.userId)
+    alt steps가 빈 배열
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>UserRepo: findById(actorUserId)
+        S->>S: stepsJson = objectMapper.writeValueAsString(steps)
+        S->>Repo: findByRoutePath(routePath)
+        alt 이미 등록된 경로
+            Repo-->>S: 기존 tutorial
+        else
+            S->>S: Tutorial.builder() 신규 생성
+        end
+        S->>S: tutorial.update(title, stepsJson, updatedBy)
+        S->>Repo: save(tutorial)
+        S-->>Ctrl: TutorialResponse
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: `route_path` 기준 **upsert** — 이미 등록된 경로면 그대로 덮어씀. `steps`는 1개 이상
+필수(`@NotEmpty`), 각 스텝의 `selector`/`title`/`content`도 전부 필수.
+
+### `DELETE /admin/tutorials/{id}` `TUT-03` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as TutorialController
+    participant S as TutorialService
+    participant Repo as TutorialRepository
+
+    C->>Ctrl: DELETE /admin/tutorials/{id}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: delete(tutorialId)
+    S->>Repo: findById(tutorialId)
+    alt 없음
+        S-->>C: TUTORIAL_NOT_FOUND (404)
+    else
+        Repo-->>S: tutorial
+        S->>Repo: delete(tutorial)
+        Ctrl-->>C: 204
+    end
+```
+
+### `GET /admin/tutorials` `TUT-04` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as TutorialController
+    participant S as TutorialService
+    participant Repo as TutorialRepository
+
+    C->>Ctrl: GET /admin/tutorials
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: list()
+    S->>Repo: findAll()
+    Repo-->>S: List<Tutorial>
+    S->>S: 각 tutorial.steps를 parseSteps()로 펼침
+    S-->>Ctrl: List<TutorialResponse>
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 관리 화면 목록용 — `TUT-01`과 같은 파싱 로직(안전한 degrade 포함)을 그대로 재사용.
+
+### `GET /admin/shops` `ADM-SHOP-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminShopController
+    participant S as AdminShopService
+    participant Repo as ShopRepository
+    participant S3 as S3PhotoUrlService
+
+    C->>Ctrl: GET /admin/shops?page=&size=&name=&isActive=
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: list(page, size, name, isActive)
+    S->>S: Pageable = PageRequest.of(page, size, Sort.DESC createdAt)
+    S->>Repo: search(name, isActive, pageable)
+    Repo-->>S: Page<Shop>
+    loop 각 shop
+        alt businessDocumentKey 있음
+            S->>S3: presignGetUrl(businessDocumentKey)
+        end
+        S->>S: AdminShopResponse.from(shop, certUrl)
+    end
+    S-->>Ctrl: PaginatedShopsResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: `name`은 매장명/slug/대표자명(owner 이름)에 대한 부분일치 검색(대소문자 무시,
+`ShopRepository.search`가 QueryDSL/JPQL로 세 컬럼을 OR 조건으로 묶음). `plan_name`은 아직 구독/
+플랜 도메인과 안 엮여있어 항상 `null`(플랜 기능을 다단계 요금제로 안 가기로 해서 보류 중).
+
+### `PATCH /admin/shops/{id}` `ADM-SHOP-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminShopController
+    participant S as AdminShopService
+    participant Repo as ShopRepository
+    participant PlanSvc as ShopPlanAssignmentService
+
+    C->>Ctrl: PATCH /admin/shops/{id} {name, isActive, businessNumber, businessName, representativeName, businessType, businessItem, businessAddress, planId}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: update(shopId, request, principal.shopUserId)
+    S->>Repo: findById(shopId)
+    alt 없음
+        S-->>C: SHOP_NOT_FOUND (404)
+    else
+        Repo-->>S: shop
+        S->>S: shop.rename(name)
+        alt isActive == true
+            S->>S: shop.activate()
+        else
+            S->>S: shop.deactivate()
+            Note over S: 이 순간부터 이 매장 소속 직원 전부<br/>로그인 차단(AUTH-03 SHOP_DEACTIVATED)
+        end
+        S->>S: shop.updateAdminBusinessDetails(...)
+        S->>PlanSvc: assign(shop, planId, actorShopUserId)
+        Note over PlanSvc: 2026-11-24 — "구독 관리"(ADM-SUB-03)와<br/>완전히 공유하는 로직(11-2장 참고).<br/>다운그레이드로 정원 초과 시 직원 전원<br/>비활성화 + 알림까지 여기서 처리됨
+        S-->>Ctrl: AdminShopResponse
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 매장명/활성상태/사업자 정보 6개 필드를 한 번에 수정. `deactivate()`가 저장되는 순간
+`AUTH-03`/`AUTH-04`의 `SHOP_DEACTIVATED` 체크가 그 매장 소속 전원(OWNER+직원)에 즉시 적용됨(이미
+발급된 리프레시 토큰 포함). 상호명/업태/종목은 이 화면 전용으로 신규 추가된 컬럼 — 기존 오너 본인
+설정 화면(`SHOP-03`)엔 사업자등록번호/대표자명/주소만 있었음. **2026-11-24 추가**: `planId` 배정은
+`ShopPlanAssignmentService.assign()`에 위임 — 이 메서드 자체의 상세 동작(플랜 조회/해제/
+다운그레이드 캐스케이드)은 11-1장 "Plan" 섹션에서 별도로 다룸(여러 엔드포인트가 공유하는 로직이라
+중복 작성 안 함).
+
+### `GET /admin/shops/{id}/staff` `ADM-SHOP-03` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminShopController
+    participant S as AdminShopService
+    participant ShopRepo as ShopRepository
+    participant ShopUserRepo as ShopUserRepository
+
+    C->>Ctrl: GET /admin/shops/{id}/staff
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: listStaff(shopId)
+    S->>ShopRepo: existsById(shopId)
+    alt 없음
+        S-->>C: SHOP_NOT_FOUND (404)
+    else
+        S->>ShopUserRepo: findByShopIdAndIsDeletedFalse(shopId)
+        ShopUserRepo-->>S: List<ShopUser>
+        S->>S: sort by ROLE_SORT_PRIORITY(Owner=0, Manager=1, Staff=2)<br/>then name
+        S-->>Ctrl: List<AdminShopStaffResponse>
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 매장 상세 모달의 "직원 계정" 탭에서 조회 전용으로만 씀(수정 기능 없음) — Owner >
+Manager > Staff 순, 같은 역할 안에서는 이름순.
+
+### `GET /admin/users` `ADM-USER-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminUserController
+    participant S as AdminUserService
+    participant UserRepo as UserRepository
+    participant ShopRepo as ShopRepository
+
+    C->>Ctrl: GET /admin/users?page=&size=&search=&role=&isActive=
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: list(page, size, search, role, isActive)
+    S->>UserRepo: search(search, role, isActive, pageable)
+    UserRepo-->>S: Page<User>
+    loop 각 user
+        S->>ShopRepo: findByOwnerId(user.id)
+        S->>S: AdminUserResponse.from(user, ownedShopName)
+    end
+    S-->>Ctrl: PaginatedUsersResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: `User`/`ShopUser` 분리(2026-10-25) 이후론 **이 테이블엔 OWNER와 SUPER_ADMIN만
+존재**함 — MANAGER/STAFF는 `ShopUser` 전용 역할이라 `User` 행 자체가 없어서 이 목록엔 안 뜸.
+
+### `PATCH /admin/users/{id}/role` `ADM-USER-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminUserController
+    participant S as AdminUserService
+    participant Repo as UserRepository
+
+    C->>Ctrl: PATCH /admin/users/{id}/role {role}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: updateRole(userId, role, principal.userId)
+    alt role != OWNER and role != SUPER_ADMIN
+        Note over S: User.role엔 MANAGER/STAFF가 존재할 수 없음 —<br/>프론트의 예전 선택지가 실수로 보냈을 경우를 대비한 방어
+        S-->>C: INVALID_INPUT (400)
+    else
+        alt userId == actorUserId
+            Note over S: 본인 계정의 역할은 못 바꿈(자기잠금 방지)
+            S-->>C: INVALID_INPUT (400)
+        else
+            S->>Repo: findById(userId)
+            alt 없음
+                S-->>C: USER_NOT_FOUND (404)
+            else
+                Repo-->>S: user
+                S->>S: user.changeRole(role)
+                S-->>Ctrl: AdminUserResponse
+                Ctrl-->>C: 200
+            end
+        end
+    end
+```
+
+**주목할 점**: `OWNER`↔`SUPER_ADMIN` 사이만 변경 가능. 본인 계정은 못 바꿈(자기잠금 방지) — 이
+가드 순서(역할 화이트리스트 먼저, 자기잠금 다음)는 코드 순서 그대로.
+
+### `PATCH /admin/users/{id}/status` `ADM-USER-03` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminUserController
+    participant S as AdminUserService
+    participant Repo as UserRepository
+
+    C->>Ctrl: PATCH /admin/users/{id}/status {isActive}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: updateStatus(userId, isActive, principal.userId)
+    alt userId == actorUserId
+        Note over S: 본인 계정은 비활성화 못 함(자기잠금 방지)
+        S-->>C: INVALID_INPUT (400)
+    else
+        S->>Repo: findById(userId)
+        alt 없음
+            S-->>C: USER_NOT_FOUND (404)
+        else
+            Repo-->>S: user
+            alt isActive == true
+                S->>S: user.activate()
+            else
+                S->>S: user.deactivate()
+                Note over S: 이 순간부터 이 사용자(OWNER)의<br/>로그인 차단(AUTH-03 ACCOUNT_DEACTIVATED)
+            end
+            S-->>Ctrl: AdminUserResponse
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+**주목할 점**: `deactivate()`가 저장되는 순간 `AUTH-03`/`AUTH-04`의 `ACCOUNT_DEACTIVATED` 체크가
+그 사용자(OWNER)에 즉시 적용됨(이미 발급된 리프레시 토큰 포함). 본인 계정은 비활성화 못 함.
+
+---
+
+## 11-1. Plan (플랜 관리)
+
+> **2026-11-24 신규.** SUPER_ADMIN 전용, Vela가 매장에 과금하는 SaaS 요금제 — 매장이 자기
+> 고객에게 파는 9·10장의 MembershipPlan/SubscriptionPlan과 완전히 별개(`domain/plan/` vs
+> `domain/subscription/`). 플랜에는 두 가지 한도가 있고 **null의 의미가 서로 반대**임:
+> `maxStaff`가 null이면 무제한, `maxPhotoPerSession`이 null이면 0(업로드 불가). 매장에 플랜
+> 자체가 없으면(`shop.plan == null`) 두 한도 전부 무제한 — 플랜 개념이 생기기 전부터 있던
+> 매장을 안 깨뜨리기 위함.
+
+### `GET /admin/plans` `PLAN-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminPlanController
+    participant S as AdminPlanService
+    participant Repo as PlanRepository
+
+    C->>Ctrl: GET /admin/plans?page=&size=&name=&is_active=
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: list(page, size, name, isActive)
+    S->>S: Pageable = PageRequest.of(page, size, Sort.ASC sortOrder)
+    S->>Repo: search(name, isActive, pageable)
+    Repo-->>S: Page<Plan>
+    S-->>Ctrl: PaginatedPlansResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: `sortOrder` 오름차순 정렬 — 플랜 관리 화면에서 관리자가 직접 지정한 노출 순서.
+
+### `POST /admin/plans` `PLAN-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminPlanController
+    participant S as AdminPlanService
+    participant Repo as PlanRepository
+
+    C->>Ctrl: POST /admin/plans {name, description, sortOrder, price, annualPrice, maxStaff, maxPhotoPerSession, isActive, isDefault}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: create(request)
+    alt isDefault == true
+        S->>Repo: findByIsDefaultTrue()
+        alt 기존 기본 플랜 있음
+            Repo-->>S: existingDefault
+            S->>S: existingDefault.changeDefault(false)
+            Note over S: 기본 플랜은 항상 많아야 1개
+        end
+    end
+    S->>S: Plan.builder()... build()
+    S->>Repo: save(plan)
+    S-->>Ctrl: PlanResponse
+    Ctrl-->>C: 201
+```
+
+**주목할 점**: `isDefault=true`로 생성하면 기존에 기본이던 플랜(있다면)을 같은 트랜잭션 안에서
+자동으로 해제함 — 두 플랜이 동시에 기본이 되는 상태가 생기지 않도록 서비스 레이어가 보장.
+
+### `PATCH /admin/plans/{id}` `PLAN-03` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminPlanController
+    participant S as AdminPlanService
+    participant Repo as PlanRepository
+
+    C->>Ctrl: PATCH /admin/plans/{id} {...동일 바디, isDefault}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: update(planId, request)
+    S->>Repo: findById(planId)
+    alt 없음
+        S-->>C: PLAN_NOT_FOUND (404)
+    else
+        Repo-->>S: plan
+        S->>S: plan.update(name, description, sortOrder, price, annualPrice, maxStaff, maxPhotoPerSession, isActive)
+        alt isDefault == true
+            S->>Repo: findByIsDefaultTrue()
+            alt 기존 기본 플랜 있고 자기 자신이 아님
+                Repo-->>S: existingDefault
+                S->>S: existingDefault.changeDefault(false)
+            end
+        end
+        S->>S: plan.changeDefault(isDefault)
+        S-->>Ctrl: PlanResponse
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 생성과 같은 바디 전체를 받아 통째로 덮어씀(부분 수정 아님). 자기 자신이 이미
+기본이면 `existingDefault.getId() == planId`라 해제 분기를 안 타고 그대로 둠(불필요한 쓰기 방지).
+
+### `DELETE /admin/plans/{id}` `PLAN-04` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminPlanController
+    participant S as AdminPlanService
+    participant Repo as PlanRepository
+
+    C->>Ctrl: DELETE /admin/plans/{id}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: delete(planId)
+    S->>Repo: findById(planId)
+    alt 없음
+        S-->>C: PLAN_NOT_FOUND (404)
+    else
+        Repo-->>S: plan
+        S->>Repo: delete(plan)
+        Ctrl-->>C: 204
+    end
+```
+
+**주목할 점**: `shops.plan_id`가 `ON DELETE SET NULL`이라 DB 레벨에서 자동으로 처리됨 — 이 플랜을
+쓰던 매장들은 삭제 즉시 "플랜 없음"(무제한) 상태로 떨어지고, 서비스 코드에서 별도로 매장들을
+순회하며 해제할 필요가 없음.
+
+### `GET /admin/plans/{id}/shops` `PLAN-05` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminPlanController
+    participant S as AdminPlanService
+    participant PlanRepo as PlanRepository
+    participant ShopRepo as ShopRepository
+
+    C->>Ctrl: GET /admin/plans/{id}/shops
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: listSubscribingShops(planId)
+    S->>PlanRepo: existsById(planId)
+    alt 없음
+        S-->>C: PLAN_NOT_FOUND (404)
+    else
+        S->>ShopRepo: findByPlanIdAndSlugNot(planId, "__admin__")
+        Note over ShopRepo: SUPER_ADMIN 로그인용 내부 앵커 매장은<br/>실제 매장이 아니라서 항상 제외
+        ShopRepo-->>S: List<Shop>
+        S-->>Ctrl: List<PlanShopResponse>
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: **User가 아니라 Shop 기준으로 조회**(2026-11-23 설계 확정) — 플랜은 매장 단위
+과금이라 "이 플랜을 누가 쓰는가"의 단위도 매장이어야 함.
+
+### 공용 로직: `ShopPlanAssignmentService.assign()`
+
+> 독립된 REST 엔드포인트가 아니라, "매장 관리"(`ADM-SHOP-02`)와 "구독 관리"(`ADM-SUB-03`) **두
+> 화면이 공유하는 내부 컴포넌트**. 두 화면 중 어느 쪽에서 플랜을 바꾸든 정확히 같은 결과(배정
+> + 다운그레이드 캐스케이드)가 나오게 하기 위해 한 곳에만 둠(2026-11-23).
+
+```mermaid
+sequenceDiagram
+    participant Caller as AdminShopService 또는<br/>AdminSubscriptionService
+    participant S as ShopPlanAssignmentService
+    participant PlanRepo as PlanRepository
+    participant ShopUserRepo as ShopUserRepository
+    participant ActivitySvc as ShopActivityService
+
+    Caller->>S: assign(shop, newPlanId, actorShopUserId)
+    alt newPlanId == 현재 shop.plan.id
+        Note over S: 아무것도 안 함(불필요한 조회/알림 방지)
+    else
+        alt newPlanId != null
+            S->>PlanRepo: findById(newPlanId)
+            alt 없음
+                S-->>Caller: PLAN_NOT_FOUND (예외)
+            end
+            PlanRepo-->>S: newPlan
+        else
+            Note over S: newPlan = null(플랜 해제)
+        end
+        S->>S: shop.assignPlan(newPlan)
+        alt newPlan != null and newPlan.maxStaff != null
+            S->>ShopUserRepo: countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shopId, OWNER)
+            ShopUserRepo-->>S: activeCount
+            alt activeCount > newPlan.maxStaff
+                S->>ShopUserRepo: findByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shopId, OWNER)
+                ShopUserRepo-->>S: List<ShopUser>
+                loop 각 직원
+                    S->>S: shopUser.deactivate()
+                end
+                S->>ActivitySvc: record(shopId, actorShopUserId,<br/>"구독 플랜이 변경됐어요. 직원을 다시<br/>활성화해주세요(최대 N명)", PLAN, null)
+            end
+        end
+    end
+```
+
+**주목할 점**: 정원 초과 시 "누구를 남길지"를 시스템이 임의로 정하지 않고 **직원 전원을 일단
+비활성화**한 뒤, 사장님이 직원관리 화면에서 직접 한 명씩 다시 켜게 함 — 재활성화 시점에
+`StaffService.assertStaffLimitNotExceeded`(5장 `STAFF-01`/`STAFF-04` 참고)가 새 정원까지만
+허용해줘서 자연스럽게 인원수가 맞춰짐. 정원이 늘거나 플랜이 아예 해제된 경우(`maxStaff == null`)는
+아무도 안 건드림. 알림은 `ShopActivityTargetType.PLAN`(`targetId=null`)으로 남고, 프론트
+`useActivityStream.ts`가 이 타입일 때만 종모양 알림과 별개로 토스트도 띄움.
+
+---
+
+## 11-2. Subscription (구독 관리)
+
+> **2026-11-24 신규.** SUPER_ADMIN 전용. 매장당 구독 행이 정확히 1개(`shop_subscriptions.shop_id`
+> UNIQUE) — 기존 매장은 V9 마이그레이션이 일괄 백필했고(플랜이 이미 있으면 `ACTIVE`, 없으면
+> `TRIALING`), 그 이후 가입하는 매장은 `AuthService.signup()`이 자동으로 만들어줌(1장 `AUTH-01`
+> 참고). 플랜 배정 자체는 이 도메인이 안 갖고 여전히 `Shop.plan`이 유일한 출처 — 상태(`TRIALING`/
+> `ACTIVE`/`PAUSED`/`CANCELLED`)/결제주기/기간 메타데이터만 이 테이블에 얹음. 아직 결제 연동
+> 전이라 상태 전이는 전부 관리자 수동.
+
+### `GET /admin/subscriptions` `ADM-SUB-01` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminSubscriptionController
+    participant S as AdminSubscriptionService
+    participant Repo as ShopSubscriptionRepository
+
+    C->>Ctrl: GET /admin/subscriptions?page=&size=&shop_name=&status=
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: list(page, size, shopName, status)
+    alt status != null
+        S->>S: toStatus(status) — 소문자 문자열을 enum으로 파싱
+        alt 잘못된 값
+            S-->>C: INVALID_INPUT (400)
+        end
+    end
+    S->>Repo: search(shopName, statusEnum, pageable)
+    Note over Repo: SUPER_ADMIN 내부 앵커 매장은 여기서도 항상 제외
+    Repo-->>S: Page<ShopSubscription>
+    S-->>Ctrl: PaginatedSubscriptionsResponse
+    Ctrl-->>C: 200
+```
+
+**주목할 점**: 응답의 `status`/`billing_cycle`은 프론트가 쓰는 소문자 리터럴
+(`trialing`/`active`/`monthly` 등)로 내려줌(`enum.name().toLowerCase()`) — Java enum 이름
+그대로(대문자)가 아님.
+
+### `GET /admin/subscriptions/{id}/histories` `ADM-SUB-02` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminSubscriptionController
+    participant S as AdminSubscriptionService
+    participant Repo as ShopSubscriptionRepository
+    participant HistoryRepo as ShopSubscriptionHistoryRepository
+
+    C->>Ctrl: GET /admin/subscriptions/{id}/histories
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: listHistories(subscriptionId)
+    S->>Repo: existsById(subscriptionId)
+    alt 없음
+        S-->>C: SHOP_SUBSCRIPTION_NOT_FOUND (404)
+    else
+        S->>HistoryRepo: findByShopSubscriptionIdOrderByCreatedAtDesc(subscriptionId)
+        HistoryRepo-->>S: List<ShopSubscriptionHistory>
+        S-->>Ctrl: List<SubscriptionHistoryResponse>
+        Ctrl-->>C: 200
+    end
+```
+
+**주목할 점**: 플랜/상태 이름을 FK가 아니라 **문자열 스냅샷**으로 저장 — 나중에 그 플랜이
+지워지거나 이름이 바뀌어도 이력은 그 당시 값 그대로 남음.
+
+### `PATCH /admin/subscriptions/{id}` `ADM-SUB-03` ✅
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant Ctrl as AdminSubscriptionController
+    participant S as AdminSubscriptionService
+    participant Repo as ShopSubscriptionRepository
+    participant PlanSvc as ShopPlanAssignmentService
+    participant HistoryRepo as ShopSubscriptionHistoryRepository
+
+    C->>Ctrl: PATCH /admin/subscriptions/{id} {planId, status, currentPeriodStart, currentPeriodEnd, cancelledAt, reason}
+    Note over Ctrl: @PreAuthorize("hasRole('SUPER_ADMIN')")
+    Ctrl->>S: update(subscriptionId, request, principal.shopUserId)
+    S->>Repo: findById(subscriptionId)
+    alt 없음
+        S-->>C: SHOP_SUBSCRIPTION_NOT_FOUND (404)
+    else
+        Repo-->>S: subscription
+        S->>S: newStatus = toStatus(request.status)
+        alt status 값이 잘못됨
+            S-->>C: INVALID_INPUT (400)
+            Note over S: 플랜 배정을 건드리기 전에 먼저 검증함 —<br/>순서를 반대로 하면 "잘못된 요청인데<br/>플랜만 바뀌는" 반쪽 실패가 생길 수 있음
+        else
+            S->>S: previousPlanName/previousStatus 기록(비교용)
+            S->>PlanSvc: assign(shop, planId, actorShopUserId)
+            Note over PlanSvc: 11-1장 "공용 로직" 참고 —<br/>다운그레이드 캐스케이드 포함
+            S->>S: subscription.update(newStatus, periodStart, periodEnd, cancelledAt)
+            alt 플랜 또는 상태가 실제로 바뀜
+                S->>HistoryRepo: save(이전/이후 스냅샷 + reason)
+            end
+            S-->>Ctrl: SubscriptionResponse
+            Ctrl-->>C: 200
+        end
+    end
+```
+
+**주목할 점**: 플랜/상태 둘 다 안 바뀌었으면(그냥 "저장"만 누른 경우) 이력을 안 남김 — 프론트가
+변경 이력 탭에서 이전/이후를 비교해 다른 것만 보여주므로, 아무것도 안 바뀐 저장까지 쌓이면
+의미 없는 이력만 늘어남.

@@ -9,6 +9,11 @@ import com.olivelover.vela.domain.auth.dto.SignupRequest;
 import com.olivelover.vela.domain.auth.dto.SignupResponse;
 import com.olivelover.vela.domain.auth.entity.RefreshToken;
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
+import com.olivelover.vela.domain.billing.entity.ShopSubscription;
+import com.olivelover.vela.domain.billing.entity.SubscriptionStatus;
+import com.olivelover.vela.domain.billing.repository.ShopSubscriptionRepository;
+import com.olivelover.vela.domain.plan.entity.Plan;
+import com.olivelover.vela.domain.plan.repository.PlanRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -63,6 +68,8 @@ class AuthServiceTest {
     @Mock private JwtProvider jwtProvider;
     @Mock private S3PhotoUrlService s3PhotoUrlService;
     @Mock private EmailService emailService;
+    @Mock private PlanRepository planRepository;
+    @Mock private ShopSubscriptionRepository shopSubscriptionRepository;
 
     // 단순 설정값 레코드라 목(mock) 없이 그대로 생성해서 씀
     private final AppProperties appProperties = new AppProperties("http://localhost:5173");
@@ -75,7 +82,12 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         authService = new AuthService(userRepository, shopRepository, shopUserRepository,
-                refreshTokenRepository, passwordEncoder, jwtProvider, s3PhotoUrlService, emailService, appProperties);
+                refreshTokenRepository, passwordEncoder, jwtProvider, s3PhotoUrlService, emailService, appProperties,
+                planRepository, shopSubscriptionRepository);
+        // Signup 전용 스텁 — Login/Reissue 등 다른 중첩 클래스에선 안 쓰여서 lenient 처리
+        // (회원가입 때 기본 플랜을 자동 배정하는 로직, 2026-11-24). 기본값은 "기본 플랜 없음" —
+        // 있는 경우를 검증하는 테스트는 따로 덮어씀
+        lenient().when(planRepository.findByIsDefaultTrue()).thenReturn(Optional.empty());
 
         shopId = UUID.randomUUID();
         User owner = User.builder().email("owner@vela.test").password("x").name("사장").phone("010").role(Role.OWNER).build();
@@ -228,6 +240,47 @@ class AuthServiceTest {
             verify(userRepository).save(any());
             verify(shopUserRepository, never()).existsByShopIdAndEmail(any(), any());
             verify(shopUserRepository, never()).findByShopIdAndEmail(any(), any());
+        }
+
+        // AUTH-01-S05
+        @Test
+        void 기본_플랜이_있으면_가입시_자동_배정하고_구독을_ACTIVE로_만든다() {
+            Plan defaultPlan = Plan.builder().name("기본 플랜").sortOrder(1).price(0).annualPrice(0).isActive(true).isDefault(true).build();
+            ReflectionTestUtils.setField(defaultPlan, "id", UUID.randomUUID());
+            when(planRepository.findByIsDefaultTrue()).thenReturn(Optional.of(defaultPlan));
+            SignupRequest request = new SignupRequest("new-owner@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+            when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
+            when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
+            when(shopRepository.existsBySlug(any())).thenReturn(false);
+
+            authService.signup(request);
+
+            ArgumentCaptor<Shop> shopCaptor = ArgumentCaptor.forClass(Shop.class);
+            verify(shopRepository).save(shopCaptor.capture());
+            assertThat(shopCaptor.getValue().getPlan()).isEqualTo(defaultPlan);
+
+            ArgumentCaptor<ShopSubscription> subCaptor = ArgumentCaptor.forClass(ShopSubscription.class);
+            verify(shopSubscriptionRepository).save(subCaptor.capture());
+            assertThat(subCaptor.getValue().getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+        }
+
+        // AUTH-01-S06
+        @Test
+        void 기본_플랜이_없으면_플랜_없이_TRIALING_구독만_만든다() {
+            SignupRequest request = new SignupRequest("new-owner@vela.test", "password1234", "사장님", "010-0000-0000", "새매장");
+            when(userRepository.existsByEmail("new-owner@vela.test")).thenReturn(false);
+            when(passwordEncoder.encode("password1234")).thenReturn("encoded-password");
+            when(shopRepository.existsBySlug(any())).thenReturn(false);
+
+            authService.signup(request);
+
+            ArgumentCaptor<Shop> shopCaptor = ArgumentCaptor.forClass(Shop.class);
+            verify(shopRepository).save(shopCaptor.capture());
+            assertThat(shopCaptor.getValue().getPlan()).isNull();
+
+            ArgumentCaptor<ShopSubscription> subCaptor = ArgumentCaptor.forClass(ShopSubscription.class);
+            verify(shopSubscriptionRepository).save(subCaptor.capture());
+            assertThat(subCaptor.getValue().getStatus()).isEqualTo(SubscriptionStatus.TRIALING);
         }
     }
 
@@ -500,6 +553,57 @@ class AuthServiceTest {
                     .isEqualTo(ErrorCode.EMAIL_NOT_VERIFIED);
             verify(shopRepository, never()).findByOwnerId(any());
         }
+
+        // AUTH-03-S14 (2026-11-22 추가 — SUPER_ADMIN이 매장/사용자 관리 화면에서 비활성화한
+        // 계정은 로그인 자체가 막혀야 함)
+        @Test
+        void 비활성화된_사용자면_비밀번호가_맞아도_ACCOUNT_DEACTIVATED() {
+            User deactivatedOwner = userOf(UUID.randomUUID(), "owner@vela.test", Role.OWNER);
+            deactivatedOwner.deactivate();
+            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", false, null);
+            when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(deactivatedOwner));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.login(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.ACCOUNT_DEACTIVATED);
+            verify(shopRepository, never()).findByOwnerId(any());
+        }
+
+        // AUTH-03-S15
+        @Test
+        void OWNER_소속_매장이_비활성화됐으면_SHOP_DEACTIVATED() {
+            UUID userId = UUID.randomUUID();
+            User owner = userOf(userId, "owner@vela.test", Role.OWNER);
+            shop.deactivate();
+            LoginRequest request = new LoginRequest("owner@vela.test", "password1234", false, null);
+            when(userRepository.findByEmail("owner@vela.test")).thenReturn(Optional.of(owner));
+            when(passwordEncoder.matches("password1234", "encoded")).thenReturn(true);
+            when(shopRepository.findByOwnerId(userId)).thenReturn(Optional.of(shop));
+
+            assertThatThrownBy(() -> authService.login(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SHOP_DEACTIVATED);
+            verify(shopUserRepository, never()).findByUserIdAndShopId(any(), any());
+        }
+
+        // AUTH-03-S16
+        @Test
+        void 직원_매장이_비활성화됐으면_비밀번호_확인_전에_SHOP_DEACTIVATED() {
+            // 매장 slug는 로그인 폼에 공개돼 있는 값이라, 비밀번호 검증보다 먼저 걸러도 계정
+            // 존재 여부가 새지 않음(S13의 EMAIL_NOT_VERIFIED와는 다른 이유로 순서가 역전됨)
+            shop.deactivate();
+            LoginRequest request = new LoginRequest("staff@vela.test", "any-password", true, "test-shop");
+            when(shopRepository.findBySlug("test-shop")).thenReturn(Optional.of(shop));
+
+            assertThatThrownBy(() -> authService.login(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SHOP_DEACTIVATED);
+            verify(shopUserRepository, never()).findByShopIdAndEmail(any(), any());
+        }
     }
 
     @Nested
@@ -637,6 +741,64 @@ class AuthServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ErrorCode.INVALID_TOKEN);
+        }
+
+        // AUTH-04-S09 (2026-11-22 추가 — 이미 발급된 리프레시 토큰도 매장 비활성화가
+        // 적용돼야 함. 로그인 당시엔 멀쩡했다가 그 사이 관리자가 매장을 껐을 수 있어서)
+        @Test
+        void 매장이_비활성화됐으면_재발급_시점에_SHOP_DEACTIVATED() {
+            ShopUser shopUser = staffShopUserOf(UUID.randomUUID(), shop, "staff@vela.test", Role.STAFF);
+            shop.deactivate();
+            RefreshToken stored = RefreshToken.builder()
+                    .shopUser(shopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+            ReissueRequest request = new ReissueRequest("old-token");
+            when(jwtProvider.validate("old-token")).thenReturn(true);
+            when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
+
+            assertThatThrownBy(() -> authService.reissue(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.SHOP_DEACTIVATED);
+            assertThat(stored.isRevoked()).isFalse();
+        }
+
+        // AUTH-04-S10
+        @Test
+        void OWNER_세션인데_사용자가_비활성화됐으면_재발급_시점에_ACCOUNT_DEACTIVATED() {
+            UUID userId = UUID.randomUUID();
+            User owner = userOf(userId, "owner@vela.test", Role.OWNER);
+            owner.deactivate();
+            ShopUser ownerShopUser = ownerShopUserOf(UUID.randomUUID(), shop, owner);
+            RefreshToken stored = RefreshToken.builder()
+                    .shopUser(ownerShopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+            ReissueRequest request = new ReissueRequest("old-token");
+            when(jwtProvider.validate("old-token")).thenReturn(true);
+            when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
+            when(userRepository.findById(userId)).thenReturn(Optional.of(owner));
+
+            assertThatThrownBy(() -> authService.reissue(request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.ACCOUNT_DEACTIVATED);
+        }
+
+        // AUTH-04-S11
+        @Test
+        void SUPER_ADMIN_세션은_자기_매장이_비활성화돼도_재발급된다() {
+            // SUPER_ADMIN이 매장 관리 화면에서 자기 소속 더미 매장(Vela Admin)을 실수로
+            // 비활성화해도 스스로 잠기지 않게 하는 예외(2026-11-22)
+            ShopUser adminShopUser = staffShopUserOf(UUID.randomUUID(), shop, "admin@vela.test", Role.SUPER_ADMIN);
+            shop.deactivate();
+            RefreshToken stored = RefreshToken.builder()
+                    .shopUser(adminShopUser).token("old-token").expiresAt(OffsetDateTime.now().plusDays(7)).build();
+            ReissueRequest request = new ReissueRequest("old-token");
+            when(jwtProvider.validate("old-token")).thenReturn(true);
+            when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(stored));
+
+            ReissueResponse response = authService.reissue(request);
+
+            assertThat(response).isNotNull();
+            verify(userRepository, never()).findById(any());
         }
     }
 

@@ -3,6 +3,7 @@ package com.olivelover.vela.domain.staff.service;
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
 import com.olivelover.vela.domain.notification.entity.ShopActivityTargetType;
 import com.olivelover.vela.domain.notification.service.ShopActivityService;
+import com.olivelover.vela.domain.plan.entity.Plan;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -81,6 +82,9 @@ public class StaffService {
         if (shopUserRepository.existsByShopIdAndEmail(shopId, request.email())) {
             throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
         }
+        // 새로 만드는 직원은 항상 active=true로 시작하므로(ShopUser.builder()), 생성 시점에도
+        // 활성화와 동일한 정원 체크가 필요함(2026-11-23)
+        assertStaffLimitNotExceeded(shop);
         ShopUser actor = shopUserRepository.findById(actorShopUserId).orElse(null);
 
         ShopUser shopUser = ShopUser.builder()
@@ -133,6 +137,9 @@ public class StaffService {
         shopUser.markUpdatedBy(actor);
 
         if (request.isActive() && !shopUser.isActive()) {
+            // 플랜 다운그레이드로 전원 비활성화된 뒤 사장님/매니저가 한 명씩 다시 켤 때,
+            // 이 체크가 자연스럽게 "새 플랜의 정원까지만" 켜지게 막아줌(2026-11-23)
+            assertStaffLimitNotExceeded(shopUser.getShop());
             shopUser.activate();
         } else if (!request.isActive() && shopUser.isActive()) {
             shopUser.deactivate();
@@ -295,6 +302,18 @@ public class StaffService {
     private ShopUser findShopUser(UUID shopUserId) {
         return shopUserRepository.findById(shopUserId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.STAFF_NOT_FOUND));
+    }
+
+    // 플랜이 없는 매장(아직 전부)은 제한 없음 — OWNER는 "직원" 집계에서 제외
+    private void assertStaffLimitNotExceeded(Shop shop) {
+        Plan plan = shop.getPlan();
+        if (plan == null || plan.getMaxStaff() == null) return;
+
+        long activeCount = shopUserRepository.countByShopIdAndRoleNotAndIsActiveTrueAndIsDeletedFalse(shop.getId(), Role.OWNER);
+        if (activeCount >= plan.getMaxStaff()) {
+            throw new BusinessException(ErrorCode.PLAN_STAFF_LIMIT_EXCEEDED,
+                    "플랜 최대 직원 수(%d명)를 초과했어요.".formatted(plan.getMaxStaff()));
+        }
     }
 
     private ShopUser findOwnedShopUser(UUID shopId, UUID shopUserId) {

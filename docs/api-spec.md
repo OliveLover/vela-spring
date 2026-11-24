@@ -265,6 +265,14 @@ Response `201`
 
 에러: `EMAIL_DUPLICATED`
 
+> **2026-11-24 추가**: 매장/OWNER `ShopUser` 생성 직후, **구독(`shop_subscriptions`) 행도
+> 자동으로 함께 생성**합니다. 플랜 관리 화면에서 "기본 구독"으로 지정해둔 플랜(`plans.is_default`,
+> 많아야 1개)이 있으면 그 플랜을 바로 배정하고 구독 상태를 `active`로, 없으면 플랜 없이
+> `trialing` 상태만 만듭니다(둘 다 `billing_cycle=monthly` 기본값). 이게 있어야 "구독
+> 관리"(12-2장) 화면에 신규 가입 매장이 빠짐없이 나타남 — 이 로직이 생기기 전(V9/V10
+> 마이그레이션 직후) 가입한 매장은 구독 행 자체가 없는 갭이 있었는데, 기존 매장은 V9가
+> 일괄 백필했고 그 이후 가입자부터는 이 로직이 커버함.
+
 ---
 
 ### `GET /auth/check-email?email=` (인증 불필요) — 신규, 원 설계엔 없던 엔드포인트
@@ -522,9 +530,21 @@ Response `200`(`GET /users/me`와 동일 모양). `key`가 `profile-image/defaul
   "business_owner_name": "김사장",
   "business_address": "부산시 ...",
   "business_document_url": "https://...presigned...(nullable, 1시간 유효)",
-  "business_document_type": "image | pdf (nullable)"
+  "business_document_type": "image | pdf (nullable)",
+  "plan_name": "테스트 플랜 (nullable — 플랜 자체가 없으면 null)",
+  "max_staff": "2 (nullable — plan_name도 null이면 무제한, plan_name은 있는데 이 값만 null이면 0/무제한 아님)",
+  "max_photo_per_session": "3 (nullable — max_staff와 같은 규칙, 단 plan_name 있는데 null이면 0/업로드 불가)"
 }
 ```
+**2026-11-24 추가** — 플랜 한도 노출용 3개 필드. `plan_name`이 `null`이면 플랜 자체가 없어서
+`max_staff`/`max_photo_per_session` 둘 다 무제한으로 봐야 함(기존에 플랜 개념이 없던 매장을
+안 깨뜨리기 위한 설계). `plan_name`이 있는데 `max_staff`/`max_photo_per_session` 개별 값이
+`null`이면 그 항목만 0을 의미함 — **두 null의 의미가 다르므로 `plan_name`의 존재 여부로
+먼저 구분해야 함**(숫자만 보면 "플랜 없어서 무제한"인지 "플랜은 있는데 0"인지 구분 불가).
+`StaffService`/`BookingPhotoService`의 서버 측 제한과 동일한 값을 그대로 노출해서, 화면에서
+미리 한도를 보여주고 다 찼을 때 버튼을 비활성화할 수 있게 함(12-1장 참고). 이전까지는
+SUPER_ADMIN 전용 관리자 API에만 플랜 정보가 있어서 일반 매장 세션(OWNER/MANAGER/STAFF)이 자기
+매장의 한도를 알 방법이 아예 없었음 — 이 엔드포인트가 그 유일한 통로.
 
 ### `PATCH /shop/settings` — `OWNER`
 
@@ -813,6 +833,10 @@ Response `201`
 이렇게 만든 계정은 `POST /auth/login`에 `as_staff: true` + `shop_slug`로 바로 로그인 가능
 (1장 참고) — 이메일 인증 같은 절차 없이 곧바로 사용 가능.
 
+**2026-11-24 추가** — 새 직원은 항상 활성 상태로 만들어지므로, 생성 시점에도 플랜의
+`max_staff` 정원 체크가 걸림(`PLAN_STAFF_LIMIT_EXCEEDED`, 409). 플랜이 없거나 `max_staff`가
+null(무제한)이면 제한 없음(12-1장 참고).
+
 ### `GET /staff/check-email?email=` — `OWNER`, `MANAGER` — 신규 (2026-10-25) `STAFF-06`
 
 "직원 추가" 폼의 중복확인 버튼용. `GET /auth/check-email`(1장)과 이름은 비슷하지만 기준이
@@ -846,7 +870,10 @@ Response `201`
 
 Response `200`은 `POST /staff`와 동일한 형태.
 
-에러: `STAFF_NOT_FOUND`(다른 매장 소속이거나 없는 `shopUserId`), `INVALID_INPUT`(role=OWNER, 또는 name 공백), `403 ACCESS_DENIED`
+에러: `STAFF_NOT_FOUND`(다른 매장 소속이거나 없는 `shopUserId`), `INVALID_INPUT`(role=OWNER, 또는 name 공백), `403 ACCESS_DENIED`,
+`PLAN_STAFF_LIMIT_EXCEEDED`(409, 2026-11-24 추가 — 비활성→활성 재활성화 시에만 체크. 플랜
+다운그레이드로 직원 전원이 강제 비활성화된 뒤 사장님이 한 명씩 다시 켤 때, 이 체크가 새 정원까지만
+허용해줘서 자연스럽게 인원수가 맞춰짐 — 12-1장 참고)
 
 ### `DELETE /staff/{shopUserId}` — `OWNER`, `MANAGER`
 
@@ -1459,7 +1486,11 @@ false`)에서는 각 예약에 **`per_booking[i].note`**가 그 예약 각각의
 (`spring.servlet.multipart.max-file-size`, 초과 시 `400 FILE_TOO_LARGE`).
 
 에러: `BOOKING_NOT_FOUND`(그룹 소속 불일치 포함), `INVALID_INPUT`(잘못된 `type` 값 또는 허용 안
-되는 파일 형식), `FILE_TOO_LARGE`
+되는 파일 형식), `FILE_TOO_LARGE`, `PLAN_PHOTO_LIMIT_EXCEEDED`(409, 2026-11-24 추가 — 전/후
+타입별로 각각 체크. 플랜이 없으면 무제한(기존 매장 그대로 유지), 플랜은 있는데
+`max_photo_per_session`이 null이면 0장(업로드 자체 불가) — `max_staff`의 "비우면 무제한"과는
+반대 의미라 주의. 다운그레이드 전에 이미 올려둔 사진은 그대로 유지되고 새로 올리는 것부터만
+새 한도가 적용됨 — 12-1장 참고)
 
 ### `DELETE /booking-groups/{groupId}/photos/{photoId}` — `OWNER`, `MANAGER`, `STAFF` — 신규
 (2026-10-13, 2026-10-14 그룹 단위로 변경)
@@ -2338,7 +2369,288 @@ data: {"activity_id":"uuid","actor_name":"김사장","message":"김사장님이 
 
 ---
 
-## 12. 역할별 접근 요약
+## 12. Admin (관리자) `[구현됨: 전체]` — 신규 (2026-11-22)
+
+> SUPER_ADMIN 전용 콘솔. 사장님/직원 로그인(`AuthController`/`AuthService`)과 **완전히 독립된
+> 코드 경로**로 의도적으로 분리함(`AdminAuthController`/`AdminAuthService`) — 같은 코드를
+> 공유하면 한쪽이 털렸을 때 관리자 계정까지 같이 위험해지고, 비밀번호 하나만 새도 바로 들어가게
+> 된다는 우려 때문. 인증은 TOTP(Google Authenticator, RFC 6238) 2차 인증이 필수이고, 외부 API
+> 호출 없이 서버가 직접 계산/검증함(`AdminTotpVerifier`, `dev.samstevens.totp` 라이브러리).
+>
+> SUPER_ADMIN 계정도 내부적으로 매장 1개(`Shop`, slug=`__admin__`)+`ShopUser` 1개를 가짐(1회성
+> 마이그레이션으로 생성) — JWT 파이프라인(`shopUserId`/`shopId` non-nullable)을 전혀 안 건드리고
+> 그대로 통과시키기 위한 기술적 앵커일 뿐, 이 더미 매장엔 실제 예약/고객 데이터가 전혀 안 쌓임.
+
+### `POST /admin/auth/login` — public `ADM-AUTH-01`
+
+```json
+{ "email": "admin@velabook.co.kr", "password": "...", "totp_code": "123456" }
+```
+비밀번호와 TOTP 코드가 둘 다 맞아야 `SUPER_ADMIN` 역할의 토큰이 발급됨. `role=SUPER_ADMIN`이 아닌
+`User`는 비밀번호가 맞아도 거부(`LOGIN_FAILED`) — 사장님 계정으로는 이 엔드포인트에 들어올 수 없음.
+응답 모양은 `/auth/login`과 동일한 `LoginResponse`.
+
+### `GET /settings/maintenance` — public `ADM-SET-01`
+
+점검모드 on/off + 안내문구. 로그인 화면에서도 봐야 해서 인증 없이 공개(민감정보 없음).
+```json
+{ "enabled": false, "message": "" }
+```
+
+### `PUT /admin/settings/maintenance` — `SUPER_ADMIN` `ADM-SET-02`
+
+`admin_settings`의 `maintenance_mode` 행 하나를 덮어씀(히스토리 없음, 설계상 의도 — 변경 이력은
+공지사항이 대신함). 저장된 값이 JSON 파싱에 실패하면(데이터 오염 등) 조회 시 `enabled: false`로
+안전하게 떨어짐.
+
+### `GET /changelog` — all(+`SUPER_ADMIN`) `CHLG-01`
+
+공지사항 목록. **긴급 > 공지 > 업데이트** 순서, 같은 유형 안에서는 게시일(`released_at`) 최신순
+(2026-11-22 정렬 기준 확정). `is_active=false`인 항목도 이 목록엔 포함됨(관리자 화면에서 다시 켤 수
+있어야 해서) — 헤더의 사용자용 뱃지/목록만 `is_active` 필터링함(프론트 책임).
+```json
+[{ "id": "uuid", "type": "URGENT", "version": null, "title": "...", "description": "<p>...</p>",
+   "released_at": "2026-11-22", "is_active": true }]
+```
+
+### `POST /admin/changelog` — `SUPER_ADMIN` `CHLG-02`
+
+```json
+{ "type": "UPDATE", "version": "1.2.0", "title": "...", "description": "<p>...</p>",
+  "released_at": "2026-11-22", "is_active": true }
+```
+`type=UPDATE`일 때만 `version`이 필수(서비스 레이어 검증, `INVALID_INPUT`) — 그 외 타입은 뭘
+보내도 항상 `null`로 저장됨(데이터 정합성 보장).
+
+### `PUT /admin/changelog/{id}` — `SUPER_ADMIN` `CHLG-03`
+
+본문(`description`, 리치 텍스트 HTML)에서 더 이상 참조되지 않는 이미지를 S3에서 같이 정리함 —
+수정 전/후 본문에서 `/changelog/images/{uuid}.{ext}` 패턴을 정규식으로 추출해 집합 차이(old−new)만
+`DeleteObjectRequest`로 지움. 이미지 레지스트리 테이블 없이 HTML 자체를 출처로 삼는 방식(데이터
+볼륨이 작아 이 정도로 충분하다는 판단).
+
+### `DELETE /admin/changelog/{id}` — `SUPER_ADMIN` `CHLG-04`
+
+본문에 있던 이미지를 전부 S3에서 지운 뒤 엔트리를 삭제.
+
+### `POST /changelog/seen` — all(+`SUPER_ADMIN`) `CHLG-05`
+
+본인(`User`)의 `last_seen_changelog_at`을 지금 시각으로 갱신. **STAFF 세션은 `userId` 클레임이
+없어서(User/ShopUser 분리, 2026-10-24) 호출해도 조용히 무시**(예외 없음) — 프론트도 STAFF에게는
+애초에 뱃지 자체를 안 보여줘서 이 엔드포인트를 호출할 일이 없음.
+
+### `POST /admin/changelog/images` (multipart) — `SUPER_ADMIN` `CHLG-06`
+
+리치 텍스트 에디터의 이미지 버튼/드래그앤드롭/붙여넣기가 호출. `jpg/png/webp/gif`만 허용
+(`INVALID_INPUT`), `changelog-images/{uuid}.{ext}` 키로 비공개 버킷에 저장하고 파일명만 돌려줌.
+```json
+{ "filename": "3f2a1b9c-....png" }
+```
+
+### `GET /changelog/images/{filename}` — public `CHLG-07`
+
+본문에 박힌 `<img src>`가 직접 호출(`Authorization` 헤더를 못 보냄). 파일명 형식을 엄격히
+검증(`^[0-9a-fA-F-]{36}\.(jpg|jpeg|png|webp|gif)$`)한 뒤 presigned GET URL로 **302 리다이렉트**만
+해줌 — presign 자체는 순수 로컬 HMAC 서명이라 호출마다 네트워크 비용 없음, 실제 객체는 여전히
+비공개 버킷에 남아있음.
+
+### `GET /tutorials` — all(+`SUPER_ADMIN`) `TUT-01`
+
+현재 경로의 가이드 투어를 조회(쿼리 `routePath`). 등록된 게 없으면 `204 No Content`.
+```json
+{ "id": "uuid", "route_path": "/owner/bookings", "title": "예약 관리 화면 가이드",
+  "steps": [{ "selector": "[class*=\"addBtn_\"]", "title": "예약 추가", "content": "..." }],
+  "updated_at": "..." }
+```
+`steps`는 DB엔 JSON 문자열 한 컬럼으로 저장되고(`Tutorial.steps`), 응답에서만 배열로 펼쳐짐.
+프론트는 `driver.js`로 각 스텝의 `selector`를 순서대로 스포트라이트+툴팁 표시함. 이 앱은 CSS
+Modules를 써서 실제 클래스명에 빌드 해시가 붙으므로(`sidebarAddBtn_12nd0_181`처럼), 관리자가
+셀렉터를 입력할 땐 정확한 클래스 대신 `[class*="로컬이름_"]` 형태(포함 매칭)를 써야 함 — 운영
+빌드에서도 읽을 수 있는 이름 접두사는 항상 남는다는 걸 확인함(해시만 쓰는 게 아님).
+
+### `PUT /admin/tutorials` — `SUPER_ADMIN` `TUT-02`
+
+```json
+{ "route_path": "/owner/bookings", "title": "예약 관리 화면 가이드",
+  "steps": [{ "selector": ".addBtn", "title": "...", "content": "..." }] }
+```
+`route_path` 기준 upsert — 이미 등록된 경로면 그대로 덮어씀. `steps`는 1개 이상 필수
+(`@NotEmpty`, `INVALID_INPUT`), 각 스텝의 `selector`/`title`/`content`도 전부 필수.
+
+### `DELETE /admin/tutorials/{id}` — `SUPER_ADMIN` `TUT-03`
+
+### `GET /admin/tutorials` — `SUPER_ADMIN` `TUT-04`
+
+전체 가이드 투어 목록(관리 화면용).
+
+### `GET /admin/shops` — `SUPER_ADMIN` `ADM-SHOP-01`
+
+매장 전체 목록(쿼리 `page`, `size`, `name`, `is_active`). `name`은 매장명/slug/대표자명(owner의
+이름)에 대한 부분일치 검색(대소문자 무시). `plan_name`은 아직 구독/플랜 도메인과 안 엮여있어
+항상 `null`(2026-11-22 기준 — 플랜 기능 자체를 다단계 요금제로 안 가기로 해서 보류 중).
+```json
+{ "items": [{ "shop_id": "uuid", "name": "벨라", "slug": "...", "plan_name": null,
+  "owner_name": "이현규", "business_number": null, "is_active": true, "created_at": "..." }],
+  "total": 2, "page": 0, "size": 15 }
+```
+
+### `PATCH /admin/shops/{id}` — `SUPER_ADMIN` `ADM-SHOP-02`
+
+매장명/활성상태/사업자 정보(사업자등록번호/상호명/대표자명/업태/종목/사업장주소)를 한 번에 수정.
+상호명/업태/종목은 이 화면 전용으로 2026-11-22 새로 추가된 컬럼(기존 오너 본인 설정 화면의
+"사업자 정보"엔 등록번호/대표자명/주소만 있었음).
+
+**2026-11-24 추가** — 요청에 `plan_id`가 실려오면 플랜 배정도 같이 처리함(`null`이면 해제).
+이 로직은 "구독 관리" 화면(`ADM-SUB-03`)과 완전히 공유하는 `ShopPlanAssignmentService`에
+위임됨 — 다운그레이드로 새 플랜의 `max_staff`를 넘으면 그 매장 직원 전원을 비활성화하고 알림을
+남기는 캐스케이드까지 포함(자세한 건 12-1장 "플랜 관리" 참고).
+
+### `GET /admin/shops/{id}/staff` — `SUPER_ADMIN` `ADM-SHOP-03`
+
+그 매장의 직원(`ShopUser`) 전체 목록 — Owner > Manager > Staff 순, 같은 역할 안에서는 이름순으로
+정렬해서 돌려줌. 매장 상세 모달의 "직원 계정" 탭에서 조회 전용으로 씀(수정 기능 없음).
+
+### `GET /admin/users` — `SUPER_ADMIN` `ADM-USER-01`
+
+사용자(`User`) 전체 목록(쿼리 `page`, `size`, `search`, `role`, `is_active`). User/ShopUser
+분리(2026-10-24) 이후론 **이 테이블엔 OWNER와 SUPER_ADMIN만 존재**함 — MANAGER/STAFF는
+`ShopUser` 전용 역할이라 `User` 행 자체가 없음. `shops_info`는 그 User가 소유한 매장 이름(항상
+0개 또는 1개, 2026-11-22부터 ★ 표시는 뺌 — 이 화면에 뜨는 행이 전부 소유자라 구분할 의미가
+없어서).
+
+### `PATCH /admin/users/{id}/role` — `SUPER_ADMIN` `ADM-USER-02`
+
+```json
+{ "role": "SUPER_ADMIN" }
+```
+`OWNER`/`SUPER_ADMIN` 사이만 변경 가능(`MANAGER`/`STAFF`로는 못 바꿈 — `User.role`엔 존재할 수
+없는 값이라 `INVALID_INPUT`). **본인 계정의 역할은 못 바꿈**(자기잠금 방지, `INVALID_INPUT`).
+
+### `PATCH /admin/users/{id}/status` — `SUPER_ADMIN` `ADM-USER-03`
+
+```json
+{ "is_active": false }
+```
+**본인 계정은 비활성화 못 함**(자기잠금 방지). 매장/계정 비활성화는 2026-11-22부터 실제 로그인
+차단으로 이어짐 — 자세한 흐름은 `docs/sequence.md` §11 및 `AUTH-03`/`AUTH-04` 참고.
+
+### 나중에 할 일
+
+- `/admin/stats` — 통계 관리는 당분간 사이드바 메뉴에서 숨김(화면은 남아있지만 여전히 목업).
+  플랜/구독 관리는 2026-11-24에 실제로 만들어짐(바로 아래 12-1/12-2장 참고) — 더 이상 보류 아님.
+
+---
+
+## 12-1. Plan (플랜 관리) `[구현됨: 전체]` — 신규 (2026-11-24)
+
+> SUPER_ADMIN 전용. Vela가 매장에 과금하는 SaaS 요금제 — 매장이 자기 고객에게 파는
+> `MembershipPlan`/`SubscriptionPlan`(9·10장)과 완전히 별개 도메인(백엔드 패키지도
+> `domain/plan/`으로 분리, `domain/subscription/`과 안 겹침). 다단계 요금제는 이 시장(단일 매장
+> 소상공인)엔 안 맞는다고 판단해서([[project_vela_saas_monetization_roadmap]] 참고) 당장은
+> "테스트 플랜" 1개만 운영하지만, CRUD 구조 자체는 플랜 N개를 받을 수 있게 만듦 — 나중에 실제로
+> 여러 요금제가 필요해져도 이 구조를 그대로 쓸 수 있음.
+>
+> 플랜에는 두 가지 한도가 있음: `max_staff`(최대 활성 직원 수, OWNER 제외)와
+> `max_photo_per_session`(예약 1건=1방문당 시술 전/후 각각 업로드 가능한 사진 장수). 둘 다
+> **null의 의미가 서로 반대**라는 게 핵심: `max_staff`가 null이면 무제한, `max_photo_per_session`이
+> null이면 0(업로드 불가)을 의미함(`PlanFormModal.tsx`의 "비우면 무제한" / "비우면 불가" 힌트
+> 문구 그대로). 매장에 플랜 자체가 배정 안 돼 있으면(`shop.plan == null`) 두 한도 전부 무제한 —
+> 기존에 플랜 개념이 없던 시절의 매장들을 깨뜨리지 않기 위한 설계. 실제 제한은
+> `StaffService.createStaff`/`updateStaff`(재활성화 시점)와 `BookingPhotoService.uploadPhoto`에서
+> 검증됨(각각 `PLAN_STAFF_LIMIT_EXCEEDED`/`PLAN_PHOTO_LIMIT_EXCEEDED`, 409) — 일반 매장 세션은
+> 자기 매장의 두 한도를 `GET /shop/settings`(1장)로 조회할 수 있음(`plan_name`이 없으면 플랜
+> 자체가 없다는 뜻 — 이게 있어야 `max_staff`/`max_photo_per_session`의 null이 "무제한"인지
+> "0"인지 구분됨).
+
+### `GET /admin/plans` — `SUPER_ADMIN` `PLAN-01`
+
+플랜 목록(쿼리 `page`, `size`, `name`, `is_active`), 정렬 순서(`sort_order`) 오름차순.
+```json
+{ "items": [{ "id": "uuid", "name": "테스트 플랜", "description": "...", "sort_order": 1,
+  "price": 0, "annual_price": 0, "max_staff": 2, "max_photo_per_session": 3,
+  "is_active": true, "is_default": true, "created_at": "...", "updated_at": "..." }],
+  "total": 1, "page": 0, "size": 20 }
+```
+
+### `POST /admin/plans` — `SUPER_ADMIN` `PLAN-02`
+
+```json
+{ "name": "새 플랜", "description": "...", "sort_order": 2, "price": 10000, "annual_price": 100000,
+  "max_staff": 5, "max_photo_per_session": 7, "is_active": true, "is_default": false }
+```
+`is_default=true`로 생성하면 기존에 기본이던 플랜(있다면)을 자동으로 해제함 — 기본 플랜은
+항상 많아야 1개(`AdminPlanService.clearExistingDefault`).
+
+### `PATCH /admin/plans/{id}` — `SUPER_ADMIN` `PLAN-03`
+
+생성과 같은 바디 전체를 받아 통째로 덮어씀. `is_default`를 true로 바꾸면 생성 때와 동일하게
+기존 기본 플랜을 해제(자기 자신이 이미 기본이면 아무 일도 안 함).
+
+### `DELETE /admin/plans/{id}` — `SUPER_ADMIN` `PLAN-04`
+
+`shops.plan_id`가 `ON DELETE SET NULL`이라, 이 플랜을 쓰던 매장들은 삭제 즉시 "플랜 없음"(무제한)
+상태로 떨어짐 — 별도 처리 불필요.
+
+### `GET /admin/plans/{id}/shops` — `SUPER_ADMIN` `PLAN-05`
+
+이 플랜을 구독 중인 매장 목록 — **User가 아니라 Shop 기준으로 조회**(플랜은 매장 단위 과금이지
+사용자 단위가 아님, 2026-11-23 설계 확정). SUPER_ADMIN 로그인용 내부 앵커 매장(`__admin__`)은
+항상 제외.
+```json
+[{ "shop_id": "uuid", "name": "벨라", "slug": "...", "owner_name": "이현규",
+   "is_active": true, "created_at": "..." }]
+```
+
+---
+
+## 12-2. Subscription (구독 관리) `[구현됨: 전체]` — 신규 (2026-11-24)
+
+> SUPER_ADMIN 전용. 매장이 어느 플랜을 언제부터 구독 중인지(상태/결제주기/기간)를 관리자가 수동
+> 관리하는 화면 — 아직 실제 결제/PG 연동 전이라 상태 전이가 전부 수동임. 매장당 구독 행이
+> **정확히 1개**(1:1, `shop_subscriptions.shop_id UNIQUE`) — 기존 매장 전부에게 V9 마이그레이션이
+> 한 번에 백필했고(플랜이 이미 있으면 `active`, 없으면 `trialing`), 2026-11-24부터는
+> `AuthService.signup()`이 가입 때마다 자동으로 만들어줘서(바로 아래 AUTH-01 참고) 빠지는 매장이
+> 없음. 플랜 배정 자체(`plan_id`)는 이 도메인이 직접 안 갖고 여전히 `Shop.plan`이 유일한
+> 출처 — `PATCH` 요청에 `plan_id`가 오면 "매장 관리"(`ADM-SHOP-02`)와 완전히 같은
+> `ShopPlanAssignmentService`에 위임해서 두 화면이 서로 다르게 동작하지 않게 함(다운그레이드
+> 캐스케이드 포함).
+
+### `GET /admin/subscriptions` — `SUPER_ADMIN` `ADM-SUB-01`
+
+구독 목록(쿼리 `page`, `size`, `shop_name`, `status`). `status`는 소문자
+(`trialing`/`active`/`paused`/`cancelled`) — 잘못된 값이면 `INVALID_INPUT`(400). 내부 앵커
+매장은 여기서도 항상 제외.
+```json
+{ "items": [{ "subscription_id": "uuid", "shop_id": "uuid", "plan_id": "uuid",
+  "shop_name": "벨라", "plan_name": "테스트 플랜", "status": "trialing", "billing_cycle": "monthly",
+  "trial_ends_at": null, "current_period_start": null, "current_period_end": null,
+  "cancelled_at": null, "created_at": "..." }], "total": 1, "page": 0, "size": 16 }
+```
+
+### `GET /admin/subscriptions/{id}/histories` — `SUPER_ADMIN` `ADM-SUB-02`
+
+플랜/상태 변경 이력 — 둘 중 하나라도 실제로 바뀐 경우에만 한 줄 남음(아무것도 안 바뀌었는데
+"저장"만 누른 경우는 기록 안 됨). 플랜/상태 이름을 FK가 아니라 **문자열 스냅샷**으로 저장해서,
+나중에 그 플랜이 지워져도 이력은 그대로 남음.
+```json
+[{ "id": "uuid", "previous_plan_name": null, "new_plan_name": "테스트 플랜",
+   "previous_status": "trialing", "new_status": "active", "reason": "수동 전환",
+   "created_at": "..." }]
+```
+
+### `PATCH /admin/subscriptions/{id}` — `SUPER_ADMIN` `ADM-SUB-03`
+
+```json
+{ "plan_id": "uuid", "status": "active", "current_period_start": "2026-11-01",
+  "current_period_end": "2026-12-01", "cancelled_at": null, "reason": "수동 전환" }
+```
+`status`를 먼저 파싱해서 잘못된 값이면(`INVALID_INPUT`) 플랜 배정을 건드리기 전에 바로 거부함
+— 순서를 반대로 하면 "잘못된 요청인데 플랜만 바뀌어버리는" 반쪽짜리 실패가 생길 수 있어서 의도
+적으로 이 순서로 검증함. 플랜 배정은 `ShopPlanAssignmentService`에 위임(위 12-1장 참고).
+
+---
+
+## 13. 역할별 접근 요약
 
 | 리소스 | OWNER | MANAGER | STAFF |
 |---|:---:|:---:|:---:|
@@ -2370,7 +2682,7 @@ data: {"activity_id":"uuid","actor_name":"김사장","message":"김사장님이 
 
 ---
 
-## 13. 엔드포인트 전체 목록
+## 14. 엔드포인트 전체 목록
 
 ```
 POST   /auth/signup                          public          [구현됨] [테스트 작성됨] `AUTH-01`
@@ -2390,7 +2702,7 @@ GET    /users/me/avatar-presets              all             [구현됨] `USER-0
 PATCH  /users/me/avatar                      all             [구현됨] `USER-05`
 POST   /users/me/avatar                      all             [구현됨] `USER-06`
 
-GET    /shop/settings                        all             [구현됨] `SHOP-01`
+GET    /shop/settings                        all             [구현됨] [테스트 작성됨] `SHOP-01`
 PATCH  /shop/settings                        OWNER           [구현됨] `SHOP-02`
 PATCH  /shop/settings/business                OWNER           [구현됨] `SHOP-03`
 POST   /shop/settings/business-document      OWNER           [구현됨] `SHOP-04`
@@ -2483,6 +2795,35 @@ GET    /dashboard/staff                      STAFF           [구현됨] `DASH-0
 
 GET    /notifications/stream (SSE)           all             [구현됨] `NOTIF-01`
 GET    /notifications                        all             [구현됨] `NOTIF-02`
+
+POST   /admin/auth/login                     public          [구현됨] [테스트 작성됨] `ADM-AUTH-01`
+GET    /settings/maintenance                 public          [구현됨] [테스트 작성됨] `ADM-SET-01`
+PUT    /admin/settings/maintenance           SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SET-02`
+GET    /changelog                            all             [구현됨] [테스트 작성됨] `CHLG-01`
+POST   /admin/changelog                      SUPER_ADMIN     [구현됨] [테스트 작성됨] `CHLG-02`
+PUT    /admin/changelog/{id}                 SUPER_ADMIN     [구현됨] [테스트 작성됨] `CHLG-03`
+DELETE /admin/changelog/{id}                 SUPER_ADMIN     [구현됨] [테스트 작성됨] `CHLG-04`
+POST   /changelog/seen                       all             [구현됨] [테스트 작성됨] `CHLG-05`
+POST   /admin/changelog/images               SUPER_ADMIN     [구현됨] [테스트 작성됨] `CHLG-06`
+GET    /changelog/images/{filename}          public          [구현됨] [테스트 작성됨] `CHLG-07`
+GET    /tutorials                            all             [구현됨] [테스트 작성됨] `TUT-01`
+PUT    /admin/tutorials                      SUPER_ADMIN     [구현됨] [테스트 작성됨] `TUT-02`
+DELETE /admin/tutorials/{id}                 SUPER_ADMIN     [구현됨] [테스트 작성됨] `TUT-03`
+GET    /admin/tutorials                      SUPER_ADMIN     [구현됨] [테스트 작성됨] `TUT-04`
+GET    /admin/shops                          SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SHOP-01`
+PATCH  /admin/shops/{id}                     SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SHOP-02`
+GET    /admin/shops/{id}/staff               SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SHOP-03`
+GET    /admin/users                          SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-USER-01`
+PATCH  /admin/users/{id}/role                SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-USER-02`
+PATCH  /admin/users/{id}/status              SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-USER-03`
+GET    /admin/plans                          SUPER_ADMIN     [구현됨] [테스트 작성됨] `PLAN-01`
+POST   /admin/plans                          SUPER_ADMIN     [구현됨] [테스트 작성됨] `PLAN-02`
+PATCH  /admin/plans/{id}                     SUPER_ADMIN     [구현됨] [테스트 작성됨] `PLAN-03`
+DELETE /admin/plans/{id}                     SUPER_ADMIN     [구현됨] [테스트 작성됨] `PLAN-04`
+GET    /admin/plans/{id}/shops               SUPER_ADMIN     [구현됨] [테스트 작성됨] `PLAN-05`
+GET    /admin/subscriptions                  SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SUB-01`
+GET    /admin/subscriptions/{id}/histories   SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SUB-02`
+PATCH  /admin/subscriptions/{id}             SUPER_ADMIN     [구현됨] [테스트 작성됨] `ADM-SUB-03`
 ```
 
 **구현 96 / 미구현 0, 총 96개.** (유일한 기준 총계 — 위 목록의 `[구현됨]`/`[미구현]` 태그 개수를 센 값.
@@ -3031,3 +3372,29 @@ SUBSCRIPTION_PLAN_SERVICE_INACTIVE`로 거부. (4) 프론트 `BookingFormModal`�
 요청 예시에 `as_staff` 필드가 빠져있던 걸 추가(2026-10-25에 구현은 됐는데 본문 예시만 안
 고쳐져 있었음). 엔드포인트 개수 변화 없음(문서만 정정) — 13장 캐노니컬 총계 줄 자체가
 2026-10-14 이후 "82"에 멈춰있던 것도 이번에 86으로 재정정(위 §13 각주 참고).
+
+2026-11-22: **Admin(관리자) 도메인 신규 구현 — 12장 전체.** SUPER_ADMIN 전용 콘솔. 관리자
+인증(TOTP 2차 인증) 1, 점검모드 2, 공지사항(리치 텍스트+이미지 업로드, S3 orphan 정리) 7,
+가이드투어(driver.js) 4, 매장 관리 3, 사용자 관리(자기잠금 방지 포함) 3, 총 20개. 전부 처음부터
+서비스+컨트롤러 테스트를 같이 작성함(아래 참고). 같은 날 `AuthService.loginAsOwner/
+loginAsStaff/reissue`에 매장/계정 비활성화 로그인 차단 로직을 추가하고 테스트
+(`AUTH-03-S14~S16`, `AUTH-04-S09~S11`)도 붙였으나, 기존 `AUTH-03`/`AUTH-04` 엔드포인트 코드
+안에서의 테스트 추가라 엔드포인트 총계엔 영향 없음(+0). 이 작업 중 기존 `@EnumSource(Role.class)`
+파라미터화 테스트 10개 파일(예약/고객/회원권/구독/서비스/직원 등)이 2026-10-24 `Role.SUPER_ADMIN`
+추가 이후 한 번도 전체 스위트를 안 돌려본 탓에 생긴 잠재 실패 40건을 발견 — 전부
+`@EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})`로 고쳐 해결(이번 작업이
+만든 회귀가 아니라 기존 갭이었음, 전체 스위트 재실행으로 0 실패 확인). 신규 엔드포인트 +20 —
+**구현 116 / 미구현 0, 총 116개, 테스트 작성됨 95 / 116**(14장 참고).
+
+2026-11-24: **Plan(플랜 관리) 5 + Subscription(구독 관리) 3, 총 8개 신규 구현 — 12-1/12-2장.**
+SUPER_ADMIN 전용. 플랜은 매장 단위 과금 요금제(직원 수/시술 사진 업로드 한도), 구독은 매장별
+상태(체험중/활성/일시정지/해지)·결제주기·기간을 수동 관리하는 화면. 둘 다 처음부터 서비스+컨트롤러
+테스트를 같이 작성함. 플랜 배정 로직(+다운그레이드 시 정원 초과 직원 자동 비활성화 캐스케이드)은
+두 화면이 공유하는 `ShopPlanAssignmentService`로 분리(`PLAN-ASSIGN-S01~07`, 엔드포인트 코드 아님 —
+`ADM-SHOP-02`/`ADM-SUB-03` 양쪽이 내부적으로 이걸 씀, 12-1장 참고). 같은 날 기존 엔드포인트
+5개에 플랜 한도 관련 테스트/동작을 추가(엔드포인트 신규/삭제 없음, +0): `POST /staff`·
+`PATCH /staff/{id}`(직원 수 제한, `PLAN_STAFF_LIMIT_EXCEEDED`), `POST /booking-groups/{id}/photos`
+(시술 사진 장수 제한, `PLAN_PHOTO_LIMIT_EXCEEDED`), `POST /auth/signup`(가입 시 기본 구독 자동
+생성), `GET /shop/settings`(플랜 한도 노출 — 이 엔드포인트는 이번에 **처음으로 테스트 작성**,
+`SHOP-01-S01~S03`). 신규 엔드포인트 +8, 기존 엔드포인트 중 테스트 신규 작성 +1(`SHOP-01`) —
+**구현 124 / 미구현 0, 총 124개, 테스트 작성됨 104 / 124**(14장 참고).

@@ -39,6 +39,8 @@ public enum ErrorCode {
     CONSULTATION_NOT_FOUND(HttpStatus.NOT_FOUND, "상담을 찾을 수 없습니다."),
     CHANGELOG_ENTRY_NOT_FOUND(HttpStatus.NOT_FOUND, "변경 로그 항목을 찾을 수 없습니다."),
     TUTORIAL_NOT_FOUND(HttpStatus.NOT_FOUND, "튜토리얼을 찾을 수 없습니다."),
+    PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "플랜을 찾을 수 없습니다."),
+    SHOP_SUBSCRIPTION_NOT_FOUND(HttpStatus.NOT_FOUND, "구독 정보를 찾을 수 없습니다."),
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 내역을 찾을 수 없습니다."),
     PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "사진을 찾을 수 없습니다."),
     MEMBERSHIP_PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "회원권 상품을 찾을 수 없습니다."),
@@ -48,6 +50,8 @@ public enum ErrorCode {
     CUSTOMER_SUBSCRIPTION_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "구독 항목을 찾을 수 없습니다."),
 
     // 409
+    PLAN_STAFF_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "플랜 최대 직원 수를 초과했어요."),
+    PLAN_PHOTO_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "플랜 최대 업로드 장수를 초과했어요."),
     EMAIL_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
     SLUG_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 주소입니다."),
     CUSTOMER_PHONE_DUPLICATED(HttpStatus.CONFLICT, "이미 등록된 전화번호입니다."),

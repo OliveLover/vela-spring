@@ -57,6 +57,12 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
   `signup()`이 `shopUserRepository`로 중복 확인을 하는 코드 자체가 없다는 걸
   `verify(never())`로 고정. red-green 검증 완료(프로덕션에 그 체크를 잠깐 추가해서 이 테스트만
   정확히 실패하는 것 확인 후 원복))*
+- [ ] `AUTH-01-S05` 기본 플랜이 있으면 가입시 자동 배정하고 구독을 ACTIVE로 만든다 *(2026-11-24
+  신규 — `planRepository.findByIsDefaultTrue()`가 있는 플랜을 반환하면 `shop.assignPlan()` +
+  `ShopSubscription(status=ACTIVE)`까지 같이 저장되는지 확인)*
+- [ ] `AUTH-01-S06` 기본 플랜이 없으면 플랜 없이 TRIALING 구독만 만든다 *(`findByIsDefaultTrue()`가
+  빈 값이면 플랜 배정 없이 `ShopSubscription(status=TRIALING)`만 생기는지 확인 — 모든 신규 매장이
+  빠짐없이 구독 행을 갖게 하기 위한 안전망)*
 
 > 컨트롤러 테스트는 없음(`@Valid` 검증만 있는 단순 바인딩이라 범위 밖).
 
@@ -101,6 +107,15 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `AUTH-03-S12` 사장님 탭이면 매장코드가 있어도 무시하고 사장님 경로로 간다 *(2026-10-25 —
   `asStaff=false`가 최종 기준이라 `shopSlug`를 같이 보내도 라우팅엔 영향 없음을 확인.
   `shopRepository.findBySlug`가 전혀 안 불림)*
+- [ ] `AUTH-03-S13` 이메일 미인증 OWNER는 비밀번호가 맞아도 EMAIL_NOT_VERIFIED *(2026-11-09 —
+  비밀번호까지 확인한 뒤에 걸러야 "이 이메일이 가입돼 있는지"가 LOGIN_FAILED와 구분되어
+  새나가지 않음. 뒤늦게 문서화)*
+- [ ] `AUTH-03-S14` 비활성화된 사용자면 비밀번호가 맞아도 ACCOUNT_DEACTIVATED *(2026-11-22 추가 —
+  SUPER_ADMIN이 매장/사용자 관리 화면에서 비활성화한 계정은 로그인 자체가 막혀야 함)*
+- [ ] `AUTH-03-S15` OWNER 소속 매장이 비활성화됐으면 SHOP_DEACTIVATED
+- [ ] `AUTH-03-S16` 직원 매장이 비활성화됐으면 비밀번호 확인 전에 SHOP_DEACTIVATED *(매장 slug는
+  로그인 폼에 이미 공개된 값이라, 비밀번호 검증보다 먼저 걸러도 계정 존재 여부가 안 새어나감 —
+  S13의 EMAIL_NOT_VERIFIED와는 반대로 순서가 역전됨)*
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
 - [x] `AUTH-03-C01` 로그인에 성공하면 200과 토큰을 반환한다
@@ -124,6 +139,14 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `AUTH-04-S07` 비활성화된 직원이면 INVALID_TOKEN *(2026-10-25 겸사겸사 고침 — 예전엔 비활성화/
   삭제된 직원의 리프레시 토큰이 만료 전까지 계속 유효하던 갭이 있었음)*
 - [x] `AUTH-04-S08` 삭제된 직원이면 INVALID_TOKEN
+- [ ] `AUTH-04-S09` 매장이 비활성화됐으면 재발급 시점에 SHOP_DEACTIVATED *(2026-11-22 추가 — 이미
+  발급된 리프레시 토큰도 매장 비활성화가 적용돼야 함. 로그인 당시엔 멀쩡했다가 그 사이 관리자가
+  매장을 껐을 수 있어서. `stored.isRevoked()`가 여전히 false인지까지 확인해서 "거부됐지만 토큰
+  자체는 안 폐기됨"을 명확히 함)*
+- [ ] `AUTH-04-S10` OWNER 세션인데 사용자가 비활성화됐으면 재발급 시점에 ACCOUNT_DEACTIVATED
+- [ ] `AUTH-04-S11` SUPER_ADMIN 세션은 자기 매장이 비활성화돼도 재발급된다 *(SUPER_ADMIN이 매장
+  관리 화면에서 자기 소속 더미 매장(Vela Admin)을 실수로 비활성화해도 스스로 안 잠기게 하는
+  예외 — `userRepository.findById`가 전혀 안 불리는지까지 `verify(never())`로 확인)*
 
 **컨트롤러**: `AuthControllerTest` (`domain/auth/controller/AuthControllerTest.java`)
 - [x] `AUTH-04-C01` 재발급에 성공하면 200과 새 토큰을 반환한다
@@ -163,6 +186,25 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
   `revokeAllByShopUserId` 재사용)*
 - [x] `USER-03-S02` 현재 비밀번호가 틀리면 `INVALID_CURRENT_PASSWORD`이고 토큰은 건드리지 않는다
 - [x] `USER-03-S03` OWNER 본인 `ShopUser` 행이 없어도 비밀번호 변경 자체는 성공한다
+
+---
+
+## 2. Shop
+
+> **2026-11-24 신규** — `GET /shop/settings`에 플랜 한도 노출 로직이 추가되면서 `domain/shop`
+> 패키지에 처음으로 테스트가 생김(`SHOP-01`). `SHOP-02`~`SHOP-05`는 여전히 단순 CRUD/업로드라
+> 범위 밖(아래 "아직 테스트가 없는 엔드포인트" 참고).
+
+### `GET /shop/settings` — all `SHOP-01`
+
+**서비스**: `ShopServiceTest.GetSettings` (`domain/shop/service/ShopServiceTest.java`)
+- [ ] `SHOP-01-S01` 플랜이 없으면 두 한도 모두 null로 무제한을 의미한다
+- [ ] `SHOP-01-S02` 플랜이 있으면 그 플랜의 한도를 그대로 내려준다
+- [ ] `SHOP-01-S03` 플랜은 있는데 한도 값이 null이면 0(불가)을 의미하며 무제한과 구분된다
+  *(`planName`이 채워져 있다는 점으로 "플랜 없음"과 구분됨 — `max_staff`/`max_photo_per_session`
+  자체만 보면 두 경우가 똑같이 null이라 구분이 안 됨)*
+
+> 컨트롤러 테스트는 없음(단순 바인딩이라 범위 밖).
 
 ---
 
@@ -423,6 +465,9 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
   vs 진짜 중복"을 가르는 분기였는데, 이제 재사용 자체가 없어져서 단순 중복 체크 하나로 통합됨)*
 - [x] `STAFF-01-S03` OWNER role로 생성하면 INVALID_INPUT
 - [x] `STAFF-01-S04` 매장이 없으면 SHOP_NOT_FOUND
+- [ ] `STAFF-01-S05` 플랜 최대 직원수를 넘으면 PLAN_STAFF_LIMIT_EXCEEDED *(2026-11-24 신규 — 새로
+  만드는 직원은 항상 `isActive=true`로 시작하므로 생성 시점에도 정원 체크가 걸려야 함)*
+- [ ] `STAFF-01-S06` 플랜 정원 이내면 생성된다
 
 **컨트롤러**: `StaffControllerTest` (`domain/staff/controller/StaffControllerTest.java`)
 - [x] `STAFF-01-C01` 생성은 STAFF를 거부한다
@@ -456,6 +501,10 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `STAFF-04-S04` OWNER role로 변경하면 INVALID_INPUT
 - [x] `STAFF-04-S05` 직원이 없으면 STAFF_NOT_FOUND
 - [x] `STAFF-04-S06` 다른 매장 소속이면 STAFF_NOT_FOUND로 가린다
+- [ ] `STAFF-04-S07` 플랜 다운그레이드로 정원을 넘었으면 재활성화시 PLAN_STAFF_LIMIT_EXCEEDED
+  *(2026-11-24 신규 — 비활성→활성 전환에만 걸리는 체크, 활성 상태 유지나 활성→비활성 전환에는
+  영향 없음)*
+- [ ] `STAFF-04-S08` 플랜 정원 이내면 재활성화된다
 
 **컨트롤러**: `StaffControllerTest`
 - [x] `STAFF-04-C01` 수정은 STAFF를 거부한다
@@ -717,6 +766,11 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 - [x] `BKGRP-07-S03` 잘못된 type 값이면 INVALID_INPUT
 - [x] `BKGRP-07-S04` 그룹이 없으면 BOOKING_NOT_FOUND
 - [x] `BKGRP-07-S05` 다른 매장 소속이면 BOOKING_NOT_FOUND로 가린다
+- [ ] `BKGRP-07-S06` 플랜이 배정돼있는데 최대업로드장수가 비어있으면 PLAN_PHOTO_LIMIT_EXCEEDED
+  *(2026-11-24 신규 — `maxStaff`와 null 의미가 정반대: 플랜이 있는데 이 필드만 null이면 0장/불가)*
+- [ ] `BKGRP-07-S07` 전후 타입별 최대장수를 넘으면 PLAN_PHOTO_LIMIT_EXCEEDED *(before/after
+  각각 독립적으로 카운트됨을 확인)*
+- [ ] `BKGRP-07-S08` 최대장수 이내면 업로드된다
 
 **컨트롤러**: `BookingGroupControllerTest`
 - [x] `BKGRP-07-C01` 사진업로드는 모든 role이 허용된다(멀티파트)
@@ -1026,12 +1080,358 @@ Controller)를 먼저 읽고 그 안의 분기(성공 경로·소유권 가드·
 
 ---
 
-## 아직 테스트가 없는 엔드포인트 (11개)
+## 12. Admin (관리자)
+
+> 2026-11-22 신규 — SUPER_ADMIN 전용 콘솔. 20개 엔드포인트 전부 처음부터 서비스+컨트롤러
+> 테스트를 같이 작성했습니다. 아래 체크박스는 전부 미검증(`- [ ]`) — 사용자가 아직 직접 리뷰
+> 안 함. 이 작업 중 기존 10개 컨트롤러 테스트 파일의 `@EnumSource(Role.class)`가 2026-10-24
+> `Role.SUPER_ADMIN` 추가 이후 한 번도 전체 스위트를 안 돌려본 탓에 생긴 잠재 실패 40건을
+> 발견해서 같이 고쳤습니다(해당 파일들의 `@EnumSource(Role.class)` → `@EnumSource(value =
+> Role.class, names = {"OWNER", "MANAGER", "STAFF"})`로 교정 — 이번 작업이 만든 회귀가 아니라
+> 기존 갭이었음).
+
+### `POST /admin/auth/login` — public `ADM-AUTH-01`
+
+**서비스**: `AdminAuthServiceTest` (`domain/admin/service/AdminAuthServiceTest.java`)
+- [ ] `ADM-AUTH-01-S01` 비밀번호와 TOTP가 모두 맞으면 SUPER_ADMIN 토큰을 발급한다
+- [ ] `ADM-AUTH-01-S02` SUPER_ADMIN이 아니면 비밀번호가 맞아도 LOGIN_FAILED *(`.filter(u -> u.getRole()
+  == SUPER_ADMIN)`이 비밀번호 검증보다 먼저 걸러내는지 — `passwordEncoder.matches`가 전혀 안
+  불리는지까지 확인)*
+- [ ] `ADM-AUTH-01-S03` 비밀번호가 틀리면 LOGIN_FAILED
+- [ ] `ADM-AUTH-01-S04` 비밀번호는 맞는데 TOTP가 틀리면 LOGIN_FAILED
+- [ ] `ADM-AUTH-01-S05` 존재하지 않는 이메일이면 LOGIN_FAILED
+
+**컨트롤러**: `AdminAuthControllerTest` (`domain/admin/controller/AdminAuthControllerTest.java`)
+- [ ] `ADM-AUTH-C01` 로그인이 성공하면 200과 토큰을 돌려준다
+- [ ] `ADM-AUTH-C02` TOTP코드가 비어있으면 400
+
+### `GET /settings/maintenance` — public `ADM-SET-01`
+
+**서비스**: `AdminSettingsServiceTest` (`domain/admin/service/AdminSettingsServiceTest.java`)
+- [ ] `ADM-SET-01-S01` 저장된 값을 그대로 파싱해서 돌려준다
+- [ ] `ADM-SET-01-S02` 깨진 JSON이면 기본값(비활성)으로 안전하게 떨어진다
+- [ ] `ADM-SET-01-S03` 설정행 자체가 없으면 INTERNAL_ERROR
+
+**컨트롤러**: `AdminSettingsControllerTest` (`domain/admin/controller/AdminSettingsControllerTest.java`)
+- [ ] `ADM-SET-C01` 점검상태 조회는 인증 없이도 허용한다
+- [ ] `ADM-SET-C02` 점검상태 변경은 SUPER_ADMIN이 아니면 거부한다
+
+### `PUT /admin/settings/maintenance` — `SUPER_ADMIN` `ADM-SET-02`
+
+**서비스**: `AdminSettingsServiceTest`
+- [ ] `ADM-SET-02-S01` 켜고 안내문구를 같이 저장한다
+
+**컨트롤러**: `AdminSettingsControllerTest`
+- [ ] `ADM-SET-C03` 점검상태 변경은 SUPER_ADMIN이면 허용한다
+
+### `GET /changelog` — all `CHLG-01`
+
+**서비스**: `ChangelogServiceTest.ListEntries` (`domain/admin/service/ChangelogServiceTest.java`)
+- [ ] `CHLG-01-S01` 긴급/공지/업데이트 순서로 정렬하고 같은 유형은 게시일 최신순이다
+
+**컨트롤러**: `ChangelogControllerTest` (`domain/admin/controller/ChangelogControllerTest.java`)
+- [ ] `CHLG-C01` 목록조회는 SUPER_ADMIN을 포함한 모든 role이 허용된다
+
+### `POST /admin/changelog` — `SUPER_ADMIN` `CHLG-02`
+
+**서비스**: `ChangelogServiceTest.Create`
+- [ ] `CHLG-02-S01` UPDATE 타입은 버전이 없으면 INVALID_INPUT
+- [ ] `CHLG-02-S02` NOTICE 타입은 버전을 보내도 항상 null로 저장한다
+
+**컨트롤러**: `ChangelogControllerTest`
+- [ ] `CHLG-C02` 생성은 SUPER_ADMIN이 아니면 거부한다
+- [ ] `CHLG-C03` 생성은 SUPER_ADMIN이면 201
+
+### `PUT /admin/changelog/{id}` — `SUPER_ADMIN` `CHLG-03`
+
+**서비스**: `ChangelogServiceTest.Update`
+- [ ] `CHLG-03-S01` 본문에서 빠진 이미지만 S3에서 지운다 *(`ArgumentCaptor<DeleteObjectRequest>`로
+  지워진 키가 정확히 빠진 이미지 하나뿐인지 확인 — 남은/새 이미지는 안 지워짐)*
+- [ ] `CHLG-03-S02` 존재하지 않으면 CHANGELOG_ENTRY_NOT_FOUND
+
+**컨트롤러**: `ChangelogControllerTest`
+- [ ] `CHLG-C07` 수정은 SUPER_ADMIN이면 200
+
+### `DELETE /admin/changelog/{id}` — `SUPER_ADMIN` `CHLG-04`
+
+**서비스**: `ChangelogServiceTest.Delete`
+- [ ] `CHLG-04-S01` 본문에 있던 이미지를 전부 S3에서 지우고 삭제한다
+
+**컨트롤러**: `ChangelogControllerTest`
+- [ ] `CHLG-C04` 삭제는 STAFF를 거부한다
+
+### `POST /changelog/seen` — all `CHLG-05`
+
+**서비스**: `ChangelogServiceTest.MarkSeen`
+- [ ] `CHLG-05-S01` actorUserId가 null이면 조용히 끝난다 *(STAFF 세션은 userId 클레임이 없어서
+  호출해도 예외 없이 무시)*
+- [ ] `CHLG-05-S02` 있으면 본인의 마지막 확인 시각을 갱신한다
+
+**컨트롤러**: `ChangelogControllerTest`
+- [ ] `CHLG-C08` 읽음처리는 SUPER_ADMIN을 포함한 모든 role이 허용된다
+
+### `POST /admin/changelog/images` (multipart) — `SUPER_ADMIN` `CHLG-06`
+
+**서비스**: `ChangelogServiceTest.UploadImage`
+- [ ] `CHLG-06-S01` 허용된 타입이 아니면 INVALID_INPUT
+- [ ] `CHLG-06-S02` png면 업로드하고 확장자를 그대로 붙인 파일명을 돌려준다
+
+**컨트롤러**: `ChangelogControllerTest`
+- [ ] `CHLG-C05` 이미지 업로드는 SUPER_ADMIN이면 201과 파일명을 돌려준다
+
+### `GET /changelog/images/{filename}` — public `CHLG-07`
+
+**서비스**: `ChangelogServiceTest.PresignImageUrl`
+- [ ] `CHLG-07-S01` 파일명 형식이 아니면 PHOTO_NOT_FOUND *(경로 조작 시도 방어)*
+- [ ] `CHLG-07-S02` 올바른 형식이면 changelog-images prefix로 presign한다
+
+**컨트롤러**: `ChangelogControllerTest`
+- [ ] `CHLG-C06` 이미지 리다이렉트는 인증 없이 302로 응답한다
+
+### `GET /tutorials` — all `TUT-01`
+
+**서비스**: `TutorialServiceTest.FindByRoutePath` (`domain/admin/service/TutorialServiceTest.java`)
+- [ ] `TUT-01-S01` 저장된 스텝 JSON을 파싱해서 돌려준다
+- [ ] `TUT-01-S02` 등록된 경로가 없으면 빈 Optional
+- [ ] `TUT-01-S03` 깨진 JSON이 저장돼 있어도 예외없이 빈 스텝으로 처리한다 *(레거시/오염 데이터
+  방어 — 실제 `ObjectMapper`로 진짜 JSON 왕복 검증, 모킹 안 함)*
+
+**컨트롤러**: `TutorialControllerTest` (`domain/admin/controller/TutorialControllerTest.java`)
+- [ ] `TUT-C01` 경로조회는 SUPER_ADMIN을 포함한 모든 role이 허용된다
+- [ ] `TUT-C02` 등록된 투어가 없으면 204
+
+### `PUT /admin/tutorials` — `SUPER_ADMIN` `TUT-02`
+
+**서비스**: `TutorialServiceTest.Upsert`
+- [ ] `TUT-02-S01` 새 경로면 생성하고 스텝을 JSON으로 직렬화해서 저장한다
+- [ ] `TUT-02-S02` 이미 있는 경로면 기존 튜토리얼을 그대로 수정한다
+
+**컨트롤러**: `TutorialControllerTest`
+- [ ] `TUT-C04` 저장은 SUPER_ADMIN이면 허용한다
+- [ ] `TUT-C05` 저장시 스텝이 비어있으면 400
+
+### `DELETE /admin/tutorials/{id}` — `SUPER_ADMIN` `TUT-03`
+
+**서비스**: `TutorialServiceTest.Delete`
+- [ ] `TUT-03-S01` 존재하는 튜토리얼을 삭제한다
+- [ ] `TUT-03-S02` 존재하지 않으면 TUTORIAL_NOT_FOUND
+
+**컨트롤러**: `TutorialControllerTest`
+- [ ] `TUT-C06` 삭제는 MANAGER를 거부한다
+
+### `GET /admin/tutorials` — `SUPER_ADMIN` `TUT-04`
+
+**컨트롤러**: `TutorialControllerTest`
+- [ ] `TUT-C03` 관리자목록조회는 SUPER_ADMIN이 아니면 거부한다
+- [ ] `TUT-C07` 관리자목록조회는 SUPER_ADMIN이면 200
+
+> 목록조회(`list()`)는 별도 서비스 레벨 시나리오 코드 없이 컨트롤러 테스트만 둠 — 조회 전용
+> 단순 위임이라 서비스 쪽에서 따로 검증할 분기가 없음.
+
+**컨트롤러**: `TutorialControllerTest`
+- [ ] `TUT-C06` 삭제는 MANAGER를 거부한다
+
+### `GET /admin/shops` — `SUPER_ADMIN` `ADM-SHOP-01`
+
+**서비스**: `AdminShopServiceTest.ListShops` (`domain/admin/service/AdminShopServiceTest.java`)
+- [ ] `ADM-SHOP-01-S01` 검색결과를 페이지 응답으로 변환하고 필터를 그대로 넘긴다
+- [ ] `ADM-SHOP-01-S02` 사업자등록증 키가 없으면 presign을 호출하지 않는다
+
+**컨트롤러**: `AdminShopControllerTest` (`domain/admin/controller/AdminShopControllerTest.java`)
+- [ ] `ADM-SHOP-C01` 목록조회는 SUPER_ADMIN이 아니면 거부한다
+- [ ] `ADM-SHOP-C02` 목록조회는 SUPER_ADMIN이면 허용한다
+
+### `PATCH /admin/shops/{id}` — `SUPER_ADMIN` `ADM-SHOP-02`
+
+**서비스**: `AdminShopServiceTest.UpdateShop`
+- [ ] `ADM-SHOP-02-S01` 매장명/활성상태/사업자정보를 한번에 수정한다
+- [ ] `ADM-SHOP-02-S02` 존재하지 않는 매장이면 SHOP_NOT_FOUND
+- [ ] `ADM-SHOP-02-S03` 플랜 배정을 ShopPlanAssignmentService에 위임한다 *(2026-11-24 신규 —
+  "매장 관리"와 "구독 관리"(`ADM-SUB-03`)가 플랜 변경 캐스케이드를 완전히 공유하는지 확인하는
+  핵심 테스트. 상세 분배 로직은 `ShopPlanAssignmentServiceTest`(`PLAN-ASSIGN-S01`~`S07`)로 분리)*
+- [ ] `ADM-SHOP-02-S04` ShopPlanAssignmentService가 던진 예외를 그대로 전파한다
+
+**컨트롤러**: `AdminShopControllerTest`
+- [ ] `ADM-SHOP-C03` 수정은 SUPER_ADMIN이면 허용한다
+- [ ] `ADM-SHOP-C04` 수정시 매장명이 비어있으면 400
+
+### `GET /admin/shops/{id}/staff` — `SUPER_ADMIN` `ADM-SHOP-03`
+
+**서비스**: `AdminShopServiceTest.ListStaff`
+- [ ] `ADM-SHOP-03-S01` 존재하지 않는 매장이면 SHOP_NOT_FOUND
+- [ ] `ADM-SHOP-03-S02` 역할순으로 정렬하고 같은 역할은 이름순이다 *(Owner > Manager > Staff)*
+
+**컨트롤러**: `AdminShopControllerTest`
+- [ ] `ADM-SHOP-C05` 직원목록조회는 MANAGER를 거부한다
+- [ ] `ADM-SHOP-C06` 직원목록조회는 SUPER_ADMIN이면 허용한다
+
+### `GET /admin/users` — `SUPER_ADMIN` `ADM-USER-01`
+
+**서비스**: `AdminUserServiceTest.ListUsers` (`domain/admin/service/AdminUserServiceTest.java`)
+- [ ] `ADM-USER-01-S01` 소유한 매장이 있으면 shopsInfo에 매장명을 담는다
+- [ ] `ADM-USER-01-S02` 소유한 매장이 없으면 shopsInfo가 null이다
+
+**컨트롤러**: `AdminUserControllerTest` (`domain/admin/controller/AdminUserControllerTest.java`)
+- [ ] `ADM-USER-C01` 목록조회는 SUPER_ADMIN이 아니면 거부한다
+- [ ] `ADM-USER-C02` 목록조회는 SUPER_ADMIN이면 허용한다
+
+### `PATCH /admin/users/{id}/role` — `SUPER_ADMIN` `ADM-USER-02`
+
+**서비스**: `AdminUserServiceTest.UpdateRole`
+- [ ] `ADM-USER-02-S01` OWNER와 SUPER_ADMIN 사이는 역할을 바꿀 수 있다
+- [ ] `ADM-USER-02-S02` MANAGER나 STAFF로는 바꿀 수 없다 *(`User.role`엔 존재할 수 없는 값 —
+  프론트의 예전 선택지가 실수로 보냈을 경우를 대비한 방어)*
+- [ ] `ADM-USER-02-S03` 본인 계정의 역할은 바꿀 수 없다 *(자기잠금 방지)*
+- [ ] `ADM-USER-02-S04` 존재하지 않는 사용자면 USER_NOT_FOUND
+
+**컨트롤러**: `AdminUserControllerTest`
+- [ ] `ADM-USER-C03` 역할변경은 principal의 userId를 액터로 넘긴다 *(자기잠금 가드가 서비스에서
+  동작하려면 필수)*
+- [ ] `ADM-USER-C04` 역할변경은 역할이 비어있으면 400
+
+### `PATCH /admin/users/{id}/status` — `SUPER_ADMIN` `ADM-USER-03`
+
+**서비스**: `AdminUserServiceTest.UpdateStatus`
+- [ ] `ADM-USER-03-S01` 다른 사용자는 비활성화할 수 있다
+- [ ] `ADM-USER-03-S02` 본인 계정은 비활성화할 수 없다 *(자기잠금 방지)*
+
+**컨트롤러**: `AdminUserControllerTest`
+- [ ] `ADM-USER-C05` 상태변경은 principal의 userId를 액터로 넘긴다
+- [ ] `ADM-USER-C06` 상태변경은 STAFF를 거부한다
+
+---
+
+## 12-1. Plan (플랜 관리)
+
+> **2026-11-24 신규.** SUPER_ADMIN 전용 SaaS 요금제 CRUD + 구독 매장 조회.
+
+### `GET /admin/plans` — `SUPER_ADMIN` `PLAN-01`
+
+**서비스**: `AdminPlanServiceTest.ListPlans` (`domain/plan/service/AdminPlanServiceTest.java`)
+- [ ] `PLAN-01-S01` 검색결과를 페이지 응답으로 변환하고 필터를 그대로 넘긴다
+
+**컨트롤러**: `AdminPlanControllerTest` (`domain/plan/controller/AdminPlanControllerTest.java`)
+- [ ] `PLAN-C01` 목록조회는 STAFF를 거부한다
+- [ ] `PLAN-C02` 목록조회는 SUPER_ADMIN이면 허용한다
+
+### `POST /admin/plans` — `SUPER_ADMIN` `PLAN-02`
+
+**서비스**: `AdminPlanServiceTest.CreatePlan`
+- [ ] `PLAN-02-S01` 요청받은 필드 그대로 플랜을 생성한다
+- [ ] `PLAN-02-S02` maxStaff와 maxPhotoPerSession은 null이면 무제한 의미로 그대로 저장한다
+- [ ] `PLAN-02-S03` isDefault가 true면 기존 기본 플랜을 해제하고 새로 지정한다
+
+**컨트롤러**: `AdminPlanControllerTest`
+- [ ] `PLAN-C03` 생성은 SUPER_ADMIN이면 201
+- [ ] `PLAN-C04` 생성시 이름이 비어있으면 400
+
+### `PATCH /admin/plans/{id}` — `SUPER_ADMIN` `PLAN-03`
+
+**서비스**: `AdminPlanServiceTest.UpdatePlan`
+- [ ] `PLAN-03-S01` 존재하는 플랜을 요청받은 필드로 덮어쓴다
+- [ ] `PLAN-03-S02` 존재하지 않으면 PLAN_NOT_FOUND
+- [ ] `PLAN-03-S03` isDefault를 true로 바꾸면 다른 기존 기본 플랜을 해제한다
+- [ ] `PLAN-03-S04` 이미 자기 자신이 기본이면 그대로 유지한다 *(불필요한 해제/재지정 쓰기 방지)*
+
+**컨트롤러**: `AdminPlanControllerTest`
+- [ ] `PLAN-C05` 수정은 SUPER_ADMIN이면 허용한다
+
+### `DELETE /admin/plans/{id}` — `SUPER_ADMIN` `PLAN-04`
+
+**서비스**: `AdminPlanServiceTest.DeletePlan`
+- [ ] `PLAN-04-S01` 존재하는 플랜을 삭제한다
+- [ ] `PLAN-04-S02` 존재하지 않으면 PLAN_NOT_FOUND
+
+**컨트롤러**: `AdminPlanControllerTest`
+- [ ] `PLAN-C06` 삭제는 STAFF를 거부한다
+- [ ] `PLAN-C07` 삭제는 SUPER_ADMIN이면 204
+
+### `GET /admin/plans/{id}/shops` — `SUPER_ADMIN` `PLAN-05`
+
+**서비스**: `AdminPlanServiceTest.ListSubscribingShops`
+- [ ] `PLAN-05-S01` 존재하지 않는 플랜이면 PLAN_NOT_FOUND
+- [ ] `PLAN-05-S02` 이 플랜을 구독중인 매장목록을 Shop 기준으로 반환한다 *(User가 아니라 Shop
+  기준 — 2026-11-23 설계 확정)*
+
+**컨트롤러**: `AdminPlanControllerTest`
+- [ ] `PLAN-C08` 구독매장조회는 SUPER_ADMIN이면 허용한다
+- [ ] `PLAN-C09` 구독매장조회는 MANAGER를 거부한다
+
+### (공용 로직) `ShopPlanAssignmentService.assign()` `PLAN-ASSIGN`
+
+> 독립된 엔드포인트가 아니라 "매장 관리"(`ADM-SHOP-02-S03`)와 "구독 관리"(`ADM-SUB-03-S01`)가
+> 공유하는 내부 컴포넌트. 상세 캐스케이드 로직은 여기 한 곳에서만 검증.
+
+**서비스**: `ShopPlanAssignmentServiceTest` (`domain/plan/service/ShopPlanAssignmentServiceTest.java`)
+- [ ] `PLAN-ASSIGN-S01` planId가 있으면 플랜을 배정한다
+- [ ] `PLAN-ASSIGN-S02` planId가 null이면 플랜을 해제한다
+- [ ] `PLAN-ASSIGN-S03` 존재하지 않는 플랜이면 PLAN_NOT_FOUND
+- [ ] `PLAN-ASSIGN-S04` 같은 플랜이면 아무것도 안 한다 *(불필요한 조회/알림 방지)*
+- [ ] `PLAN-ASSIGN-S05` 다운그레이드로 정원을 넘으면 직원 전원을 비활성화하고 알림을 남긴다
+- [ ] `PLAN-ASSIGN-S06` 새 정원 이내면 직원을 건드리지 않는다
+- [ ] `PLAN-ASSIGN-S07` 새 플랜의 정원이 무제한이면 직원을 건드리지 않는다
+
+> 컨트롤러 테스트는 없음(독립 엔드포인트가 아니므로 범위 밖) — `ADM-SHOP-02`/`ADM-SUB-03`의
+> 컨트롤러 테스트가 이 로직의 호출 경로를 커버함.
+
+---
+
+## 12-2. Subscription (구독 관리)
+
+> **2026-11-24 신규.** SUPER_ADMIN 전용. 매장당 구독 행 정확히 1개, 상태/결제주기/기간
+> 메타데이터 관리 + 변경 이력. 플랜 배정 자체는 `PLAN-ASSIGN`에 위임.
+
+### `GET /admin/subscriptions` — `SUPER_ADMIN` `ADM-SUB-01`
+
+**서비스**: `AdminSubscriptionServiceTest.List` (`domain/billing/service/AdminSubscriptionServiceTest.java`)
+- [ ] `ADM-SUB-01-S01` 검색결과를 페이지 응답으로 변환한다
+- [ ] `ADM-SUB-01-S02` status가 없으면 필터없이 조회한다
+- [ ] `ADM-SUB-01-S03` status값이 잘못되면 INVALID_INPUT *(2026-11-24 추가 — "테스트코드 더
+  추가할 케이스있는지" 리뷰 중 발견: `SubscriptionStatus.valueOf()`를 try/catch 없이 호출하던
+  갭을 고치면서 같이 추가. `list()`/`update()` 둘 다 같은 `toStatus()` 헬퍼를 거침)*
+
+**컨트롤러**: `AdminSubscriptionControllerTest` (`domain/billing/controller/AdminSubscriptionControllerTest.java`)
+- [ ] `ADM-SUB-C01` 목록조회는 STAFF를 거부한다
+- [ ] `ADM-SUB-C02` 목록조회는 SUPER_ADMIN이면 허용한다
+
+### `GET /admin/subscriptions/{id}/histories` — `SUPER_ADMIN` `ADM-SUB-02`
+
+**서비스**: `AdminSubscriptionServiceTest.ListHistories`
+- [ ] `ADM-SUB-02-S01` 이력을 최신순으로 반환한다
+- [ ] `ADM-SUB-02-S02` 구독이 없으면 SHOP_SUBSCRIPTION_NOT_FOUND
+
+**컨트롤러**: `AdminSubscriptionControllerTest`
+- [ ] `ADM-SUB-C03` 이력조회는 SUPER_ADMIN이면 허용한다
+- [ ] `ADM-SUB-C04` 이력조회는 MANAGER를 거부한다
+
+### `PATCH /admin/subscriptions/{id}` — `SUPER_ADMIN` `ADM-SUB-03`
+
+**서비스**: `AdminSubscriptionServiceTest.Update`
+- [ ] `ADM-SUB-03-S01` 플랜 배정을 ShopPlanAssignmentService에 위임한다
+- [ ] `ADM-SUB-03-S02` 상태와 기간을 갱신한다
+- [ ] `ADM-SUB-03-S03` 상태가 바뀌면 이력을 남긴다
+- [ ] `ADM-SUB-03-S04` 플랜이 바뀌면 이력에 이름 스냅샷을 남긴다
+- [ ] `ADM-SUB-03-S05` 아무것도 안 바뀌면 이력을 안 남긴다 *("저장"만 누른 경우까지 이력에 쌓이지
+  않게 함)*
+- [ ] `ADM-SUB-03-S06` 구독이 없으면 SHOP_SUBSCRIPTION_NOT_FOUND
+- [ ] `ADM-SUB-03-S07` status값이 잘못되면 플랜 배정도 건드리지 않고 INVALID_INPUT *(2026-11-24
+  추가 — status를 플랜 배정 전에 먼저 검증하도록 순서를 바꾼 것까지 같이 확인: 플랜은 그대로고
+  `shopPlanAssignmentService`가 전혀 호출 안 됐는지 `verify(never())`로 고정)*
+
+**컨트롤러**: `AdminSubscriptionControllerTest`
+- [ ] `ADM-SUB-C05` 수정은 SUPER_ADMIN이면 허용한다
+- [ ] `ADM-SUB-C06` 수정시 상태가 비어있으면 400
+- [ ] `ADM-SUB-C07` 수정은 STAFF를 거부한다
+
+---
+
+## 아직 테스트가 없는 엔드포인트 (10개)
 
 `auth/logout`(`AUTH-05`), `users/me`의 아바타 관련 3개(`USER-04`~`USER-06`, S3 연동 — `USER-01`~
-`USER-03`은 2026-11-02에 테스트 추가됨, 위 1-1장 참고), `shop/settings` 전체(`SHOP-01`~`SHOP-05`),
+`USER-03`은 2026-11-02에 테스트 추가됨, 위 1-1장 참고), `shop/settings`의 나머지 4개
+(`SHOP-02`~`SHOP-05`, `SHOP-01`은 2026-11-24에 테스트 추가됨, 위 2장 참고),
 `dashboard`(`DASH-01`, `DASH-02`). 전부 단순 CRUD/조회(또는 S3 업로드) 위주라 상대적으로
-리스크가 낮다고 판단해 범위 밖으로 남겨뒀습니다(2026-10-20 판단, `docs/api-spec.md` 12장 참고) —
+리스크가 낮다고 판단해 범위 밖으로 남겨뒀습니다(2026-10-20 판단, `docs/api-spec.md` 14장 참고) —
 단, `auth/signup`(`AUTH-01`)과 `auth/check-email`(`AUTH-02`)은 겉보기엔 CRUD 같았지만 실제로는
 이메일 중복 체크·슬러그 재시도 루프(`AUTH-01`) / `signup()`과 기준이 어긋나면 프론트를 막아버리는
 숨은 연결(`AUTH-02`) 같은 로직이 있어서 2026-10-24에 재분류해서 테스트를 추가했습니다(위 1장

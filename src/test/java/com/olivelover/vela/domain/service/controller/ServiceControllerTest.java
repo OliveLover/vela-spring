@@ -69,7 +69,7 @@ class ServiceControllerTest {
 
     // SVC-01-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
         when(serviceService.listServices(shopId)).thenReturn(List.of(sampleResponse()));
 

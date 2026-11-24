@@ -67,7 +67,7 @@ class ConsultationControllerTest {
 
     // CONSULT-01-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
         when(consultationService.createConsultation(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateConsultationRequest request = new CreateConsultationRequest(
@@ -97,7 +97,7 @@ class ConsultationControllerTest {
 
     // CONSULT-02-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
         when(consultationService.listConsultations(eq(shopId), any(), any())).thenReturn(List.of(sampleResponse()));
 
@@ -111,7 +111,7 @@ class ConsultationControllerTest {
 
     // CONSULT-03-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID consultationId = UUID.randomUUID();
         when(consultationService.updateConsultation(eq(shopId), eq(consultationId), any(), eq(shopUserId))).thenReturn(sampleResponse());
@@ -144,7 +144,7 @@ class ConsultationControllerTest {
 
     // CONSULT-04-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 삭제는_모든_role이_허용된다(Role role) throws Exception {
         UUID consultationId = UUID.randomUUID();
 

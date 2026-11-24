@@ -9,6 +9,12 @@ import com.olivelover.vela.domain.auth.dto.SignupRequest;
 import com.olivelover.vela.domain.auth.dto.SignupResponse;
 import com.olivelover.vela.domain.auth.entity.RefreshToken;
 import com.olivelover.vela.domain.auth.repository.RefreshTokenRepository;
+import com.olivelover.vela.domain.billing.entity.BillingCycle;
+import com.olivelover.vela.domain.billing.entity.ShopSubscription;
+import com.olivelover.vela.domain.billing.entity.SubscriptionStatus;
+import com.olivelover.vela.domain.billing.repository.ShopSubscriptionRepository;
+import com.olivelover.vela.domain.plan.entity.Plan;
+import com.olivelover.vela.domain.plan.repository.PlanRepository;
 import com.olivelover.vela.domain.shop.entity.Shop;
 import com.olivelover.vela.domain.shop.entity.ShopUser;
 import com.olivelover.vela.domain.shop.repository.ShopRepository;
@@ -52,6 +58,8 @@ public class AuthService {
     private final S3PhotoUrlService s3PhotoUrlService;
     private final EmailService emailService;
     private final AppProperties appProperties;
+    private final PlanRepository planRepository;
+    private final ShopSubscriptionRepository shopSubscriptionRepository;
 
     // 매장명이 한글인 경우가 대부분이라 URL-safe slug는 사용자에게 안 받고 서버가 채번
     private String generateUniqueSlug() {
@@ -110,6 +118,20 @@ public class AuthService {
                 .role(Role.OWNER)
                 .build();
         shopUserRepository.save(ownerShopUser);
+
+        // 신규 매장에 "기본 구독" 플랜을 자동 배정 — 관리자가 플랜 관리 화면에서 is_default로
+        // 지정해둔 플랜이 있으면 그걸 배정하고 구독 상태는 ACTIVE, 없으면 플랜 없이 TRIALING만
+        // 만듦(2026-11-24). 이게 있어야 "구독 관리" 화면에 모든 매장이 빠짐없이 나타남
+        Plan defaultPlan = planRepository.findByIsDefaultTrue().orElse(null);
+        if (defaultPlan != null) {
+            shop.assignPlan(defaultPlan);
+        }
+        ShopSubscription subscription = ShopSubscription.builder()
+                .shop(shop)
+                .status(defaultPlan != null ? SubscriptionStatus.ACTIVE : SubscriptionStatus.TRIALING)
+                .billingCycle(BillingCycle.MONTHLY)
+                .build();
+        shopSubscriptionRepository.save(subscription);
 
         emailService.sendVerificationEmail(user.getEmail(), buildVerifyUrl(verificationToken));
 

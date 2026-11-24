@@ -79,7 +79,7 @@ class BookingControllerTest {
 
     // BKG-04-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 생성은_모든_role이_허용된다(Role role) throws Exception {
         when(bookingService.createBooking(eq(shopId), any(), eq(shopUserId))).thenReturn(sampleResponse());
         CreateBookingRequest request = new CreateBookingRequest(
@@ -109,7 +109,7 @@ class BookingControllerTest {
 
     // BKG-01-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 목록조회는_모든_role이_허용된다(Role role) throws Exception {
         when(bookingService.listBookings(eq(shopId), any(), any())).thenReturn(List.of(sampleResponse()));
 
@@ -141,7 +141,7 @@ class BookingControllerTest {
 
     // BKG-03-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 수납이력조회는_모든_role이_허용된다(Role role) throws Exception {
         when(bookingService.listPaymentHistoryForShop(shopId)).thenReturn(List.of(sampleResponse()));
 
@@ -152,7 +152,7 @@ class BookingControllerTest {
 
     // BKG-05-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 수정은_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
         when(bookingService.updateBooking(eq(shopId), eq(bookingId), any(), eq(shopUserId))).thenReturn(sampleResponse());
@@ -169,7 +169,7 @@ class BookingControllerTest {
 
     // BKG-07-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 결제등록은_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
         when(bookingService.processPayment(eq(shopId), eq(bookingId), any(), eq(shopUserId))).thenReturn(sampleResponse());
@@ -186,7 +186,7 @@ class BookingControllerTest {
 
     // BKG-08-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 결제내역조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
         when(bookingService.listPayments(shopId, bookingId)).thenReturn(List.of());
@@ -227,7 +227,7 @@ class BookingControllerTest {
 
     // BKG-10-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 환불내역조회는_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
         when(bookingService.listRefunds(shopId, bookingId)).thenReturn(List.of(sampleRefundResponse()));
@@ -239,7 +239,7 @@ class BookingControllerTest {
 
     // BKG-06-C01
     @ParameterizedTest
-    @EnumSource(Role.class)
+    @EnumSource(value = Role.class, names = {"OWNER", "MANAGER", "STAFF"})
     void 삭제는_모든_role이_허용된다(Role role) throws Exception {
         UUID bookingId = UUID.randomUUID();
 

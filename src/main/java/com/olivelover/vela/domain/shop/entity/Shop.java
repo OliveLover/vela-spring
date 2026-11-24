@@ -1,5 +1,6 @@
 package com.olivelover.vela.domain.shop.entity;
 
+import com.olivelover.vela.domain.plan.entity.Plan;
 import com.olivelover.vela.domain.user.entity.User;
 import com.olivelover.vela.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
@@ -64,6 +65,11 @@ public class Shop extends BaseTimeEntity {
     @Column(name = "business_item", length = 100)
     private String businessItem;
 
+    // SaaS 요금제(Vela가 매장에 과금) — nullable, 아직 플랜을 안 받은 매장도 있을 수 있음(2026-11-23)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "plan_id")
+    private Plan plan;
+
     @Builder
     private Shop(User owner, String name, String slug) {
         this.owner = owner;
@@ -100,6 +106,10 @@ public class Shop extends BaseTimeEntity {
 
     public void deactivate() {
         this.isActive = false;
+    }
+
+    public void assignPlan(Plan plan) {
+        this.plan = plan;
     }
 
     public void updateAdminBusinessDetails(
