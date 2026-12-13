@@ -253,6 +253,19 @@ public class BookingService {
         EndTimeResult endResult = resolveEndsAt(date, startTime, endTime, startsAt, service.getDurationMinutes());
         OffsetDateTime endsAt = endResult.endsAt();
 
+        // 겹침 체크(조회) + 예약 저장 사이의 레이스 컨디션 방지(2026-12-13) — 담당자/고객 행 자체를
+        // 트랜잭션 동안 잠가서, 같은 담당자·같은 시간에 동시에 들어온 두 요청이 둘 다 "겹침 없음"을
+        // 보고 통과하는 일이 없게 직렬화함. ConsultationService도 같은 행을 잠그므로 예약↔상담
+        // 교차 겹침 체크도 같이 직렬화됨. (참고: createBooking()의 경우 이 락이 없어도
+        // issueBookingNumber()의 booking_number_counters UPSERT가 같은 매장·같은 날짜의 생성
+        // 요청을 우연히 이미 전부 직렬화해버려서, 이 경로만으로는 레이스를 재현하기 어려움 —
+        // ConsultationConcurrencyTest가 번호 발급 절차가 없는 상담 생성 경로로 이 락의 효과를
+        // 깨끗하게 증명함)
+        if (shopUser != null) {
+            shopUserRepository.findByIdForUpdate(shopUser.getId());
+        }
+        customerRepository.findByIdForUpdate(customer.getId());
+
         if (shopUser != null) {
             Optional<Booking> conflict = bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThan(
                     shopUser.getId(), OVERLAP_EXCLUDED_STATUSES, endsAt, startsAt
@@ -487,6 +500,12 @@ public class BookingService {
         OffsetDateTime startsAt = toOffsetDateTime(request.date().atTime(request.startTime()));
         EndTimeResult endResult = resolveEndsAt(request.date(), request.startTime(), request.endTime(), startsAt, service.getDurationMinutes());
         OffsetDateTime endsAt = endResult.endsAt();
+
+        // createSingleBooking()과 동일한 이유로 겹침 체크 전에 담당자/고객 행을 잠금(2026-12-13)
+        if (shopUser != null) {
+            shopUserRepository.findByIdForUpdate(shopUser.getId());
+        }
+        customerRepository.findByIdForUpdate(booking.getCustomer().getId());
 
         if (shopUser != null) {
             Optional<Booking> conflict = bookingRepository.findFirstByShopUserIdAndStatusNotInAndStartsAtLessThanAndEndsAtGreaterThanAndIdNot(

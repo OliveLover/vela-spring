@@ -4,6 +4,8 @@
 Cognito로 먼저 운영하던 서비스를 Spring Boot로 전면 재작성하고 있으며, 실제 매장에서 돌아가는
 운영 서비스([velabook.co.kr](https://www.velabook.co.kr))입니다.
 
+화면 스크린샷은 [프론트엔드 README](https://github.com/OliveLover/vela-frontend#스크린샷)를 참고해주세요.
+
 ## Tech Stack
 
 - **Java 25**, **Spring Boot 4.1**, Spring Web MVC, Spring Security

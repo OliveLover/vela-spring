@@ -174,10 +174,23 @@
     예약을 바꿔도 직원 B 화면엔 자동으로 안 보이고, B가 뭔가 조작하거나 날짜를 이동하는 등
     새로 fetch가 일어나야만 반영됨. 직원이 2명 이상인 매장에서는 실사용에 영향이 있을 수 있어서
     이 항목만 먼저 처리할 수도 있음.
-  - **예약 생성 시 시간 겹침 체크가 SELECT 후 INSERT라 race condition 있음**
-    (`BookingService.createBooking`): DB에 유니크 제약이나 락이 없어서, 같은 직원의 같은
-    시간대를 두 사람이 거의 동시에 예약 요청하면 둘 다 겹침 체크를 통과해서 더블부킹이 될 수
-    있음.
+  - ~~예약 생성 시 시간 겹침 체크가 SELECT 후 INSERT라 race condition 있음~~ →
+    **2026-12-13 해결**: 겹침 체크 직전에 `ShopUserRepository.findByIdForUpdate()` /
+    `CustomerRepository.findByIdForUpdate()`(`@Lock(PESSIMISTIC_WRITE)`)로 담당자·고객 행을
+    잠가서 "겹침 조회 → 저장" 구간을 트랜잭션 단위로 직렬화함. 기존 Booking 행을 잠그는 방식
+    (`SELECT ... FOR UPDATE`)은 INSERT-INSERT 레이스(둘 다 아직 존재하지 않는 새 예약이라 잠글
+    대상 자체가 없음)엔 못 쓰므로, 항상 존재하는 담당자/고객 행을 뮤텍스로 삼는 방식을 택함.
+    `BookingService`(`createSingleBooking`/`updateBooking`)와 `ConsultationService`
+    (`createConsultation`/`updateConsultation`)가 같은 행을 잠그므로 예약↔상담 교차 겹침 체크도
+    같이 직렬화됨. PostgreSQL `EXCLUDE` 제약도 검토했으나, 예약↔상담처럼 테이블을 넘나드는
+    교차 겹침 규칙은 단일 테이블 제약만으로 표현이 안 돼서 보류.
+    재현/회귀 테스트는 `ConsultationConcurrencyTest`(고객 10명이 같은 상담자·같은 시간대에 동시
+    생성 시도 → 정확히 1개만 성공)로 작성함 — `BookingService.createBooking()`이 아니라
+    `ConsultationService.createConsultation()`으로 테스트한 이유: Booking 쪽은 "매장+날짜별
+    예약번호 발급"(`booking_number_counters` UPSERT)이 겹침 체크보다 먼저 일어나서, 그 UPSERT
+    자체가 우연히 같은 매장·같은 날짜의 모든 생성 요청을 이미 직렬화해버려 이 락 없이도 테스트가
+    거의 항상 통과함(직접 확인함) — 번호 발급 절차가 없는 상담 쪽이 이 락의 효과를 깨끗하게
+    증명함. 락을 빼고 돌리면 10개 중 전부(10/10)가 동시에 성공해버리는 것까지 직접 확인.
   - **결제 등록도 비슷하게 lost update 가능성 있음** (`BookingService.processPayment`): 결제
     내역을 저장한 뒤 그 예약의 `booking_payments` 전체를 다시 합산해서 `paid_amount`에 쓰는데,
     같은 예약에 두 사람이 정확히 같은 순간 결제를 등록하면 나중에 커밋되는 쪽이 앞사람 결제

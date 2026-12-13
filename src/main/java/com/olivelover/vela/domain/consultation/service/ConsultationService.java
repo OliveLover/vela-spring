@@ -75,6 +75,14 @@ public class ConsultationService {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "종료 시간은 시작 시간보다 늦어야 해요.");
         }
 
+        // BookingService.createSingleBooking()과 동일한 이유로, 겹침 체크 전에 담당자/고객 행을
+        // 잠가서 동시 요청 레이스 컨디션을 막음(2026-12-13) — 같은 행을 잠그므로 예약↔상담
+        // 교차 겹침 체크도 같이 직렬화됨
+        if (shopUser != null) {
+            shopUserRepository.findByIdForUpdate(shopUser.getId());
+        }
+        customerRepository.findByIdForUpdate(customer.getId());
+
         checkOverlap(shopUser, customer, startsAt, endsAt, null);
 
         Consultation consultation = Consultation.builder()
@@ -113,6 +121,12 @@ public class ConsultationService {
         if (!startsAt.isBefore(endsAt)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "종료 시간은 시작 시간보다 늦어야 해요.");
         }
+
+        // createConsultation()과 동일한 이유(2026-12-13)
+        if (shopUser != null) {
+            shopUserRepository.findByIdForUpdate(shopUser.getId());
+        }
+        customerRepository.findByIdForUpdate(consultation.getCustomer().getId());
 
         checkOverlap(shopUser, consultation.getCustomer(), startsAt, endsAt, consultationId);
 
