@@ -15,7 +15,8 @@ Cognito로 먼저 운영하던 서비스를 Spring Boot로 전면 재작성하�
 - **Java 25**, **Spring Boot 4.1**, Spring Web MVC, Spring Security
 - **Spring Data JPA** + **PostgreSQL** (Neon), **Flyway** 마이그레이션 (V1~V11)
 - **JWT**(jjwt) 기반 인증, **TOTP**(구글 OTP 앱) 기반 관리자 2단계 인증
-- **AWS S3** (사진 업로드), **AWS SES** (이메일 인증/비밀번호 재설정)
+- **AWS**: S3(이미지 업로드), SES(이메일 인증/비밀번호 재설정), Lightsail(배포 서버),
+  CloudFront(API 앞단, origin 검증으로 직접 접근 차단)
 - **JUnit 5 + Mockito**, Gradle
 
 ## 아키텍처
